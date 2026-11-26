@@ -2,6 +2,7 @@ import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket
 import { getContext } from 'svelte';
 
 import { Action, PUBLIC_IDENTITY_ID } from './accessHandler';
+import { namespaceReadOnlyFields } from './entities';
 import {
 	EntityContainer,
 	type EntityContainerConfiguration,
@@ -294,19 +295,16 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 		const newId = target.id.startsWith('new_') ? target.id : undefined;
 		const access_policies = newId ? this.accessPolicies[target.id] : [];
 		const hierarchies = newId ? this.hierarchies[target.id] : [];
-		const readOnlyFields = [
+		const excludedFields = [
 			'access_right',
 			'access_policies',
 			'hierarchies',
 			'creation_date',
-			'last_modified_date'
+			'last_modified_date',
+			...(this.namespace ? (namespaceReadOnlyFields[this.namespace] ?? []) : [])
 		];
-		// TBD: consider moving this somewhere else to avoid hard coding entity types in here.
-		if (this.namespace === '/text' || this.namespace === '/number') {
-			readOnlyFields.push('presentations', 'text_parents', 'number_parents', 'texts', 'numbers');
-		}
 		const payload = Object.fromEntries(
-			Object.entries(target).filter(([field]) => !readOnlyFields.includes(field))
+			Object.entries(target).filter(([field]) => !excludedFields.includes(field))
 		);
 		this.client.emit('submit', {
 			payload,

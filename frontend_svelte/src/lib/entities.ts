@@ -10,6 +10,11 @@ export enum EntityType {
 	NUMBER = 'number'
 }
 
+export const namespaceReadOnlyFields: Record<string, readonly string[]> = {
+	'/text': ['presentations', 'text_parents', 'number_parents', 'texts', 'numbers'],
+	'/number': ['presentations', 'text_parents', 'number_parents', 'texts', 'numbers']
+};
+
 export const isKebabCase = (value: string): boolean =>
 	value.length > 0 && !/[^a-z0-9-]/.test(value);
 
