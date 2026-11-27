@@ -551,3 +551,43 @@ async def test_failed_read_leaves_resource_rooms(register_many_current_users):
 
     assert server.members["owner"] == {"keep"}
     assert any(c.args[0] == "deleted" for c in server.emit.await_args_list)
+
+
+@pytest.mark.anyio
+async def test_cross_type_link_routes_child_rooms_to_child_namespace(
+    register_current_user,
+):
+    user = await register_current_user()
+    async with TextCRUD() as crud:
+        question = await crud.create(Text.Create(content="question"), user)
+    async with NumberCRUD() as crud:
+        answer = await crud.create(Number.Create(value=1), user)
+    server = SimpleNamespace(emit=AsyncMock())
+    NumberNamespace(server=server)
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_link(
+        "sid",
+        {"parent_id": str(question.id), "child_id": str(answer.id), "inherit": True},
+    )
+    routes = {
+        call.kwargs["namespace"]: call.kwargs["to"]
+        for call in server.emit.await_args_list
+        if call.args[0] == "status" and call.args[1].get("success") == "linked"
+    }
+    assert f"parent:{question.id}" in routes["/number"]
+    assert f"resource:{answer.id}" in routes["/number"]
+    assert f"resource:{question.id}" in routes["/text"]
+
+    server.emit.reset_mock()
+    await namespace.on_unlink(
+        "sid", {"parent_id": str(question.id), "child_id": str(answer.id)}
+    )
+    routes = {
+        call.kwargs["namespace"]: call.kwargs["to"]
+        for call in server.emit.await_args_list
+        if call.args[0] == "status" and call.args[1].get("success") == "unlinked"
+    }
+    assert f"resource:{answer.id}" in routes["/number"]
+    assert f"resource:{question.id}" in routes["/text"]

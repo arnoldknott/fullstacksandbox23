@@ -493,13 +493,33 @@ class BaseNamespace(
             },
         )
 
+    async def _get_relationship_types(
+        self, session: AsyncSession, parent_id: UUID, child_id: UUID
+    ) -> tuple[Optional[str], Optional[str]]:
+        """Return parent and child types; the lookup result is unordered."""
+        parent_types = await get_types_from_ids(session, [parent_id])
+        child_types = await get_types_from_ids(session, [child_id])
+        return (
+            parent_types[0] if parent_types else None,
+            child_types[0] if child_types else None,
+        )
+
     async def _emit_relationship_status(
-        self, sid: str, status: dict, parent_type, child_rooms: list[str]
+        self,
+        sid: str,
+        status: dict,
+        parent_type,
+        child_rooms: list[str],
+        child_type=None,
     ) -> None:
+        """Emit child rooms in the child's namespace, parent room in the parent's."""
         parent_namespace = registry_namespaces.get(parent_type) or self.namespace
+        child_namespace = registry_namespaces.get(child_type) or self.namespace
         parent_rooms = [f"resource:{status['parent_id']}"]
-        await self._emit_status(sid, status, child_rooms)
+        await self._emit_status(sid, status, child_rooms, namespace=child_namespace)
         await self._emit_status(sid, status, parent_rooms, namespace=parent_namespace)
+        if self.namespace not in (child_namespace, parent_namespace):
+            await self._emit_status(sid, status)
 
     async def _handle_read_error(
         self, sid: str, resource_id: Optional[UUID], error: Exception
@@ -1504,10 +1524,9 @@ class BaseNamespace(
                     inherit=hierarchy_obj.inherit,
                     label=hierarchy_obj.label,
                 )
-                parent_types = await get_types_from_ids(
-                    crud.session, [hierarchy_obj.parent_id]
+                parent_type, child_type = await self._get_relationship_types(
+                    crud.session, hierarchy_obj.parent_id, hierarchy_obj.child_id
                 )
-                parent_type = parent_types[0] if parent_types else None
             status = {
                 "success": "linked",
                 "id": str(hierarchy_obj.child_id),
@@ -1519,8 +1538,13 @@ class BaseNamespace(
                 status["order"] = hierarchy_obj.order
             elif crud.model.__name__ in IdentityType.list():
                 hierarchy_obj = IdentityHierarchyRead.model_validate(hierarchy_obj)
+            child_rooms = [f"resource:{hierarchy_obj.child_id}"]
+            if hierarchy_obj.inherit:
+                # Members of parent:{parent_id} can read the parent and therefore
+                # the inheriting child; same rule as on_submit with a parent.
+                child_rooms.append(f"parent:{hierarchy_obj.parent_id}")
             await self._emit_relationship_status(
-                sid, status, parent_type, [f"resource:{hierarchy_obj.child_id}"]
+                sid, status, parent_type, child_rooms, child_type
             )
         except Exception as error:
             await self._handle_event_error(sid, error, context="Failed to link item")
@@ -1550,14 +1574,16 @@ class BaseNamespace(
                     current_user,
                     hierarchy_update,
                 )
-                parent_type = (await get_types_from_ids(crud.session, [parent_id]))[0]
+                parent_type, child_type = await self._get_relationship_types(
+                    crud.session, parent_id, child_id
+                )
             status = {
                 "success": "link-updated",
                 "id": str(child_id),
                 **edge.model_dump(mode="json", exclude={"label"}),
             }
             await self._emit_relationship_status(
-                sid, status, parent_type, [f"resource:{child_id}"]
+                sid, status, parent_type, [f"resource:{child_id}"], child_type
             )
         except Exception as error:
             await self._handle_event_error(
@@ -1586,30 +1612,20 @@ class BaseNamespace(
                 await hierarchy_CRUD.delete(
                     current_user, hierarchy_obj.parent_id, hierarchy_obj.child_id
                 )
-                # parent_types = await crud._get_types_from_ids([hierarchy_obj.parent_id])
-                # hierarchy_CRUD = crud.hierarchy_CRUD(session=crud.session)
-                # parent_types = await hierarchy_CRUD._get_types_from_ids([hierarchy_obj.parent_id])
-                parent_types = await get_types_from_ids(
-                    crud.session, [hierarchy_obj.parent_id]
+                parent_type, child_type = await self._get_relationship_types(
+                    crud.session, hierarchy_obj.parent_id, hierarchy_obj.child_id
                 )
-                parent_type = parent_types[0] if parent_types else None
             status = {
                 "success": "unlinked",
                 "id": str(hierarchy_obj.child_id),
                 "parent_id": str(hierarchy_obj.parent_id),
             }
-            await self._emit_status(
-                sid, status, [f"resource:{str(hierarchy_obj.child_id)}"]
-            )
-            parent_namespace = registry_namespaces.get(parent_type)
-            # TBD: emit in both namespaces with only one emit,
-            # that is change _emit_status to always include own namespace or
-            # specify own namespace explicitly in argument namespaces?
-            await self._emit_status(
+            await self._emit_relationship_status(
                 sid,
                 status,
-                [f"resource:{str(hierarchy_obj.parent_id)}"],
-                namespace=parent_namespace,
+                parent_type,
+                [f"resource:{hierarchy_obj.child_id}"],
+                child_type,
             )
         except Exception as error:
             await self._handle_event_error(sid, error, context="Failed to unlink item")

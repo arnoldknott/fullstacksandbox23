@@ -350,17 +350,13 @@ class TestQuestion(BaseSocketIOTest):
         # Check transferred events
         status_data = connection.responses("status", self.namespace_path)
 
-        # It's emitted twice: once in the self.namespace and in the parent namespace,
-        # both with the same data, so we can just check one of them and the length.
-        assert len(status_data) == 2
+        # The child's rooms receive the status in the child's namespace (/message);
+        # this /question connection receives it once through the parent namespace.
+        assert len(status_data) == 1
         assert status_data[0]["id"] == str(created_message.id)
         assert status_data[0]["parent_id"] == str(question.id)
         assert status_data[0]["inherit"] is False
         assert status_data[0]["order"] == 1
-        assert status_data[1]["id"] == str(created_message.id)
-        assert status_data[1]["parent_id"] == str(question.id)
-        assert status_data[1]["inherit"] is False
-        assert status_data[1]["order"] == 1
 
 
 class TestMessage(BaseSocketIOTest):
