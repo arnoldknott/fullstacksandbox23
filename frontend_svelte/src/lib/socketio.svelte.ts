@@ -527,7 +527,7 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 			} else if (status.success === 'unlinked') {
 				if (status.parent_id === this.parentId) {
 					this.hierarchies[status.id] = this.hierarchies[status.id]?.filter(
-						(h) => h.child_id !== status.id
+						(h) => h.parent_id !== status.parent_id
 					);
 				}
 			}

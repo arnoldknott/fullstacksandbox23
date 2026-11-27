@@ -1094,7 +1094,10 @@ describe('SocketIO for DemoResources', () => {
 
 	test('handleStatus for "success:unlinked" removes the hierarchy and triggers read for the child entity', async () => {
 		testSocketio.hierarchies = {
-			'child-1': [{ child_id: 'child-1', parent_id: 'parent-from-describe', inherit: true }]
+			'child-1': [
+				{ child_id: 'child-1', parent_id: 'parent-from-describe', inherit: true },
+				{ child_id: 'child-1', parent_id: 'other-parent', inherit: true }
+			]
 		};
 
 		serverSocket.emit('status', {
@@ -1106,7 +1109,9 @@ describe('SocketIO for DemoResources', () => {
 		const emitSpy = vi.spyOn(testSocketio.client, 'emit');
 
 		await vi.waitFor(() => {
-			expect(testSocketio.hierarchies['child-1']).toEqual([]);
+			expect(testSocketio.hierarchies['child-1']).toEqual([
+				{ child_id: 'child-1', parent_id: 'other-parent', inherit: true }
+			]);
 			expect(serverMessages.length).toBe(0);
 			expect(emitSpy).not.toHaveBeenCalledWith('read', 'child-1');
 		});
