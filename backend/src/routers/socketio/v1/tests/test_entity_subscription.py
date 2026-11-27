@@ -523,3 +523,31 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
     else:
         assert remaining_calls[0].args[0] == "transferred"
         assert remaining_calls[0].args[1]["id"] == str(unrelated_id)
+
+
+class FakeRoomServer(SimpleNamespace):
+    """Socket.IO server stand-in that tracks room membership."""
+
+    def __init__(self, members: dict[str, set[str]]):
+        self.members = members
+        super().__init__(emit=AsyncMock())
+
+    async def leave_room(self, sid, room, namespace=None):
+        self.members.get(sid, set()).discard(room)
+
+
+@pytest.mark.anyio
+async def test_failed_read_leaves_resource_rooms(register_many_current_users):
+    _, owner, _, _ = register_many_current_users
+    missing_id = uuid4()
+    server = FakeRoomServer(
+        {"owner": {f"resource:{missing_id}", f"parent:{missing_id}", "keep"}}
+    )
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=owner)
+    namespace._get_session_query_string = AsyncMock(return_value=None)
+
+    await namespace.on_read("owner", missing_id)
+
+    assert server.members["owner"] == {"keep"}
+    assert any(c.args[0] == "deleted" for c in server.emit.await_args_list)

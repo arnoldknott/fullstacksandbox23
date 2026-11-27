@@ -49,7 +49,9 @@ Authentication expiry, protected-room removal, reauthentication, and reconnect a
 
 ## Security invariants
 
-Client-provided entity identifiers are subscription requests and never grant room membership. Snapshot reads, room subscriptions, replay reads, parent-room entry, and explicit single-entity reads remain access-controlled. Public namespace behavior and authenticated guard behavior continue to use their configured policy and guard paths.
+Client-provided entity identifiers are subscription requests and never grant room membership. Snapshot reads, room subscriptions, replay reads, parent-room entry, and explicit single-entity reads remain access-controlled.
+
+Room membership is checked at admission. Access reductions are handled by client re-reads: `unshared` and `unlinked` statuses reach the affected rooms, the client re-reads the entity, and a failed single-entity read removes the connection from that entity's `resource:` and `parent:` rooms and emits `deleted`. The server does not re-check other room members when access shrinks; a client that ignores these statuses keeps receiving room events only until its authentication expires. Public namespace behavior and authenticated guard behavior continue to use their configured policy and guard paths.
 
 First-party query parameter names and serialized values use kebab-case. Python and TypeScript identifiers remain idiomatic, and externally defined protocol parameters retain their external spelling.
 

@@ -233,6 +233,12 @@ class BaseNamespace(
             if room.startswith(protected_prefixes):
                 await self.server.leave_room(sid, room, namespace=self.namespace)
 
+    async def _leave_resource_rooms(self, sid: str, resource_id: UUID | str) -> None:
+        for prefix in ("resource:", "parent:"):
+            await self.server.leave_room(
+                sid, f"{prefix}{resource_id}", namespace=self.namespace
+            )
+
     def _get_event_guards(self, event: str) -> GuardTypes:
         """Every admitted event must have a declared policy."""
         for declaration in self.event_guards:
@@ -505,6 +511,8 @@ class BaseNamespace(
         ):
             await self._handle_event_error(sid, error, context="Failed to read data")
             return
+        if resource_id is not None:
+            await self._leave_resource_rooms(sid, resource_id)
         await self.server.emit(
             "deleted",
             resource_id,
