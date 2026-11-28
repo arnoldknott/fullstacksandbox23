@@ -17,7 +17,9 @@ export const load: PageServerLoad = async ({ url }) => {
 		payload.presentation = presentationData;
 		payload.questions = presentationData.questions ?? [];
 		const mapQuestion = payload.questions.find((question) => question.question.includes('map'));
-		const booksQuestion = payload.questions.find((question) => question.question.includes('literature'));
+		const booksQuestion = payload.questions.find((question) =>
+			question.question.includes('literature')
+		);
 		[payload.mapSnapshot, payload.booksSnapshot] = await Promise.all([
 			mapQuestion?.id
 				? backendAPI.getSnapshot<MessageExtended>(
