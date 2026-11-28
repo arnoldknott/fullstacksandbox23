@@ -13,9 +13,9 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
-test('loads book messages newest first, even when there is no map question', async () => {
+test('loads literature messages newest first, even when there is no map question', async () => {
 	backend.get.mockResolvedValueOnce(
-		Response.json({ questions: [{ id: 'books/1', question: 'cbs-books' }] })
+		Response.json({ questions: [{ id: 'books/1', question: 'skeleton-develop-literature' }] })
 	);
 	const booksSnapshot = { entities: [{ id: 'book-message' }], cursor: 7 };
 	backend.getSnapshot.mockResolvedValueOnce(booksSnapshot);
@@ -29,9 +29,9 @@ test('loads book messages newest first, even when there is no map question', asy
 	);
 });
 
-test('returns an empty books snapshot without fetching unrelated book questions', async () => {
+test('returns an empty books snapshot without fetching non-literature questions', async () => {
 	backend.get.mockResolvedValueOnce(
-		Response.json({ questions: [{ id: 'other', question: 'cbs-books-feedback' }] })
+		Response.json({ questions: [{ id: 'other', question: 'cbs-books' }] })
 	);
 
 	expect(await load(event)).toMatchObject({
