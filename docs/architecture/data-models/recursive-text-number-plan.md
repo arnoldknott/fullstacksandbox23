@@ -362,6 +362,9 @@ cursor headers, authorized subscriptions, parent-scoped replay, and mutation
 notifications must continue to work. Snapshot-aware connections must not receive
 an additional full collection transfer.
 
+Future live synchronization across ancestors is described in the
+[ancestor Socket.IO subscriptions plan](../data-transfer/internal/ancestor-socketio-subscriptions-plan.md).
+
 ### Bounded relationship representations
 
 Keep content responses one hierarchy level deep. Self-related and mutually
