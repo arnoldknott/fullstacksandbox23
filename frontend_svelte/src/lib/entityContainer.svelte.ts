@@ -225,6 +225,52 @@ export class EntityContainer<
 	}
 
 	/**
+	 * Remove the pending access policy of an identity from a pending entity.
+	 * Omit `identityId` to remove the pending public access policy.
+	 */
+	removePendingAccessPolicy(entityId: string, identityId?: string) {
+		if (entityId.startsWith('new_') && this.#accessPolicies[entityId]) {
+			this.#accessPolicies[entityId] = this.#accessPolicies[entityId].filter(
+				(p) => p.identity_id != identityId
+			);
+		}
+	}
+
+	/**
+	 * Move a pending entity and its pending metadata to the id assigned by the backend.
+	 * Object identity is preserved (id mutated in place) so any held references
+	 * (e.g. editIds, form bindings) keep pointing at the same object.
+	 * Pending access policies were created together with the entity, so they stay valid
+	 * until a transferred event with the complete list replaces them.
+	 * TBD: move pending hierarchies as well, once the backend creates submitted hierarchies.
+	 * Until then only parent_id creates a link, so pending hierarchies are discarded.
+	 */
+	protected replacePendingId(submittedId: string, id: string) {
+		const pendingIndex = this.#pendingEntities.findIndex(
+			(pendingEntity) => pendingEntity.id === submittedId
+		);
+		if (pendingIndex > -1) {
+			const [entity] = this.#pendingEntities.splice(pendingIndex, 1);
+			entity.id = id;
+			this.#entities.unshift(entity);
+		}
+		const pendingPolicies = this.#accessPolicies[submittedId];
+		if (pendingPolicies) {
+			this.#accessPolicies[id] = pendingPolicies.map((policy) => ({
+				...policy,
+				resource_id: id
+			}));
+			delete this.#accessPolicies[submittedId];
+		}
+		delete this.#hierarchies[submittedId];
+		for (const selectionName in this.#selections) {
+			this.#selections[selectionName] = this.#selections[selectionName].map((selectedId) =>
+				selectedId === submittedId ? id : selectedId
+			);
+		}
+	}
+
+	/**
 	 * Add an access policy for a pending entity to the accessPolicies collection.
 	 * The accessPolicies collection stores all access policies for entities
 	 * After submission and creation of the entity in the backend,

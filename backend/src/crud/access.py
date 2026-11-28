@@ -1387,6 +1387,68 @@ class BaseHierarchyCRUD(
             logger.error(f"Error in reading hierarchy: {err}")
             raise HTTPException(status_code=404, detail="Hierarchy not found.")
 
+    async def read_descendant_ids(self, parent_id: UUID) -> set[UUID]:
+        """Return structural descendants; callers must apply resource access filters."""
+        model = cast(Any, self.model)
+        parent_column = col(model.parent_id)
+        child_column = col(model.child_id)
+        descendants = (
+            select(child_column.label("id"))
+            .where(parent_column == parent_id)
+            .cte(recursive=True)
+        )
+        descendants = descendants.union(
+            select(child_column.label("id")).where(parent_column == descendants.c.id)
+        )
+        response = await self._session().exec(select(descendants.c.id))
+        return set(response.all())
+
+    async def read_ancestor_ids(self, child_id: UUID) -> set[UUID]:
+        """Return structural ancestors without applying resource access filters."""
+        model = cast(Any, self.model)
+        parent_column = col(model.parent_id)
+        child_column = col(model.child_id)
+        ancestors = (
+            select(parent_column.label("id"))
+            .where(child_column == child_id)
+            .cte(recursive=True)
+        )
+        ancestors = ancestors.union(
+            select(parent_column.label("id")).where(child_column == ancestors.c.id)
+        )
+        response = await self._session().exec(select(ancestors.c.id))
+        return set(response.all())
+
+    async def read_tree_relationships(
+        self,
+        current_user: Optional[CurrentUserData],
+        root_id: UUID,
+        descendant_ids: set[UUID],
+    ) -> list[BaseHierarchyModelRead]:
+        """Read accessible edges internal to a structural descendant tree."""
+        if not descendant_ids:
+            return []
+        model = cast(Any, self.model)
+        parent_identifier = aliased(IdentifierTypeLink)
+        child_identifier = aliased(IdentifierTypeLink)
+        statement = (
+            select(self.model)
+            .join(parent_identifier, parent_identifier.id == model.parent_id)
+            .join(child_identifier, child_identifier.id == model.child_id)
+            .where(
+                model.parent_id.in_({root_id, *descendant_ids}),
+                model.child_id.in_(descendant_ids),
+            )
+        )
+        statement = self.policy_crud.filters_allowed(
+            statement, Action.read, parent_identifier, current_user
+        )
+        statement = self.policy_crud.filters_allowed(
+            statement, Action.read, child_identifier, current_user
+        )
+        response = await self._session().exec(statement)
+        return [self.read_model.model_validate(relation) for relation in response.all()]
+
     @hierarchy_write
     async def update(
         self,

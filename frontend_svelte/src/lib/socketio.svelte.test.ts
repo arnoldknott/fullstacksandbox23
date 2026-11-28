@@ -386,9 +386,47 @@ describe('SocketIO for DemoResources', () => {
 				error: 'other',
 				detail: `Subscription rejected for entity ids: ${rejectedId}`
 			});
+			expect(clientHandler.socketioClient.entities).toEqual([]);
 		});
 
 		clientHandler.disconnect();
+	});
+
+	test('revalidates held subscriptions after an ancestor access change', async () => {
+		const keptId = '00000000-0000-4000-8000-000000000001';
+		const revokedId = '00000000-0000-4000-8000-000000000002';
+		const clientHandler = await SocketioClientHandler.create<DemoResource>(
+			{ namespace: '/demo-resource', sessionId: 'session-123', parentId },
+			{
+				snapshot: {
+					entities: [
+						{ id: keptId, name: 'kept' },
+						{ id: revokedId, name: 'revoked' }
+					],
+					cursor: 42
+				}
+			}
+		);
+		try {
+			await vi.waitFor(() =>
+				expect(serverMessages.filter((message) => message.event === 'subscribe')).toHaveLength(1)
+			);
+			rejectedSubscriptionIds = [revokedId];
+			serverSocket.emit('status', {
+				success: 'unshared',
+				id: parentId,
+				ancestor_id: parentId
+			});
+
+			await vi.waitFor(() => {
+				expect(clientHandler.socketioClient.entities.map((entity) => entity.id)).toEqual([keptId]);
+				const subscriptions = serverMessages.filter((message) => message.event === 'subscribe');
+				expect(subscriptions).toHaveLength(2);
+				expect(subscriptions[1].data[0]).toEqual({ entity_ids: [keptId, revokedId] });
+			});
+		} finally {
+			clientHandler.disconnect();
+		}
 	});
 
 	test('subscribes with the cursor when the snapshot is empty', async () => {
@@ -951,20 +989,52 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
-	test('handleStatus for "success:shared" triggers read for the updated entity', async () => {
-		serverSocket.emit('status', { success: 'shared', id: 'srv-1' });
+	test('handleStatus for "success:created" moves pending access policies to the real id and drops pending hierarchies', async () => {
+		testSocketio.pendingEntities = [{ id: 'new_1', name: 'pending' } as DemoResource];
+		testSocketio.addPendingAccessPolicy('new_1', {
+			identity_id: 'user-2',
+			action: Action.READ,
+			public: false
+		});
+		testSocketio.addPendingHierarchy('new_1', { parent_id: 'parent-1', inherit: false });
+
+		serverSocket.emit('status', { success: 'created', id: 'srv-1', submitted_id: 'new_1' });
 
 		await vi.waitFor(() => {
-			expect(serverMessages[0]).toEqual({ event: 'read', data: ['srv-1'] });
+			expect(testSocketio.accessPolicies).toEqual({
+				'srv-1': [
+					{ resource_id: 'srv-1', identity_id: 'user-2', action: Action.READ, public: false }
+				]
+			});
+			expect(testSocketio.hierarchies).toEqual({});
 		});
 	});
 
-	test('handleStatus for "success:unshared" triggers read for the updated entity', async () => {
-		serverSocket.emit('status', { success: 'unshared', id: 'srv-1' });
+	test.each(['shared', 'unshared'] as const)(
+		'handleStatus for "success:%s" without ancestor_id triggers read',
+		async (success) => {
+			serverSocket.emit('status', { success, id: 'srv-1' });
+
+			await vi.waitFor(() => {
+				expect(serverMessages[0]).toEqual({ event: 'read', data: ['srv-1'] });
+			});
+		}
+	);
+
+	test('connection without parent-id reads shared entities it does not hold yet', async () => {
+		const clientHandler = await SocketioClientHandler.create<DemoResource>({
+			namespace: '/demo-resource',
+			sessionId: 'session-123'
+		});
+		const emitSpy = vi.spyOn(clientHandler.socketioClient.client, 'emit');
+
+		serverSocket.emit('status', { success: 'shared', id: 'new-public' });
 
 		await vi.waitFor(() => {
-			expect(serverMessages[0]).toEqual({ event: 'read', data: ['srv-1'] });
+			expect(emitSpy).toHaveBeenCalledWith('read', 'new-public');
 		});
+
+		clientHandler.disconnect();
 	});
 
 	test('preserves an existing label on linked status without an extra read by default', async () => {
@@ -1018,6 +1088,32 @@ describe('SocketIO for DemoResources', () => {
 			]);
 			expect(serverMessages.length).toBe(1);
 			expect(serverMessages[0]).toEqual({ event: 'read', data: ['child-1'] });
+		});
+	});
+
+	test('handles a link notification from a deeper generation in the current ancestor scope', async () => {
+		testSocketio.handleStatus({
+			success: 'linked',
+			id: 'grandchild-1',
+			parent_id: 'child-1',
+			ancestor_id: parentId,
+			inherit: true,
+			order: 2
+		});
+
+		await vi.waitFor(() => {
+			expect(testSocketio.hierarchies['grandchild-1']).toEqual([
+				{
+					child_id: 'grandchild-1',
+					parent_id: 'child-1',
+					inherit: true,
+					order: 2
+				}
+			]);
+			expect(serverMessages).toContainEqual({
+				event: 'read',
+				data: ['grandchild-1']
+			});
 		});
 	});
 
@@ -1092,7 +1188,7 @@ describe('SocketIO for DemoResources', () => {
 		}
 	});
 
-	test('handleStatus for "success:unlinked" removes the hierarchy and triggers read for the child entity', async () => {
+	test('unlinked removes only the matching hierarchy and re-reads a still-linked child', async () => {
 		testSocketio.hierarchies = {
 			'child-1': [
 				{ child_id: 'child-1', parent_id: 'parent-from-describe', inherit: true },
@@ -1112,9 +1208,42 @@ describe('SocketIO for DemoResources', () => {
 			expect(testSocketio.hierarchies['child-1']).toEqual([
 				{ child_id: 'child-1', parent_id: 'other-parent', inherit: true }
 			]);
-			expect(serverMessages.length).toBe(0);
-			expect(emitSpy).not.toHaveBeenCalledWith('read', 'child-1');
+			expect(serverMessages).toContainEqual({ event: 'read', data: ['child-1'] });
+			expect(emitSpy).toHaveBeenCalledWith('read', 'child-1');
 		});
+	});
+
+	test('removes a descendant from this view when its last ancestor path is unlinked', async () => {
+		testSocketio.entities = [{ id: 'child-1', name: 'Child' } as DemoResource];
+		testSocketio.hierarchies = {
+			'child-1': [{ child_id: 'child-1', parent_id: 'child-1-parent', inherit: true }]
+		};
+
+		testSocketio.handleStatus({
+			success: 'unlinked',
+			id: 'child-1',
+			parent_id: 'child-1-parent',
+			ancestor_id: parentId
+		});
+
+		expect(testSocketio.entities).toEqual([]);
+		expect(testSocketio.hierarchies['child-1']).toBeUndefined();
+		expect(serverMessages).not.toContainEqual({ event: 'read', data: ['child-1'] });
+	});
+
+	test('prunes descendants without an alternate path when an ancestor is rejected', () => {
+		testSocketio.entities = [
+			{ id: 'child-1', name: 'Child' } as DemoResource,
+			{ id: 'grandchild-1', name: 'Grandchild' } as DemoResource
+		];
+		testSocketio.hierarchies = {
+			'grandchild-1': [{ child_id: 'grandchild-1', parent_id: 'child-1', inherit: true }]
+		};
+
+		testSocketio.handleDeleted('child-1');
+
+		expect(testSocketio.entities).toEqual([]);
+		expect(testSocketio.hierarchies['grandchild-1']).toBeUndefined();
 	});
 
 	test.todo('handleStatus for "error" logs the error message', async () => {

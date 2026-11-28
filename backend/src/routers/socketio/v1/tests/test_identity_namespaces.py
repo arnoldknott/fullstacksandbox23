@@ -364,8 +364,13 @@ async def test_updates_user_where_being_owner(
         "submit", {"payload": updated_test_user}, namespace="/user"
     )
     await connection_user.client.sleep(0.3)
-    assert connection_user.responses("status")[0]["success"] == "updated"
-    assert connection_user.responses("status")[0]["id"] == updated_test_user["id"]
+    # The admin's create was announced namespace-wide before the update:
+    assert connection_user.responses("status")[0] == {
+        "success": "shared",
+        "id": created_user_id,
+    }
+    assert connection_user.responses("status")[1]["success"] == "updated"
+    assert connection_user.responses("status")[1]["id"] == updated_test_user["id"]
     assert len(connection_user.responses("transferred")) == 1
     assert connection_user.responses("transferred")[0]["id"] == updated_test_user["id"]
     assert connection_user.responses("transferred")[0]["is_active"] is False
@@ -406,7 +411,12 @@ async def test_updates_user_fails_due_to_missing_ownership(
         "submit", {"payload": updated_test_user}, namespace="/user"
     )
     await connection_user.client.sleep(0.3)
-    assert connection_user.responses("status")[0]["detail"] == "404: User not updated."
+    # The admin's create was announced namespace-wide before the update:
+    assert connection_user.responses("status")[0] == {
+        "success": "shared",
+        "id": created_user_id,
+    }
+    assert connection_user.responses("status")[1]["detail"] == "404: User not updated."
     assert connection_user.responses("transferred") == []
 
 
@@ -1336,8 +1346,15 @@ async def test_connect_create_read_update_delete_sub_group(
         namespace="/sub-group",
     )
     await connection_user1.client.sleep(0.3)
-    assert connection_user1.responses("status")[0]["success"] == "shared"
-    assert connection_user1.responses("status")[0]["id"] == shared_sub_group_id
+    # Both shares are announced namespace-wide: user 2's create, then this one.
+    assert connection_user1.responses("status") == [
+        {"success": "shared", "id": created_sub_group_id},
+        {"success": "shared", "id": shared_sub_group_id},
+    ]
+    assert connection_user2.responses("status")[3] == {
+        "success": "shared",
+        "id": shared_sub_group_id,
+    }
     assert len(connection_user2.responses("transferred")) == 1
 
     # Update sub group:
@@ -1349,8 +1366,8 @@ async def test_connect_create_read_update_delete_sub_group(
         "submit", {"payload": updated_sub_group}, namespace="/sub-group"
     )
     await connection_user2.client.sleep(0.3)
-    assert connection_user2.responses("status")[3]["success"] == "updated"
-    assert connection_user2.responses("status")[3]["id"] == shared_sub_group_id
+    assert connection_user2.responses("status")[4]["success"] == "updated"
+    assert connection_user2.responses("status")[4]["id"] == shared_sub_group_id
     assert len(connection_user1.responses("transferred")) == 4
     assert connection_user1.responses("transferred")[3]["id"] == shared_sub_group_id
     assert connection_user1.responses("transferred")[3]["name"] == str(
@@ -1375,8 +1392,8 @@ async def test_connect_create_read_update_delete_sub_group(
         "delete", shared_sub_group_id, namespace="/sub-group"
     )
     await connection_user2.client.sleep(0.3)
-    assert connection_user2.responses("status")[4]["success"] == "deleted"
-    assert connection_user2.responses("status")[4]["id"] == shared_sub_group_id
+    assert connection_user2.responses("status")[5]["success"] == "deleted"
+    assert connection_user2.responses("status")[5]["id"] == shared_sub_group_id
     assert connection_user2.responses("deleted")[0] == shared_sub_group_id
 
     # Read deleted sub group fails:
@@ -1385,10 +1402,10 @@ async def test_connect_create_read_update_delete_sub_group(
     )
     await connection_user2.client.sleep(0.3)
     assert len(connection_user2.responses("transferred")) == 2
-    assert connection_user2.responses("status")[5]["success"] == "deleted"
-    assert connection_user2.responses("status")[5]["id"] == shared_sub_group_id
+    assert connection_user2.responses("status")[6]["success"] == "deleted"
+    assert connection_user2.responses("status")[6]["id"] == shared_sub_group_id
     assert (
-        connection_user2.responses("status")[6]["detail"]
+        connection_user2.responses("status")[7]["detail"]
         == f"Resource {shared_sub_group_id} not found."
     )
 

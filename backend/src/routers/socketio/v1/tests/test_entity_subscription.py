@@ -10,7 +10,7 @@ from core.types import Action, IdentityType, ResourceType
 from models.access import IdentityHierarchy, ResourceHierarchy
 from models.demo_resource import DemoResource, DemoResourceExtended, DemoResourceRead
 from models.identity import Group
-from routers.socketio.v1.base import BaseNamespace
+from routers.socketio.v1.base import BaseNamespace, SocketAuthorizationFailedError
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
 from routers.socketio.v1.data import NumberNamespace, TextNamespace
 from crud.data import NumberCRUD, TextCRUD
@@ -344,10 +344,14 @@ async def test_question_namespace_has_no_connect_time_collection_replay():
 async def test_subscribe_enters_only_access_controlled_entity_rooms():
     authorized_id = uuid4()
     rejected_id = uuid4()
+    untouched_id = uuid4()
     FakeCRUD.authorized_ids = [authorized_id]
     server: Any = SimpleNamespace(
         enter_room=AsyncMock(),
-        get_session=AsyncMock(return_value={}),
+        leave_room=AsyncMock(),
+        get_session=AsyncMock(
+            return_value={"snapshot_entity_ids": [str(rejected_id), str(untouched_id)]}
+        ),
         save_session=AsyncMock(),
     )
     namespace = BaseNamespace(server=server, namespace="/test")
@@ -368,6 +372,14 @@ async def test_subscribe_enters_only_access_controlled_entity_rooms():
     )
     server.enter_room.assert_awaited_once_with(
         "sid", f"resource:{authorized_id}", namespace="/test"
+    )
+    server.leave_room.assert_awaited_once_with(
+        "sid", f"resource:{rejected_id}", namespace="/test"
+    )
+    server.save_session.assert_awaited_once_with(
+        "sid",
+        {"snapshot_entity_ids": sorted([str(authorized_id), str(untouched_id)])},
+        namespace="/test",
     )
 
 
@@ -446,7 +458,8 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
         read_access_rights=AsyncMock(return_value={updated_id: Action.write})
     )
     hierarchy_crud = SimpleNamespace(
-        read=AsyncMock(return_value=[SimpleNamespace(child_id=updated_id)])
+        read_descendant_ids=AsyncMock(return_value={updated_id}),
+        read_tree_relationships=AsyncMock(return_value=[]),
     )
 
     async def read_entities(*, current_user, filters):
@@ -502,11 +515,14 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
 
     expected_rooms = [call("sid", f"resource:{updated_id}", namespace="/test")]
     if parent_scoped:
-        hierarchy_crud.read.assert_awaited_once_with(
-            current_user=None, parent_id=parent_id
+        hierarchy_crud.read_descendant_ids.assert_awaited_once_with(parent_id)
+        hierarchy_crud.read_tree_relationships.assert_awaited_once_with(
+            current_user=None,
+            root_id=parent_id,
+            descendant_ids={updated_id},
         )
     else:
-        hierarchy_crud.read.assert_not_awaited()
+        hierarchy_crud.read_descendant_ids.assert_not_awaited()
         expected_rooms.append(
             call("sid", f"resource:{unrelated_id}", namespace="/test")
         )
@@ -554,12 +570,32 @@ async def test_failed_read_leaves_resource_rooms(register_many_current_users):
 
 
 @pytest.mark.anyio
+async def test_guard_rejected_read_leaves_resource_rooms():
+    resource_id = uuid4()
+    server = FakeRoomServer(
+        {"sid": {f"resource:{resource_id}", f"parent:{resource_id}", "keep"}}
+    )
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(
+        side_effect=SocketAuthorizationFailedError("Authorization failed.")
+    )
+
+    await namespace.on_read("sid", resource_id)
+
+    assert server.members["sid"] == {"keep"}
+
+
+@pytest.mark.anyio
 async def test_cross_type_link_routes_child_rooms_to_child_namespace(
     register_current_user,
 ):
     user = await register_current_user()
     async with TextCRUD() as crud:
         question = await crud.create(Text.Create(content="question"), user)
+        other_question = await crud.create(Text.Create(content="other question"), user)
+        await crud.hierarchy_CRUD(session=crud.session).create(
+            user, question.id, other_question.id, inherit=False
+        )
     async with NumberCRUD() as crud:
         answer = await crud.create(Number.Create(value=1), user)
     server = SimpleNamespace(emit=AsyncMock())
@@ -569,25 +605,55 @@ async def test_cross_type_link_routes_child_rooms_to_child_namespace(
 
     await namespace.on_link(
         "sid",
-        {"parent_id": str(question.id), "child_id": str(answer.id), "inherit": True},
+        {
+            "parent_id": str(other_question.id),
+            "child_id": str(answer.id),
+            "inherit": True,
+        },
     )
-    routes = {
-        call.kwargs["namespace"]: call.kwargs["to"]
+    linked_calls = [
+        call
         for call in server.emit.await_args_list
         if call.args[0] == "status" and call.args[1].get("success") == "linked"
-    }
-    assert f"parent:{question.id}" in routes["/number"]
-    assert f"resource:{answer.id}" in routes["/number"]
-    assert f"resource:{question.id}" in routes["/text"]
+    ]
+    assert any(
+        call.kwargs.get("namespace") == "/number"
+        and f"parent:{other_question.id}" in call.kwargs["to"]
+        and f"resource:{answer.id}" in call.kwargs["to"]
+        for call in linked_calls
+    )
+    assert any(
+        call.kwargs.get("namespace") == "/text"
+        and f"resource:{other_question.id}" in call.kwargs["to"]
+        for call in linked_calls
+    )
+    ancestor_status = next(
+        call
+        for call in linked_calls
+        if call.kwargs.get("namespace") == "/number"
+        and call.args[1].get("ancestor_id") == str(question.id)
+    )
+    assert f"parent:{question.id}" in ancestor_status.kwargs["to"]
+    assert "sid" not in ancestor_status.kwargs["to"]
+    assert ancestor_status.args[1]["parent_id"] == str(other_question.id)
+    assert ancestor_status.args[1]["id"] == str(answer.id)
 
     server.emit.reset_mock()
     await namespace.on_unlink(
-        "sid", {"parent_id": str(question.id), "child_id": str(answer.id)}
+        "sid", {"parent_id": str(other_question.id), "child_id": str(answer.id)}
     )
-    routes = {
-        call.kwargs["namespace"]: call.kwargs["to"]
+    unlink_calls = [
+        call
         for call in server.emit.await_args_list
         if call.args[0] == "status" and call.args[1].get("success") == "unlinked"
-    }
-    assert f"resource:{answer.id}" in routes["/number"]
-    assert f"resource:{question.id}" in routes["/text"]
+    ]
+    assert any(
+        call.kwargs.get("namespace") == "/number"
+        and f"resource:{answer.id}" in call.kwargs["to"]
+        for call in unlink_calls
+    )
+    assert any(
+        call.kwargs.get("namespace") == "/text"
+        and f"resource:{other_question.id}" in call.kwargs["to"]
+        for call in unlink_calls
+    )

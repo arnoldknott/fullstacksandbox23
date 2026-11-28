@@ -578,18 +578,25 @@ class BaseCRUD(
             order_by = [date_order, asc(col(self.model.id))]
 
         filters = None
+        descendant_ids: set[uuid.UUID] = set()
         if parent_id is not None:
             hierarchy_crud = self.hierarchy_CRUD(session=self.session)
-            hierarchies = await hierarchy_crud.read(
-                current_user=current_user, parent_id=parent_id
-            )
-            child_ids = [hierarchy.child_id for hierarchy in hierarchies]
-            filters = [col(self.model.id).in_(child_ids)]
+            descendant_ids = await hierarchy_crud.read_descendant_ids(parent_id)
+            filters = [col(self.model.id).in_(descendant_ids)]
 
         entities = await self.read(
             current_user=current_user, filters=filters, order_by=order_by
         )
         entity_ids = [cast(Any, entity).id for entity in entities]
+        relationships_by_child = (
+            await self._read_snapshot_relationships(
+                current_user=current_user,
+                parent_id=parent_id,
+                descendant_ids=descendant_ids,
+            )
+            if parent_id is not None
+            else {}
+        )
         date_includes = {
             CollectionInclude.creation_date,
             CollectionInclude.last_modified_date,
@@ -622,9 +629,30 @@ class BaseCRUD(
                 item.last_modified_date = entity_metadata.get("last_modified_date")
             if CollectionInclude.access_right in requested_includes:
                 item.access_right = access_rights.get(entity_id)
+            if parent_id is not None:
+                item.hierarchies = relationships_by_child.get(entity_id, [])
             items.append(item)
 
         return EntityCollectionSnapshot(items=items, cursor=cursor)
+
+    async def _read_snapshot_relationships(
+        self,
+        current_user: Optional["CurrentUserData"],
+        parent_id: uuid.UUID,
+        descendant_ids: set[uuid.UUID],
+    ) -> dict[uuid.UUID, list]:
+        hierarchy_crud = self.hierarchy_CRUD(session=self.session)
+        relationships = await hierarchy_crud.read_tree_relationships(
+            current_user=current_user,
+            root_id=parent_id,
+            descendant_ids=descendant_ids,
+        )
+        relationships_by_child: dict[uuid.UUID, list] = {}
+        for relationship in relationships:
+            relationships_by_child.setdefault(relationship.child_id, []).append(
+                relationship
+            )
+        return relationships_by_child
 
     @staticmethod
     def _read_result(instance: BaseModelType, depth: int = 1) -> BaseModelType:
