@@ -61,7 +61,7 @@
 	// Adopt the simplifiaction of microsoftTeams into Identies and merge with other identity types from REST-API and move to +page.svelte
 	// use the generation of shareOptions from REST-API and move to accessHandler.ts -> feed with identities and accessPolicies
 	let shareOptions: AccessShareOption[] | undefined = $derived(
-		AccessHandler.createShareOptions(identities, thisDemoResource.access_policies)
+		AccessHandler.createShareOptions(identities, socketio?.accessPolicies[thisDemoResource.id])
 	);
 </script>
 

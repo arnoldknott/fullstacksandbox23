@@ -93,13 +93,17 @@
 			onclick={() => {
 				if (socketio) {
 					if (resourceId.startsWith('new_')) {
-						socketio.addPendingAccessPolicy(resourceId, {
-							resource_id: resourceId,
-							identity_id: shareOption.identity_id,
-							action: desiredActions(selectedAction).action,
-							new_action: desiredActions(selectedAction).new_action,
-							public: shareOption.public
-						});
+						// Pending policies are created with the entity, so store the final choice.
+						if (selectedAction) {
+							socketio.addPendingAccessPolicy(resourceId, {
+								resource_id: resourceId,
+								identity_id: shareOption.identity_id,
+								action: selectedAction,
+								public: shareOption.public
+							});
+						} else {
+							socketio.removePendingAccessPolicy(resourceId, shareOption.identity_id);
+						}
 					} else {
 						socketio.shareEntity({
 							resource_id: resourceId,
