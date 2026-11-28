@@ -11,7 +11,7 @@
 	import type { PageData } from './$types';
 	import Badge from './Badge.svelte';
 	import FramedSlide from './FramedSlide.svelte';
-	import Map from './Map.svelte';
+	import MapAnnotation from './MapAnnotation.svelte';
 	import Question from './Question.svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -247,9 +247,9 @@
 		</div>
 		<div class="fragment fade-in">7th fragment</div>
 	</FramedSlide>
-	<FramedSlide part="main" section="map" color="primary">
+	<FramedSlide part="main" section="map" color="primary" hideProgressBar>
 		{#if mapQuestion}
-			<Map {revealInstance} socketio={socketioMap} />
+			<MapAnnotation {revealInstance} socketio={socketioMap} />
 		{:else}
 			{@render interactiveElementNotAvailable('map')}
 		{/if}
