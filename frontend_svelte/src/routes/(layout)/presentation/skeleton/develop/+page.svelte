@@ -11,6 +11,7 @@
 	import type { PageData } from './$types';
 	import Badge from './Badge.svelte';
 	import FramedSlide from './FramedSlide.svelte';
+	import Library from './Library.svelte';
 	import MapAnnotation from './MapAnnotation.svelte';
 	import Question from './Question.svelte';
 
@@ -37,34 +38,55 @@
 	let mapQuestion = $derived(
 		data.payload.questions.find((question) => question.question.includes('map'))
 	);
+	let booksQuestion = $derived(
+		data.payload.questions.find((question) => question.question.includes('literature'))
+	);
 	let socketioMap: SocketIO<MessageExtended> = $state()!;
+	let socketioBooks: SocketIO<MessageExtended> = $state()!;
 
 	onMount(() => {
-		socketioMap = new SocketIO<MessageExtended>(
-			{
-				namespace: '/message',
-				parentId: mapQuestion?.id,
-				queryParams: { 'request-access-data': true }
-			},
-			{
-				snapshot: data.payload.mapSnapshot,
-				template: {
-					content: JSON.stringify({
-						emoji: '📍',
-						name: '',
-						text: '',
-						coords: { lat: 0, lng: 0 },
-						marker: undefined
-					}),
-					language: 'en'
+		if (mapQuestion?.id) {
+			socketioMap = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: mapQuestion.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.mapSnapshot,
+					template: {
+						content: JSON.stringify({
+							emoji: '📍',
+							name: '',
+							text: '',
+							coords: { lat: 0, lng: 0 },
+							marker: undefined
+						}),
+						language: 'en'
+					}
 				}
-			}
-		);
-		socketioMap.createSortedSelection('sortedPlacesAnswers', 'creation_date', false);
+			);
+			socketioMap.createSortedSelection('sortedPlacesAnswers', 'creation_date', false);
+		}
+		if (booksQuestion?.id) {
+			socketioBooks = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: booksQuestion.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.booksSnapshot,
+					template: { content: '', language: 'en' }
+				}
+			);
+			socketioBooks.createSortedSelection('sortedBooksAnswers', 'creation_date', false);
+		}
 	});
 
 	onDestroy(() => {
 		socketioMap?.client.disconnect();
+		socketioBooks?.client.disconnect();
 	});
 
 	/** Reveal.js adds `.fragment` and `.fragments` to the `fragmentshown` / `fragmenthidden` events. */
@@ -253,6 +275,15 @@
 		{:else}
 			{@render interactiveElementNotAvailable('map')}
 		{/if}
+	</FramedSlide>
+	<FramedSlide part="main" section="literature" title="Literature">
+		<Library socketio={socketioBooks} />
+		<!-- {#snippet footerLeft()}
+			{#if booksQuestion && presenterMode}<QrCode
+					url={getInputsUrl(page.url, 'literature')}
+					bind:modalHidden={qrCodeModalsHidden.books}
+				/>{/if}
+		{/snippet} -->
 	</FramedSlide>
 	<FramedSlide part="conclusion" color="primary">
 		<div class="h-full">Content Conclusion</div>
