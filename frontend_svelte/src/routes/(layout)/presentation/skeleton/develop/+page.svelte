@@ -276,15 +276,26 @@
 			{@render interactiveElementNotAvailable('map')}
 		{/if}
 	</FramedSlide>
-	<FramedSlide part="main" section="literature" title="Literature">
-		<Library socketio={socketioBooks} />
-		<!-- {#snippet footerLeft()}
-			{#if booksQuestion && presenterMode}<QrCode
-					url={getInputsUrl(page.url, 'literature')}
-					bind:modalHidden={qrCodeModalsHidden.books}
-				/>{/if}
-		{/snippet} -->
-	</FramedSlide>
+	<section>
+		<FramedSlide part="main" section="literature" title="Literature">
+			<Library socketio={socketioBooks} />
+			<!-- {#snippet footerLeft()}
+				{#if booksQuestion && presenterMode}<QrCode
+						url={getInputsUrl(page.url, 'literature')}
+						bind:modalHidden={qrCodeModalsHidden.books}
+					/>{/if}
+			{/snippet} -->
+		</FramedSlide>
+		<FramedSlide part="main" section="literature-text" title="Literature - data is text based">
+			<Library socketio={socketioBooks} />
+			<!-- {#snippet footerLeft()}
+				{#if booksQuestion && presenterMode}<QrCode
+						url={getInputsUrl(page.url, 'literature')}
+						bind:modalHidden={qrCodeModalsHidden.books}
+					/>{/if}
+			{/snippet} -->
+		</FramedSlide>
+	</section>
 	<FramedSlide part="conclusion" color="primary">
 		<div class="h-full">Content Conclusion</div>
 	</FramedSlide>
