@@ -1473,7 +1473,7 @@ class BaseNamespace(
         except Exception as error:
             await self._handle_event_error(sid, error, context="Failed to write data")
 
-    async def on_delete(self, sid, entity_ids: UUID | List[UUID]):
+    async def on_delete(self, sid, entity_ids: str | List[str] | UUID | List[UUID]):
         """Delete event for socket.io namespaces."""
         logger.info(f"🧦 Delete request from client {sid}.")
         if self.crud is None:
@@ -1483,21 +1483,22 @@ class BaseNamespace(
             return
         try:
             current_user = await self._get_current_user_and_check_guard(sid, "delete")
-            entity_ids = entity_ids if isinstance(entity_ids, list) else [entity_ids]
+            ids_to_delete = entity_ids if isinstance(entity_ids, list) else [entity_ids]
             departures = []
             async with self.crud() as crud:
                 hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
-                for entity_id in entity_ids:
-                    # Read the tree before deletion removes the resource's edges.
-                    ancestor_ids = await hierarchy_crud.read_ancestor_ids(
-                        UUID(str(entity_id))
+                for entity_id in ids_to_delete:
+                    entity_uuid = (
+                        UUID(entity_id) if isinstance(entity_id, str) else entity_id
                     )
+                    # Read the tree before deletion removes the resource's edges.
+                    ancestor_ids = await hierarchy_crud.read_ancestor_ids(entity_uuid)
                     descendant_ids = (
-                        await hierarchy_crud.read_descendant_ids(UUID(str(entity_id)))
+                        await hierarchy_crud.read_descendant_ids(entity_uuid)
                         if ancestor_ids
                         else set()
                     )
-                    await crud.delete(current_user, entity_id)
+                    await crud.delete(current_user, entity_uuid)
                     if crud.model.__name__ in ResourceType.list():
                         await self.server.close_room(
                             f"resource:{str(entity_id)}", namespace=self.namespace
@@ -1509,7 +1510,7 @@ class BaseNamespace(
                     departures += await self._read_departures(
                         crud.session, hierarchy_crud, ancestor_ids, descendant_ids
                     )
-            for entity_id in entity_ids:
+            for entity_id in ids_to_delete:
                 await self.server.emit(
                     "deleted",
                     entity_id,
