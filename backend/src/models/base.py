@@ -72,6 +72,7 @@ from typing import (
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
+from pydantic import Field as PydanticField
 from sqlalchemy import Column
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field
@@ -109,6 +110,9 @@ class BaseReadSQLModel(SQLModel):
     """
 
     id: UUID
+    hierarchies: Optional[List[ResourceHierarchyRead | IdentityHierarchyRead]] = (
+        PydanticField(default=None, exclude_if=lambda value: value is None)
+    )
 
 
 class GeneratedSQLModel(BaseSQLModel):
@@ -180,7 +184,7 @@ class BaseExtendedSQLModel(
     For extended models, the mixins are added to the read model.
     """
 
-    pass
+    hierarchies: Optional[List[ResourceHierarchyRead | IdentityHierarchyRead]] = []
 
 
 class ModelTypes(str, Enum):
@@ -518,6 +522,12 @@ def create_model(
     #                 extended_fields[field_name] = getattr(mixin, field_name)
 
     # extended_fields["__annotations__"] = extended_annotations
+    # Preserve Extended's existing hierarchy defaults and serialization.
+    if HierarchyMixin in extended_mixins:
+        extended_fields["__annotations__"]["hierarchies"] = Optional[
+            List[ResourceHierarchyRead | IdentityHierarchyRead]
+        ]
+        extended_fields["hierarchies"] = HierarchyMixin.model_fields["hierarchies"]
     Extended = type(f"{name}Extended", (Read, *extended_mixins), extended_fields)
 
     # ===== Build Table Model (if requested) =====

@@ -7,8 +7,144 @@ from sqlmodel import select
 from core.encryption import is_encryption_envelope
 from core.types import Action
 from models.access import AccessPolicy, ResourceHierarchy
-from models.data import Text
+from models.data import Number, Text
+from models.presentation import Presentation
 from tests.utils import token_admin_read_write, token_user1_read_write
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+@pytest.mark.parametrize("kind", ["presentation", "text", "number"])
+async def test_optional_immediate_hierarchies(
+    async_client, app_override_provide_http_token_payload, kind
+):
+    payloads = {
+        "presentation": {"source": "test", "path": "/hierarchy-read-test"},
+        "text": {"content": "parent"},
+        "number": {"value": 1},
+    }
+    created = await async_client.post(
+        f"/api/v1/{kind}{'/' if kind == 'presentation' else ''}",
+        json=payloads[kind],
+    )
+    assert created.status_code == 201, created.text
+    parent_id = created.json()["id"]
+    urls = [f"/api/v1/{kind}/{parent_id}"]
+    if kind == "presentation":
+        urls.append("/api/v1/presentation/path/hierarchy-read-test")
+    for url in urls:
+        plain = await async_client.get(url)
+        disabled = await async_client.get(f"{url}?hierarchies=false")
+        enabled = await async_client.get(f"{url}?hierarchies=true")
+        assert plain.status_code == disabled.status_code == enabled.status_code == 200
+        assert disabled.json() == plain.json()
+        assert "hierarchies" not in plain.json()
+        assert enabled.json() == {**plain.json(), "hierarchies": []}
+        assert int(enabled.headers["X-Entity-Cursor"]) >= int(
+            plain.headers["X-Entity-Cursor"]
+        )
+
+    child = await async_client.post(
+        f"/api/v1/text?parent-id={parent_id}&label=heading&inherit=true",
+        json={"content": "child"},
+    )
+    assert child.status_code == 201, child.text
+    child_id = child.json()["id"]
+    grandchild = await async_client.post(
+        f"/api/v1/number?parent-id={child_id}&label=vote&inherit=true",
+        json={"value": 2},
+    )
+    assert grandchild.status_code == 201, grandchild.text
+    other_parent = await async_client.post("/api/v1/text", json={"content": "other"})
+    assert other_parent.status_code == 201, other_parent.text
+    linked = await async_client.post(
+        f"/api/v1/access/hierarchy/{other_parent.json()['id']}/child/{child_id}"
+        "?label=elsewhere"
+    )
+    assert linked.status_code == 201, linked.text
+    for url in urls:
+        plain = await async_client.get(url)
+        enabled = await async_client.get(f"{url}?hierarchies=true")
+        assert enabled.status_code == 200, enabled.text
+        enriched = enabled.json()
+        edges = enriched.pop("hierarchies")
+        assert enriched == plain.json()
+        assert len(edges) == 1
+        assert edges[0]["parent_id"] == parent_id
+        assert edges[0]["child_id"] == child_id
+        assert edges[0]["label"] == "heading"
+        assert edges[0]["inherit"] is True
+        assert isinstance(edges[0]["order"], int)
+        assert int(enabled.headers["X-Entity-Cursor"]) >= int(
+            plain.headers["X-Entity-Cursor"]
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["presentation", "text", "number"])
+async def test_anonymous_optional_hierarchies(
+    async_client,
+    app_override_provide_http_token_payload,
+    add_one_test_access_policy,
+    get_async_test_session,
+    kind,
+):
+    parent_model = {"presentation": Presentation, "text": Text, "number": Number}[kind]
+    parent_data = {
+        "presentation": {"source": "public", "path": "/public-hierarchies"},
+        "text": {"content": "public"},
+        "number": {"value": 1},
+    }[kind]
+    ids = {name: uuid4() for name in ("parent", "child", "hidden", "private-parent")}
+    for name, resource_id in ids.items():
+        model = parent_model if name in ("parent", "private-parent") else Text
+        await add_one_test_access_policy(
+            {"resource_id": str(resource_id), "public": True, "action": "read"},
+            model=model,
+        )
+        if name in ("hidden", "private-parent"):
+            policy = (
+                await get_async_test_session.exec(
+                    select(AccessPolicy).where(AccessPolicy.resource_id == resource_id)
+                )
+            ).one()
+            await get_async_test_session.delete(policy)
+        data = parent_data if model is parent_model else {"content": name}
+        if name == "private-parent" and kind == "presentation":
+            data = {**data, "path": "/private-hierarchies"}
+        get_async_test_session.add(model.model_validate({"id": resource_id, **data}))
+    for child in ("child", "hidden"):
+        get_async_test_session.add(
+            ResourceHierarchy(
+                parent_id=ids["parent"],
+                child_id=ids[child],
+                label=child,
+                inherit=False,
+                order=2,
+            )
+        )
+    await get_async_test_session.commit()
+    urls = [f"/api/v1/{kind}/{ids['parent']}"]
+    if kind == "presentation":
+        urls.append("/api/v1/presentation/path/public-hierarchies")
+    for url in urls:
+        response = await async_client.get(f"{url}?hierarchies=true")
+        assert response.status_code == 200, response.text
+        edges = response.json()["hierarchies"]
+        assert len(edges) == 1
+        assert edges[0]["child_id"] == str(ids["child"])
+        assert edges[0]["label"] == "child"
+        assert edges[0]["order"] == 2
+        assert edges[0]["inherit"] is False
+    denied = await async_client.get(
+        f"/api/v1/{kind}/{ids['private-parent']}?hierarchies=true"
+    )
+    assert denied.status_code in (403, 404), denied.text
+    assert (
+        await async_client.get(f"/api/v1/access/hierarchies?parent-id={ids['parent']}")
+    ).status_code == 401
 
 
 @pytest.mark.anyio
@@ -245,6 +381,14 @@ async def test_parent_data_includes_only_accessible_children_and_labels(
         str(children["inherited"])
     ]
     assert "hierarchies" not in response.json()
+    enriched = await async_client.get(
+        f"/api/v1{path.rstrip('/')}/{parent_id}?hierarchies=true"
+    )
+    assert enriched.status_code == 200, enriched.text
+    assert [
+        (row["child_id"], row["label"], row["order"], row["inherit"])
+        for row in enriched.json()["hierarchies"]
+    ] == [(str(children["inherited"]), "inherited", 1, True)]
     visible = await async_client.get(
         f"/api/v1/text?parent-id={parent_id}&label=inherited"
     )

@@ -39,6 +39,24 @@ The server-side `backendAPI.getEntity<T>()` helper returns `{ entity, cursor }`;
 
 ## Detail-page loading
 
+Presentation path and identifier reads, and Text and Number identifier reads,
+accept `hierarchies=true`. This adds a top-level `hierarchies` array containing
+only immediate outgoing edges whose parent and child pass the existing read
+authorization checks. Public resources support this option for anonymous
+readers. Each edge includes `parent_id`, `child_id`, `label`, `inherit`, and
+`order`; clients can match `child_id` to loaded children and use the relationship
+label for hard-coded presentation bindings. An empty result is `hierarchies: []`.
+The option does not recursively expand content or include the child's links
+to other parents. Omitted or false leaves the response body unchanged and skips
+hierarchy enrichment. `X-Entity-Cursor` retains its existing behavior.
+
+The shared Read model has an optional `hierarchies` field, omitted when unset.
+[BaseCRUD.read_with_hierarchies()](../../../../backend/src/crud/base.py) reuses
+the authorized hierarchy read. Future resource routes can opt into the same
+schema and view helper without duplicating enrichment logic. Collection and
+snapshot contracts are unchanged; the access-management hierarchy endpoint
+still requires its existing authentication and authorization.
+
 The presentation detail setup page reads `GET /presentation/{resource_id}`, `GET /access/policy/resource/{resource_id}`, and `GET /access/right/resource/{resource_id}` instead of loading the presentation collection. The by-id response keeps its existing presentation body and includes `X-Entity-Cursor`, captured before the authorized entity read. Access data is fetched after that response, ensuring its reads occur after the replay cursor. The frontend seeds a one-entity subscription with this cursor; question snapshots keep their own cursor. Reconnection uses the same subscription and replay path.
 
 Question policies in presentation setup and answer policies in question setup are fetched through `POST /access/policy/resources`, restricted to the identifiers in their parent-filtered snapshots. Empty collections need no policy request. Ueber-group detail loads its selected identity by identifier, then reads its access right and creation date. Its group collection remains a snapshot because the page also offers other groups for linking.

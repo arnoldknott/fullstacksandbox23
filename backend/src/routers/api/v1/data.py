@@ -121,11 +121,12 @@ async def get_number_snapshot(
 async def get_text(
     resource_id: UUID,
     response: Response,
+    hierarchies: bool = False,
     token_payload: Token = None,
     guards: GuardTypes = Depends(read_guards),
 ):
     return await text_view.get_by_id(
-        resource_id, token_payload, guards, response=response
+        resource_id, token_payload, guards, response=response, hierarchies=hierarchies
     )
 
 
@@ -133,11 +134,12 @@ async def get_text(
 async def get_number(
     resource_id: UUID,
     response: Response,
+    hierarchies: bool = False,
     token_payload: Token = None,
     guards: GuardTypes = Depends(read_guards),
 ):
     return await number_view.get_by_id(
-        resource_id, token_payload, guards, response=response
+        resource_id, token_payload, guards, response=response, hierarchies=hierarchies
     )
 
 

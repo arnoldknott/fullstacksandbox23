@@ -346,9 +346,14 @@ Consumers can retain the resolved child identifier for subsequent operations.
 Return labels in the existing extended Socket.IO read (`request-access-data=true`),
 alongside the other access-filtered edge fields: `parent_id`, `child_id`, `inherit`,
 and `order` for resource edges. The frontend can match edges to children by
-identifier. Ordinary entity reads, snapshots, and incremental notifications do
-not include labels. Dedicated hierarchy endpoints still return edge records,
-and label lookup by parent remains available without requesting extended data.
+identifier. Presentation path and identifier reads, and Text and Number
+identifier reads, also return immediate outgoing edge records when
+`hierarchies=true` is requested, including for authorized anonymous readers.
+Omitted or false preserves the ordinary response. Parent-filtered snapshots
+include their access-filtered scoped hierarchy records; incremental
+notifications do not include labels. Dedicated hierarchy endpoints retain
+their existing authorization, and label lookup by parent remains available
+without requesting extended data.
 
 Use explicit framework aliases for first-party query parameters such as
 `parent-id` and `public-action`. Resource types must allow all three parent types

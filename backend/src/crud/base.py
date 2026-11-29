@@ -45,6 +45,7 @@ from models.access import (
 )
 from models.base import (
     BaseExtendedSQLModel,
+    BaseReadSQLModel,
     BaseSQLModel,
 )
 
@@ -554,6 +555,22 @@ class BaseCRUD(
     # use with pagination:
     # Model = await model_crud.read(order_by=[Model.name], limit=10)
     # Model = await model_crud.read(order_by=[Model.name], limit=10, offset=10)
+    async def read_with_hierarchies(
+        self,
+        entity: BaseSQLModel | BaseReadSQLModel,
+        current_user: Optional["CurrentUserData"] = None,
+    ) -> BaseReadSQLModel:
+        """Enrich an authorized entity with its immediate outgoing edges."""
+        schema: Type[BaseReadSQLModel] | None = getattr(self.model, "Read", None)
+        if schema is None:
+            raise ValueError(f"{self.model.__name__} has no Read schema")
+        if entity.id is None:
+            raise ValueError("Hierarchy enrichment requires a persisted entity")
+        relationships = await self.hierarchy_CRUD(session=self.session).read(
+            current_user, entity.id
+        )
+        return schema.model_validate(entity, update={"hierarchies": relationships})
+
     async def read_entity_snapshot(
         self,
         current_user: Optional["CurrentUserData"] = None,
