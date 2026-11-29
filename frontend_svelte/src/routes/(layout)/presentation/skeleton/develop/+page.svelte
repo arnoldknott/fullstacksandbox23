@@ -6,12 +6,14 @@
 	import ChatBubble from '$components/ChatBubble.svelte';
 	import RevealJs from '$components/RevealJS.svelte';
 	import { SocketIO } from '$lib/socketio.svelte';
-	import type { MessageExtended } from '$lib/types';
+	import type { MessageExtended, TextExtended } from '$lib/types';
 
 	import type { PageData } from './$types';
 	import Badge from './Badge.svelte';
 	import FramedSlide from './FramedSlide.svelte';
 	import Library from './Library.svelte';
+	import LibraryText from './LibraryText.svelte';
+	import { literatureEntriesSelection } from './literature';
 	import MapAnnotation from './MapAnnotation.svelte';
 	import Question from './Question.svelte';
 
@@ -43,6 +45,8 @@
 	);
 	let socketioMap: SocketIO<MessageExtended> = $state()!;
 	let socketioBooks: SocketIO<MessageExtended> = $state()!;
+	let literatureText = $derived(data.payload.literatureText);
+	let socketioLiterature: SocketIO<TextExtended> = $state()!;
 
 	onMount(() => {
 		if (mapQuestion?.id) {
@@ -82,11 +86,30 @@
 			);
 			socketioBooks.createSortedSelection('sortedBooksAnswers', 'creation_date', false);
 		}
+		if (literatureText?.id) {
+			socketioLiterature = new SocketIO<TextExtended>(
+				{
+					namespace: '/text',
+					parentId: literatureText.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.literatureSnapshot,
+					template: { content: '', category: 'comment', language: 'en', confidential: '' }
+				}
+			);
+			socketioLiterature.createLinkedSelection(
+				literatureEntriesSelection,
+				false,
+				literatureText.id
+			);
+		}
 	});
 
 	onDestroy(() => {
 		socketioMap?.client.disconnect();
 		socketioBooks?.client.disconnect();
+		socketioLiterature?.client.disconnect();
 	});
 
 	/** Reveal.js adds `.fragment` and `.fragments` to the `fragmentshown` / `fragmenthidden` events. */
@@ -173,7 +196,7 @@
 	</div>
 {/snippet}
 
-<RevealJs bind:reveal={revealInstance}>
+<RevealJs bind:reveal={revealInstance} options={{ hash: true, fragmentInURL: true }}>
 	<section>
 		<div class="base-content-variant text-[200px] font-bold">Welcome</div>
 	</section>
@@ -287,7 +310,11 @@
 			{/snippet} -->
 		</FramedSlide>
 		<FramedSlide part="main" section="literature-text" title="Literature - data is text based">
-			<Library socketio={socketioBooks} />
+			{#if literatureText}
+				<LibraryText socketio={socketioLiterature} literatureId={literatureText.id} />
+			{:else}
+				{@render interactiveElementNotAvailable('literature')}
+			{/if}
 			<!-- {#snippet footerLeft()}
 				{#if booksQuestion && presenterMode}<QrCode
 						url={getInputsUrl(page.url, 'literature')}

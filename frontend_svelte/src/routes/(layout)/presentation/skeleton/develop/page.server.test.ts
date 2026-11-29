@@ -29,6 +29,47 @@ test('loads literature messages newest first, even when there is no map question
 	);
 });
 
+test('loads the children of the Text linked with the literature label', async () => {
+	backend.get.mockResolvedValueOnce(
+		Response.json({
+			id: 'presentation',
+			texts: [{ id: 'notes' }, { id: 'literature/1' }],
+			hierarchies: [
+				{ parent_id: 'presentation', child_id: 'notes', label: 'notes' },
+				{ parent_id: 'presentation', child_id: 'literature/1', label: 'literature' }
+			]
+		})
+	);
+	const literatureSnapshot = { entities: [{ id: 'entry' }], cursor: 3 };
+	backend.getSnapshot.mockResolvedValueOnce(literatureSnapshot);
+
+	expect(await load(event)).toMatchObject({
+		payload: { literatureText: { id: 'literature/1' }, literatureSnapshot }
+	});
+	expect(backend.getSnapshot).toHaveBeenCalledExactlyOnceWith(
+		null,
+		'/text/snapshot?parent-id=literature%2F1&include=creation-date&sort=creation-date&direction=desc'
+	);
+});
+
+test('ignores the literature label on links to anything but a Text', async () => {
+	backend.get.mockResolvedValueOnce(
+		Response.json({
+			id: 'presentation',
+			texts: [{ id: 'notes' }],
+			hierarchies: [
+				{ parent_id: 'presentation', child_id: 'notes', label: 'notes' },
+				{ parent_id: 'presentation', child_id: 'some-question', label: 'literature' }
+			]
+		})
+	);
+
+	const { payload } = (await load(event)) as { payload: Record<string, unknown> };
+	expect(payload.literatureText).toBeUndefined();
+	expect(payload.literatureSnapshot).toEqual({ entities: [], cursor: 0 });
+	expect(backend.getSnapshot).not.toHaveBeenCalled();
+});
+
 test('returns an empty books snapshot without fetching non-literature questions', async () => {
 	backend.get.mockResolvedValueOnce(
 		Response.json({ questions: [{ id: 'other', question: 'cbs-books' }] })
