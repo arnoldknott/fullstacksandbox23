@@ -83,6 +83,7 @@
 		"emoji-picker-element": "^1.29.1",
 		"flyonui": "^2.4.1",
 		"install": "^0.13.0",
+		"json5": "^2.2.3",
 		"leaflet": "^1.9.4",
 		"marked": "^18.0.7",
 		"openid-client": "^6.8.8",
