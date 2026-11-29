@@ -20,7 +20,7 @@ from crud.access import (
     AccessPolicyCRUD,
     IdentityHierarchyCRUD,
     ResourceHierarchyCRUD,
-    get_types_from_ids,
+    get_types_by_id,
 )
 from models.access import (
     AccessLogRead,
@@ -506,9 +506,9 @@ async def choose_hierarchy_CRUD(
     """Chooses the appropriate hierarchy CRUD based on the entity (either resource or identity) ID."""
     session = await get_async_session()
     try:
-        entity_types = await get_types_from_ids(session, entity_ids)
+        entity_types = await get_types_by_id(session, set(entity_ids))
         hierarchy_type = None
-        for entity_type in entity_types:
+        for entity_type in entity_types.values():
             if hierarchy_type is None:
                 if entity_type in ResourceType.list():
                     hierarchy_type = ResourceType

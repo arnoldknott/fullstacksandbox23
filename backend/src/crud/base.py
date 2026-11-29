@@ -32,7 +32,7 @@ from crud.access import (
     AccessPolicyCRUD,
     IdentityHierarchyCRUD,
     ResourceHierarchyCRUD,
-    get_types_from_ids,
+    get_types_by_id,
 )
 from models.access import (
     AccessLogCreate,
@@ -1053,10 +1053,12 @@ class BaseCRUD(
             )
 
             children_ids = [child.child_id for child in children_relationships]
-            children_typelinks = await get_types_from_ids(self.session, children_ids)
-            for child_id, idx in zip(children_ids, range(len(children_ids))):
+            children_types_by_id = await get_types_by_id(
+                self.session, set(children_ids)
+            )
+            for child_id in children_ids:
                 # TBD: refactor to auto recreation, of CRUD instane, when session changes.
-                crud_class = registry_CRUDs.get(children_typelinks[idx])
+                crud_class = registry_CRUDs.get(children_types_by_id[child_id])
                 if crud_class:
                     child_crud = crud_class()
                     child_crud.bind_session(self.session)

@@ -4,7 +4,6 @@ import { IdentityType, PUBLIC_IDENTITY_ID } from '$lib/accessHandler';
 import { backendAPI } from '$lib/server/apis/backendApi';
 import { microsoftGraph } from '$lib/server/apis/msgraph';
 import type {
-	Hierarchy,
 	Identity,
 	NumberExtended,
 	PresentationExtended,
@@ -31,13 +30,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const snapshotQuery =
 		'?include=creation-date&include=last-modified-date&include=access-right&sort=creation-date&direction=desc&parent-id=' +
 		encodeURIComponent(presentationId);
-	const [
-		presentationSnapshot,
-		questionSnapshot,
-		textSnapshot,
-		numberSnapshot,
-		hierarchiesResponse
-	] = await Promise.all([
+	// Parent-filtered snapshots carry the readable hierarchy edges of the whole tree.
+	const [presentationSnapshot, questionSnapshot, textSnapshot, numberSnapshot] = await Promise.all([
 		backendAPI.getEntity<PresentationExtended>(sessionId, '/presentation/' + presentationId),
 		backendAPI.getSnapshot<QuestionExtended>(
 			sessionId,
@@ -45,8 +39,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 				encodeURIComponent(presentationId)
 		),
 		backendAPI.getSnapshot<TextExtended>(sessionId, '/text/snapshot' + snapshotQuery),
-		backendAPI.getSnapshot<NumberExtended>(sessionId, '/number/snapshot' + snapshotQuery),
-		backendAPI.get(sessionId, '/access/hierarchies?parent-id=' + encodeURIComponent(presentationId))
+		backendAPI.getSnapshot<NumberExtended>(sessionId, '/number/snapshot' + snapshotQuery)
 	]);
 	const presentation = presentationSnapshot.entity;
 	// Read access data after the presentation cursor is captured so replay covers concurrent changes.
@@ -71,16 +64,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	presentation.access_right = await presentationRightResponse.json();
 	payload.presentation = presentation;
 	payload.presentationCursor = presentationSnapshot.cursor;
-	if (!hierarchiesResponse.ok) {
-		error(hierarchiesResponse.status, 'Question hierarchies could not be loaded');
-	}
 	const questions = questionSnapshot.entities;
-	const hierarchies: Hierarchy[] = await hierarchiesResponse.json();
 	const policiesByEntity = Object.groupBy(policies, (policy) => policy.resource_id);
-	const hierarchiesByEntity = Object.groupBy(hierarchies, (hierarchy) => hierarchy.child_id);
 	for (const entity of [...questions, ...childTexts, ...childNumbers]) {
 		entity.access_policies = policiesByEntity[entity.id] ?? [];
-		entity.hierarchies = hierarchiesByEntity[entity.id] ?? [];
 	}
 	payload.questions = questions;
 	payload.texts = childTexts;

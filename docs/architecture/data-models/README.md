@@ -49,7 +49,7 @@ identifier B → type Group        → Identity → group table
 The [model factory](../../../backend/src/models/base.py) gives generated table
 models an `id` primary key referencing `identifiertypelink.id`.
 [BaseCRUD](../../../backend/src/crud/base.py) registers identifiers during entity
-creation. [get_types_from_ids](../../../backend/src/crud/access.py) resolves
+creation. [get_types_by_id](../../../backend/src/crud/access.py) resolves
 identifiers through the shared table, allowing generic hierarchy operations to
 choose the appropriate entity family and check allowed parent/child types.
 CRUD and Socket.IO registries also use concrete model names to select handlers.

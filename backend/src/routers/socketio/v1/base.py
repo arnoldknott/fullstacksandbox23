@@ -45,7 +45,8 @@ from crud import register_crud
 from crud.access import (
     AccessLoggingCRUD,
     AccessPolicyCRUD,
-    get_types_from_ids,
+    BaseHierarchyCRUD,
+    get_types_by_id,
 )
 from models.access import (
     AccessPolicyCreate,
@@ -508,12 +509,11 @@ class BaseNamespace(
     async def _get_relationship_types(
         self, session: AsyncSession, parent_id: UUID, child_id: UUID
     ) -> tuple[Optional[str], Optional[str]]:
-        """Return parent and child types; the lookup result is unordered."""
-        parent_types = await get_types_from_ids(session, [parent_id])
-        child_types = await get_types_from_ids(session, [child_id])
+        """Return parent and child types keyed by their identifiers."""
+        types_by_id = await get_types_by_id(session, {parent_id, child_id})
         return (
-            parent_types[0] if parent_types else None,
-            child_types[0] if child_types else None,
+            types_by_id.get(parent_id),
+            types_by_id.get(child_id),
         )
 
     async def _emit_ancestor_status(
@@ -543,10 +543,10 @@ class BaseNamespace(
         hierarchy_crud = self.crud().hierarchy_CRUD(session=session)
         descendant_ids = await hierarchy_crud.read_descendant_ids(resource_id)
         affected_ids = descendant_ids | {resource_id}
-        resource_types = await get_types_from_ids(session, list(affected_ids))
+        resource_types = await get_types_by_id(session, affected_ids)
         namespaces = {
             registry_namespaces.get(resource_type) or self.namespace
-            for resource_type in resource_types
+            for resource_type in resource_types.values()
         }
         ancestor_ids = await hierarchy_crud.read_ancestor_ids(resource_id)
         await self._emit_ancestor_status(
@@ -574,6 +574,69 @@ class BaseNamespace(
             await self._emit_ancestor_status(status, ancestor_ids, {child_namespace})
         if self.namespace not in (child_namespace, parent_namespace):
             await self._emit_status(sid, status)
+
+    async def _read_namespaces(
+        self, session: AsyncSession, entity_ids: set[UUID]
+    ) -> dict[UUID, Optional[str]]:
+        types_by_id = await get_types_by_id(session, entity_ids)
+        return {
+            entity_id: registry_namespaces.get(entity_type) or self.namespace
+            for entity_id, entity_type in types_by_id.items()
+        }
+
+    async def _read_subtree_links(
+        self,
+        session: AsyncSession,
+        hierarchy_crud: BaseHierarchyCRUD,
+        root_id: UUID,
+    ) -> list[tuple[Optional[str], dict]]:
+        """Relationship statuses for every edge below a newly linked resource."""
+        descendant_ids = await hierarchy_crud.read_descendant_ids(root_id)
+        edges = await hierarchy_crud.read_subtree_relationships(root_id, descendant_ids)
+        namespaces = await self._read_namespaces(session, descendant_ids)
+        links = []
+        for edge in edges:
+            status = {
+                "success": "linked",
+                "id": str(edge.child_id),
+                "parent_id": str(edge.parent_id),
+                "inherit": edge.inherit,
+            }
+            if isinstance(edge, ResourceHierarchyRead):
+                status["order"] = edge.order
+            links.append((namespaces.get(edge.child_id), status))
+        return links
+
+    async def _read_departures(
+        self,
+        session: AsyncSession,
+        hierarchy_crud: BaseHierarchyCRUD,
+        scope_ids: set[UUID],
+        moved_ids: set[UUID],
+    ) -> list[tuple[Optional[str], str, list[str]]]:
+        """Moved resources that no longer descend from an ancestor scope."""
+        rooms_by_id: dict[UUID, list[str]] = {}
+        for scope_id in scope_ids if moved_ids else set():
+            remaining_ids = await hierarchy_crud.read_descendant_ids(scope_id)
+            for departed_id in moved_ids - remaining_ids:
+                rooms_by_id.setdefault(departed_id, []).append(f"parent:{scope_id}")
+        namespaces = await self._read_namespaces(session, set(rooms_by_id))
+        return [
+            (namespaces.get(departed_id), str(departed_id), rooms)
+            for departed_id, rooms in rooms_by_id.items()
+        ]
+
+    async def _emit_departures(
+        self, departures: list[tuple[Optional[str], str, list[str]]]
+    ) -> None:
+        """Remove resources from the ancestor-scoped views they left."""
+        for namespace, entity_id, rooms in departures:
+            await self.server.emit(
+                "deleted",
+                entity_id,
+                namespace=namespace or self.namespace,
+                to=rooms,
+            )
 
     async def _handle_read_error(
         self, sid: str, resource_id: Optional[UUID], error: Exception
@@ -1421,8 +1484,19 @@ class BaseNamespace(
         try:
             current_user = await self._get_current_user_and_check_guard(sid, "delete")
             entity_ids = entity_ids if isinstance(entity_ids, list) else [entity_ids]
+            departures = []
             async with self.crud() as crud:
+                hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
                 for entity_id in entity_ids:
+                    # Read the tree before deletion removes the resource's edges.
+                    ancestor_ids = await hierarchy_crud.read_ancestor_ids(
+                        UUID(str(entity_id))
+                    )
+                    descendant_ids = (
+                        await hierarchy_crud.read_descendant_ids(UUID(str(entity_id)))
+                        if ancestor_ids
+                        else set()
+                    )
                     await crud.delete(current_user, entity_id)
                     if crud.model.__name__ in ResourceType.list():
                         await self.server.close_room(
@@ -1432,6 +1506,9 @@ class BaseNamespace(
                         await self.server.close_room(
                             f"identity:{str(entity_id)}", namespace=self.namespace
                         )
+                    departures += await self._read_departures(
+                        crud.session, hierarchy_crud, ancestor_ids, descendant_ids
+                    )
             for entity_id in entity_ids:
                 await self.server.emit(
                     "deleted",
@@ -1439,6 +1516,7 @@ class BaseNamespace(
                     namespace=self.namespace,
                 )
                 await self._emit_status(sid, {"success": "deleted", "id": entity_id})
+            await self._emit_departures(departures)
         except Exception as error:
             await self._handle_event_error(sid, error, context="Failed to delete item")
 
@@ -1577,6 +1655,9 @@ class BaseNamespace(
                 ancestor_ids = await hierarchy_CRUD.read_ancestor_ids(
                     hierarchy_obj.parent_id
                 )
+                subtree_links = await self._read_subtree_links(
+                    crud.session, hierarchy_CRUD, hierarchy_obj.child_id
+                )
             status = {
                 "success": "linked",
                 "id": str(hierarchy_obj.child_id),
@@ -1595,6 +1676,11 @@ class BaseNamespace(
             await self._emit_relationship_status(
                 sid, status, parent_type, child_rooms, child_type, ancestor_ids
             )
+            # Descendants of the linked resource enter every ancestor scope as well.
+            for namespace, link_status in subtree_links:
+                await self._emit_ancestor_status(
+                    link_status, ancestor_ids | {hierarchy_obj.parent_id}, {namespace}
+                )
         except Exception as error:
             await self._handle_event_error(sid, error, context="Failed to link item")
 
@@ -1674,6 +1760,15 @@ class BaseNamespace(
                 parent_type, child_type = await self._get_relationship_types(
                     crud.session, hierarchy_obj.parent_id, hierarchy_obj.child_id
                 )
+                moved_ids = await hierarchy_CRUD.read_descendant_ids(
+                    hierarchy_obj.child_id
+                )
+                departures = await self._read_departures(
+                    crud.session,
+                    hierarchy_CRUD,
+                    ancestor_ids | {hierarchy_obj.parent_id},
+                    moved_ids | {hierarchy_obj.child_id},
+                )
             status = {
                 "success": "unlinked",
                 "id": str(hierarchy_obj.child_id),
@@ -1690,6 +1785,7 @@ class BaseNamespace(
                 child_type,
                 ancestor_ids,
             )
+            await self._emit_departures(departures)
         except Exception as error:
             await self._handle_event_error(sid, error, context="Failed to unlink item")
 

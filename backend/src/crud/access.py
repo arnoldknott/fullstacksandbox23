@@ -72,15 +72,15 @@ class EntityMutation(TypedDict):
     kind: Literal["created", "updated", "deleted"]
 
 
-async def get_types_from_ids(
-    session, ids: List[UUID]
-) -> List[ResourceType | IdentityType]:
-    """Gets the resource types for a list of object IDs."""
-    statement = select(IdentifierTypeLink.type).where(
+async def get_types_by_id(
+    session, ids: set[UUID]
+) -> dict[UUID, ResourceType | IdentityType]:
+    """Maps object IDs to their resource or identity types."""
+    statement = select(IdentifierTypeLink.id, IdentifierTypeLink.type).where(
         col(IdentifierTypeLink.id).in_(ids)
     )
     response = await session.exec(statement)
-    return list(response.all())
+    return dict(response.all())
 
 
 class AccessPolicyCRUD:
@@ -1251,7 +1251,7 @@ class BaseHierarchyCRUD(
             parent_type = result.one()
 
             # Get child type and check if it is allowed for the parent type:
-            child_type = (await get_types_from_ids(session, [child_id]))[0]
+            child_type = (await get_types_by_id(session, {child_id}))[child_id]
             allowed_children = self.hierarchy.get_allowed_children_types(parent_type)
 
             # Create hierarchy relation
@@ -1311,7 +1311,7 @@ class BaseHierarchyCRUD(
             raise HTTPException(
                 status_code=422, detail="Invalid relationship label."
             ) from error
-        child_type = (await get_types_from_ids(self._session(), [child_id]))[0]
+        child_type = (await get_types_by_id(self._session(), {child_id}))[child_id]
         model = cast(type[ResourceHierarchy] | type[IdentityHierarchy], self.model)
         statement = (
             select(model.child_id)
@@ -1418,6 +1418,20 @@ class BaseHierarchyCRUD(
         )
         response = await self._session().exec(select(ancestors.c.id))
         return set(response.all())
+
+    async def read_subtree_relationships(
+        self, root_id: UUID, descendant_ids: set[UUID]
+    ) -> list[BaseHierarchyModelRead]:
+        """Return structural edges inside a tree without resource access filters."""
+        if not descendant_ids:
+            return []
+        model = cast(Any, self.model)
+        statement = select(self.model).where(
+            model.parent_id.in_({root_id, *descendant_ids}),
+            model.child_id.in_(descendant_ids),
+        )
+        response = await self._session().exec(statement)
+        return [self.read_model.model_validate(relation) for relation in response.all()]
 
     async def read_tree_relationships(
         self,
@@ -1653,7 +1667,8 @@ class ResourceHierarchyCRUD(
         other_child_id: Optional[UUID] = None,
     ) -> None:
         """Reorders the children of a parent resource."""
-        child_type = (await get_types_from_ids(self.session, [child_id]))[0]
+        types_by_id = await get_types_by_id(self.session, {child_id, parent_id})
+        child_type = types_by_id[child_id]
         print("=== ResourceHierarchyCRUD.reorder_children - child_type ===")
         print(child_type)
         print("=== ResourceHierarchyCRUD.reorder_children - ResourceType ===")
@@ -1663,7 +1678,7 @@ class ResourceHierarchyCRUD(
                 status_code=400,
                 detail=f"{child_type} does not support reordering.",
             )
-        parent_type = (await get_types_from_ids(self.session, [parent_id]))[0]
+        parent_type = types_by_id[parent_id]
         if parent_type not in ResourceType.list():
             raise HTTPException(
                 status_code=400,

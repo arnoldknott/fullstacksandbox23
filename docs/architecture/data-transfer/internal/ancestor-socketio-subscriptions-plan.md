@@ -22,9 +22,19 @@ keeps one identifier; each view tracks only its own hierarchy paths.
 - `linked` adds one edge. `unlinked` removes only that edge, then refreshes a
   child that still has a path in the view. A child with no remaining path is
   removed from that view, but a shared resource on another path is retained.
-- `deleted` remains namespace-wide: a deleted resource is removed from every
-  view. No new event family, recursive frontend model, or per-parent connection
-  manager is introduced.
+- Linking a resource that has descendants also sends one `linked` ancestor copy
+  per edge inside the linked subtree to the new parent's room and its ancestors'
+  rooms, in the namespace of each edge's child. Views of other resource types
+  under the same `parent-id` therefore receive the whole subtree; the frontend
+  opens one connection per relevant namespace with the same `parent-id`.
+- After an unlink or delete, the server sends the existing `deleted` event to
+  `parent:<ancestor>` for every resource that no longer descends from that
+  ancestor, in the resource's own namespace. This covers descendants of other
+  resource types and descendants behind them. A resource that keeps another path
+  to that ancestor is not sent.
+- `deleted` for the deleted resource itself remains namespace-wide: a deleted
+  resource is removed from every view. No new event family, recursive frontend
+  model, or per-parent connection manager is introduced.
 - A connection without `parent-id` covers the whole namespace and joins the
   `unscoped` room. Every create announces `shared` to that room; every granted,
   changed or removed access policy announces `shared` or `unshared` to that room
@@ -46,6 +56,13 @@ untouched, and an error or timeout is not treated as rejection.
 This is cooperative cleanup, not immediate server-enforced revocation: a client
 can delay or ignore revalidation. Parent-room admission remains checked at
 connection time.
+
+A resource removed from a view by an unlink or tree departure stays in that
+socket's `resource:` room, because Socket.IO cannot reliably list room members
+across server processes. A later content update sent as `transferred` to that
+room adds the resource to the view again. The ueber-group page currently prevents
+server-side tree enforcement: its parent-scoped `/group` connection holds an
+unscoped snapshot of all groups.
 
 ## Authorization and limits
 

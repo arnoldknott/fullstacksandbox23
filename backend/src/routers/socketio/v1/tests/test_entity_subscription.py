@@ -657,3 +657,118 @@ async def test_cross_type_link_routes_child_rooms_to_child_namespace(
         and f"resource:{other_question.id}" in call.kwargs["to"]
         for call in unlink_calls
     )
+
+
+async def _create_cross_type_tree(user) -> dict[str, Any]:
+    """P→T1→N1→T2, P→T4→N5→T5, shared S under T1 and T4, detached T3→N3→T6."""
+    async with TextCRUD() as crud:
+        ids = {
+            name: (await crud.create(Text.Create(content=name), user)).id
+            for name in ["P", "T1", "T2", "T3", "T4", "T5", "T6"]
+        }
+    async with NumberCRUD() as crud:
+        for value, name in enumerate(["N1", "N3", "N5", "S"]):
+            ids[name] = (await crud.create(Number.Create(value=value), user)).id
+    async with TextCRUD() as crud:
+        hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
+        for parent, child in [
+            ("P", "T1"),
+            ("T1", "N1"),
+            ("N1", "T2"),
+            ("P", "T4"),
+            ("T4", "N5"),
+            ("N5", "T5"),
+            ("T1", "S"),
+            ("T4", "S"),
+            ("T3", "N3"),
+            ("N3", "T6"),
+        ]:
+            await hierarchy_crud.create(user, ids[parent], ids[child], inherit=True)
+    return ids
+
+
+def _scoped_departures(server) -> dict[tuple[str, str], set[str]]:
+    return {
+        (call.kwargs["namespace"], call.args[1]): set(call.kwargs["to"])
+        for call in server.emit.await_args_list
+        if call.args[0] == "deleted" and "to" in call.kwargs
+    }
+
+
+@pytest.mark.anyio
+async def test_link_announces_cross_type_subtree_to_ancestor_scopes(
+    register_current_user,
+):
+    user = await register_current_user()
+    ids = await _create_cross_type_tree(user)
+    server = SimpleNamespace(emit=AsyncMock())
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_link(
+        "sid", {"parent_id": str(ids["T4"]), "child_id": str(ids["T3"])}
+    )
+
+    subtree_links = {
+        (
+            call.kwargs["namespace"],
+            call.args[1]["id"],
+            call.args[1]["parent_id"],
+            call.args[1]["ancestor_id"],
+        ): call.kwargs["to"]
+        for call in server.emit.await_args_list
+        if call.args[0] == "status"
+        and call.args[1].get("success") == "linked"
+        and call.args[1]["id"] != str(ids["T3"])
+    }
+    assert subtree_links == {
+        (namespace_name, str(ids[child]), str(ids[parent]), str(ids[scope])): [
+            f"parent:{ids[scope]}"
+        ]
+        for namespace_name, child, parent in [
+            ("/number", "N3", "T3"),
+            ("/text", "T6", "N3"),
+        ]
+        for scope in ["P", "T4"]
+    }
+
+
+@pytest.mark.anyio
+async def test_unlink_departs_cross_type_subtree_but_keeps_shared_paths(
+    register_current_user,
+):
+    user = await register_current_user()
+    ids = await _create_cross_type_tree(user)
+    server = SimpleNamespace(emit=AsyncMock())
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_unlink(
+        "sid", {"parent_id": str(ids["P"]), "child_id": str(ids["T1"])}
+    )
+
+    assert _scoped_departures(server) == {
+        ("/text", str(ids["T1"])): {f"parent:{ids['P']}"},
+        ("/number", str(ids["N1"])): {f"parent:{ids['P']}"},
+        ("/text", str(ids["T2"])): {f"parent:{ids['P']}"},
+    }
+
+
+@pytest.mark.anyio
+async def test_delete_departs_cross_type_descendants_from_ancestor_scopes(
+    register_current_user,
+):
+    user = await register_current_user()
+    ids = await _create_cross_type_tree(user)
+    server = SimpleNamespace(emit=AsyncMock(), close_room=AsyncMock())
+    namespace = NumberNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_delete("sid", str(ids["N5"]))
+
+    assert call("deleted", str(ids["N5"]), namespace="/number") in (
+        server.emit.await_args_list
+    )
+    assert _scoped_departures(server) == {
+        ("/text", str(ids["T5"])): {f"parent:{ids['T4']}", f"parent:{ids['P']}"},
+    }
