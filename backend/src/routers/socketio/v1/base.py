@@ -1301,7 +1301,12 @@ class BaseNamespace(
                         }
                         object_create = self.create_model(**create_payload)
                         # TBD: refactor to use the submitted hierarchies instead of parent_id?
-                        parent_id = data.get("parent_id", None)
+                        raw_parent_id = data.get("parent_id")
+                        parent_id = (
+                            UUID(str(raw_parent_id))
+                            if raw_parent_id is not None
+                            else None
+                        )
                         # TBD: add tests for inherit, public and public_action flags
                         # in protected resource hierarchy
                         # (There are tests for public in QuizNamespace already.)
