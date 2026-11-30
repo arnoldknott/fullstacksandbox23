@@ -31,7 +31,7 @@ function renderControls(
 	const {
 		slideId = 'welcome',
 		ready = true,
-		stateQuestion = 'cbs-presentation-state-books'
+		stateQuestion = 'regenerators-presentation-state-books'
 	} = options;
 	const right = 'right' in options ? options.right : Action.WRITE;
 	const revealHandlers = new Map<string, (event?: Event) => void>();
@@ -67,12 +67,12 @@ beforeEach(() => {
 
 describe('Presenter controls', () => {
 	test.each([
-		['context-map', 'cbs-presentation-state-places'],
-		['inspiration-books', 'cbs-presentation-state-books'],
-		['comments-and-questions', 'cbs-presentation-state-comments']
+		['context-map', 'regenerators-presentation-state-places'],
+		['inspiration-books', 'regenerators-presentation-state-books'],
+		['comments-and-questions', 'regenerators-presentation-state-comments']
 	])('Reset appears after publishing %s from the reset state', async (slideId, nextState) => {
 		const { socketio, showSlide, rerender } = renderControls({
-			stateQuestion: 'cbs-presentation-state-'
+			stateQuestion: 'regenerators-presentation-state-'
 		});
 		expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 		await showSlide(slideId);
@@ -89,7 +89,7 @@ describe('Presenter controls', () => {
 		expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled();
 		await fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
 		expect(socketio.submitEntity).toHaveBeenLastCalledWith(
-			expect.objectContaining({ id: 'state', question: 'cbs-presentation-state-' })
+			expect.objectContaining({ id: 'state', question: 'regenerators-presentation-state-' })
 		);
 	});
 
@@ -98,12 +98,12 @@ describe('Presenter controls', () => {
 		expect(socketio.submitEntity).not.toHaveBeenCalled();
 		await fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
 		expect(socketio.submitEntity).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ id: 'state', question: 'cbs-presentation-state-' })
+			expect.objectContaining({ id: 'state', question: 'regenerators-presentation-state-' })
 		);
 		await rerender({
 			socketio: {
 				...socketio,
-				entities: [{ ...socketio.entities[0], question: 'cbs-presentation-state-' }]
+				entities: [{ ...socketio.entities[0], question: 'regenerators-presentation-state-' }]
 			} as unknown as SocketIO<QuestionExtended>
 		});
 		expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
@@ -115,7 +115,7 @@ describe('Presenter controls', () => {
 		return rerender({
 			socketio: {
 				entities: [
-					{ id: 'state', question: 'cbs-presentation-state-', access_right: Action.WRITE }
+					{ id: 'state', question: 'regenerators-presentation-state-', access_right: Action.WRITE }
 				],
 				submitEntity: vi.fn(),
 				client: { on: vi.fn(), off: vi.fn() }
@@ -141,7 +141,7 @@ describe('Presenter controls', () => {
 			browser.url = `https://example.org/presentation/test${query}`;
 			const { socketio, reveal } = renderControls({ slideId: 'context-map' });
 			expect(socketio.submitEntity).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ question: 'cbs-presentation-state-places' })
+				expect.objectContaining({ question: 'regenerators-presentation-state-places' })
 			);
 			expect(reveal.on).toHaveBeenCalledWith('slidechanged', expect.any(Function));
 			expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled();
@@ -187,17 +187,17 @@ describe('Presenter controls', () => {
 			await showSlide('context-map');
 			expect(socketio.submitEntity).toHaveBeenCalledTimes(1);
 			expect(socketio.submitEntity).toHaveBeenLastCalledWith(
-				expect.objectContaining({ question: 'cbs-presentation-state-places' })
+				expect.objectContaining({ question: 'regenerators-presentation-state-places' })
 			);
 			await showSlide('inspiration-books');
 			expect(socketio.submitEntity).toHaveBeenCalledTimes(2);
 			expect(socketio.submitEntity).toHaveBeenLastCalledWith(
-				expect.objectContaining({ question: 'cbs-presentation-state-books' })
+				expect.objectContaining({ question: 'regenerators-presentation-state-books' })
 			);
 			await showSlide('comments-and-questions');
 			expect(socketio.submitEntity).toHaveBeenCalledTimes(3);
 			expect(socketio.submitEntity).toHaveBeenLastCalledWith(
-				expect.objectContaining({ question: 'cbs-presentation-state-comments' })
+				expect.objectContaining({ question: 'regenerators-presentation-state-comments' })
 			);
 			await showSlide('context-courses');
 			await showSlide('inspiration-others');
@@ -210,7 +210,7 @@ describe('Presenter controls', () => {
 	test('handles opening directly on an interactive slide after Reveal is ready', () => {
 		const { socketio } = renderControls({ slideId: 'context-map' });
 		expect(socketio.submitEntity).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ question: 'cbs-presentation-state-places' })
+			expect.objectContaining({ question: 'regenerators-presentation-state-places' })
 		);
 	});
 

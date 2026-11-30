@@ -29,7 +29,7 @@ vi.mock('$app/state', async () => {
 	return {
 		page: {
 			url: new SvelteURL(
-				'https://example.org/presentation/test/inputs?input=cbs-comments&debug=true'
+				'https://example.org/presentation/test/inputs?input=regenerators-comments&debug=true'
 			)
 		}
 	};
@@ -105,7 +105,7 @@ vi.mock('$lib/socketio.svelte', () => ({
 }));
 
 function renderInputs(
-	stateQuestion = 'cbs-presentation-state-comments',
+	stateQuestion = 'regenerators-presentation-state-comments',
 	comments: MessageExtended[] = []
 ) {
 	const question = {
@@ -117,10 +117,10 @@ function renderInputs(
 		data: {
 			presentationUrl: '/presentation/test',
 			inputQuestions: {
-				'cbs-names': 'names-question',
-				'cbs-places': 'map-question',
-				'cbs-books': 'books-question',
-				'cbs-comments': 'comments-question'
+				'regenerators-names': 'names-question',
+				'regenerators-places': 'map-question',
+				'regenerators-books': 'books-question',
+				'regenerators-comments': 'comments-question'
 			},
 			stateSnapshot: { entities: [question], cursor: 42 },
 			commentsSnapshot: { entities: comments, cursor: 43 }
@@ -139,7 +139,8 @@ beforeEach(() => {
 	floatingMock.cleanup.mockClear();
 	floatingMock.options = undefined;
 	vi.mocked(goto).mockClear();
-	page.url.href = 'https://example.org/presentation/test/inputs?input=cbs-comments&debug=true';
+	page.url.href =
+		'https://example.org/presentation/test/inputs?input=regenerators-comments&debug=true';
 	Object.defineProperty(Element.prototype, 'getAnimations', {
 		configurable: true,
 		value: () => []
@@ -159,9 +160,9 @@ afterEach(() => {
 });
 
 describe('Mobile inputs page', () => {
-	test('submits a name once to cbs-names, only in the confidential attribute', async () => {
-		page.url.searchParams.set('input', 'cbs-names');
-		renderInputs('cbs-presentation-state-names');
+	test('submits a name once to regenerators-names, only in the confidential attribute', async () => {
+		page.url.searchParams.set('input', 'regenerators-names');
+		renderInputs('regenerators-presentation-state-names');
 		await fireEvent.input(screen.getByLabelText('Name:'), { target: { value: ' Alex ' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 		expect(mock.submitted).toHaveBeenCalledExactlyOnceWith(
@@ -180,8 +181,8 @@ describe('Mobile inputs page', () => {
 	});
 
 	test('anonymous participants skip the names answer on the initial names step', async () => {
-		page.url.searchParams.set('input', 'cbs-names');
-		renderInputs('cbs-presentation-state-names');
+		page.url.searchParams.set('input', 'regenerators-names');
+		renderInputs('regenerators-presentation-state-names');
 		await fireEvent.input(screen.getByLabelText('Name:'), { target: { value: '   ' } });
 		expect(screen.queryByRole('checkbox', { name: 'Anonymous' })).not.toBeInTheDocument();
 		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -191,7 +192,7 @@ describe('Mobile inputs page', () => {
 	});
 
 	test('opens the real map popup and submits a place with its name only in confidential', async () => {
-		page.url.searchParams.set('input', 'cbs-places');
+		page.url.searchParams.set('input', 'regenerators-places');
 		const view = renderInputs();
 		await fireEvent.input(screen.getByLabelText('Name:'), { target: { value: 'Alex' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -261,7 +262,7 @@ describe('Mobile inputs page', () => {
 			'comments-question'
 		);
 		await fireEvent.click(screen.getByRole('button', { name: 'Previous input' }));
-		await vi.waitFor(() => expect(page.url.searchParams.get('input')).toBe('cbs-books'));
+		await vi.waitFor(() => expect(page.url.searchParams.get('input')).toBe('regenerators-books'));
 		expect(screen.getByLabelText('Name:')).toHaveValue('Alex');
 		await fireEvent.input(screen.getByRole('textbox', { name: /take on this book/ }), {
 			target: { value: 'My take' }
@@ -306,8 +307,8 @@ describe('Mobile inputs page', () => {
 	test.each(['names', 'places', 'books', 'comments'])(
 		'opens comments manually during the %s step and cancels without submitting or navigating',
 		async (step) => {
-			page.url.searchParams.set('input', `cbs-${step}`);
-			renderInputs(`cbs-presentation-state-${step}`);
+			page.url.searchParams.set('input', `regenerators-${step}`);
+			renderInputs(`regenerators-presentation-state-${step}`);
 			await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 			const originalUrl = page.url.href;
 			expect(screen.getByRole('main')).toBeInTheDocument();
@@ -341,8 +342,8 @@ describe('Mobile inputs page', () => {
 	);
 
 	test('submits a manual question before the comments step using the participant name', async () => {
-		page.url.searchParams.set('input', 'cbs-books');
-		renderInputs('cbs-presentation-state-books');
+		page.url.searchParams.set('input', 'regenerators-books');
+		renderInputs('regenerators-presentation-state-books');
 		await fireEvent.input(screen.getByLabelText('Name:'), { target: { value: 'Alex' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 		mock.submitted.mockClear();
@@ -366,12 +367,12 @@ describe('Mobile inputs page', () => {
 		expect(screen.getByRole('status')).toHaveTextContent('Sending...');
 		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 		expect(screen.getByRole('textbox', { name: /take on this book/ })).toBeInTheDocument();
-		expect(page.url.searchParams.get('input')).toBe('cbs-books');
+		expect(page.url.searchParams.get('input')).toBe('regenerators-books');
 	});
 
 	test('the initial and reopened name forms take precedence over manual comments', async () => {
-		page.url.searchParams.set('input', 'cbs-names');
-		renderInputs('cbs-presentation-state-names');
+		page.url.searchParams.set('input', 'regenerators-names');
+		renderInputs('regenerators-presentation-state-names');
 		await fireEvent.click(
 			screen.getByRole('button', { name: 'Ask a question or leave a comment' })
 		);
@@ -403,8 +404,8 @@ describe('Mobile inputs page', () => {
 	});
 
 	test('manual comments stay open during live state changes and cancel returns to the current step', async () => {
-		page.url.searchParams.set('input', 'cbs-names');
-		renderInputs('cbs-presentation-state-names');
+		page.url.searchParams.set('input', 'regenerators-names');
+		renderInputs('regenerators-presentation-state-names');
 		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 		await fireEvent.click(
 			screen.getByRole('button', { name: 'Ask a question or leave a comment' })
@@ -413,9 +414,11 @@ describe('Mobile inputs page', () => {
 			target: { value: 'My draft question' }
 		});
 		mock.state!.entities = [
-			{ ...mock.state!.entities[0], question: 'cbs-presentation-state-comments' }
+			{ ...mock.state!.entities[0], question: 'regenerators-presentation-state-comments' }
 		];
-		await vi.waitFor(() => expect(page.url.searchParams.get('input')).toBe('cbs-comments'));
+		await vi.waitFor(() =>
+			expect(page.url.searchParams.get('input')).toBe('regenerators-comments')
+		);
 		expect(screen.getByRole('textbox', { name: /Type your inputs here/ })).toHaveValue(
 			'My draft question'
 		);
@@ -439,7 +442,7 @@ describe('Mobile inputs page', () => {
 				language: 'en',
 				creation_date: new Date('2026-10-27T12:00:00Z')
 			};
-			renderInputs('cbs-presentation-state-comments', [comment]);
+			renderInputs('regenerators-presentation-state-comments', [comment]);
 			expect(mock.configurations).toContainEqual(
 				expect.objectContaining({
 					snapshot: { entities: [comment], cursor: 43 }
@@ -515,9 +518,9 @@ describe('Mobile inputs page', () => {
 		renderInputs();
 		await vi.waitFor(() => expect(mock.state).toBeDefined());
 		mock.state!.entities = [
-			{ ...mock.state!.entities[0], question: 'cbs-presentation-state-books' }
+			{ ...mock.state!.entities[0], question: 'regenerators-presentation-state-books' }
 		];
-		await vi.waitFor(() => expect(page.url.searchParams.get('input')).toBe('cbs-books'));
+		await vi.waitFor(() => expect(page.url.searchParams.get('input')).toBe('regenerators-books'));
 		expect(page.url.searchParams.get('debug')).toBe('true');
 		expect(goto).toHaveBeenCalledWith(expect.any(URL), {
 			replaceState: true,
@@ -527,18 +530,22 @@ describe('Mobile inputs page', () => {
 		expect(screen.getByText('Book', { selector: '.title' })).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Next input' })).toBeDisabled();
 		mock.state!.entities = [
-			{ ...mock.state!.entities[0], question: 'cbs-presentation-state-comments' }
+			{ ...mock.state!.entities[0], question: 'regenerators-presentation-state-comments' }
 		];
-		await vi.waitFor(() => expect(page.url.searchParams.get('input')).toBe('cbs-comments'));
+		await vi.waitFor(() =>
+			expect(page.url.searchParams.get('input')).toBe('regenerators-comments')
+		);
 		expect(screen.getByRole('button', { name: 'Next input' })).toBeDisabled();
 		await fireEvent.click(screen.getByRole('button', { name: 'Next input' }));
-		expect(page.url.searchParams.get('input')).toBe('cbs-comments');
+		expect(page.url.searchParams.get('input')).toBe('regenerators-comments');
 	});
 
 	test('replaces an obsolete link selection with the current input and keeps the footer link', async () => {
 		page.url.searchParams.set('input', 'link');
 		renderInputs();
-		await vi.waitFor(() => expect(page.url.searchParams.get('input')).toBe('cbs-comments'));
+		await vi.waitFor(() =>
+			expect(page.url.searchParams.get('input')).toBe('regenerators-comments')
+		);
 		expect(screen.getByRole('link', { name: /Presentation/ })).toHaveAttribute(
 			'href',
 			'/presentation/test'

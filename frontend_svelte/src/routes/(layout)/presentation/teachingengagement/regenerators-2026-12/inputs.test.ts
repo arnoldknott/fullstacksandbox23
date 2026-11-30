@@ -53,8 +53,12 @@ describe('Mobile input state', () => {
 
 	test('honors unlocked deep links and falls back to the presenter for locked or invalid links', () => {
 		expect(selectedInput('regenerators-names', 'regenerators-comments')).toBe('regenerators-names');
-		expect(selectedInput('regenerators-places', 'regenerators-comments')).toBe('regenerators-places');
-		expect(selectedInput('regenerators-comments', 'regenerators-places')).toBe('regenerators-places');
+		expect(selectedInput('regenerators-places', 'regenerators-comments')).toBe(
+			'regenerators-places'
+		);
+		expect(selectedInput('regenerators-comments', 'regenerators-places')).toBe(
+			'regenerators-places'
+		);
 		expect(selectedInput('unknown', 'regenerators-books')).toBe('regenerators-books');
 		expect(selectedInput(null, 'regenerators-books')).toBe('regenerators-books');
 		expect(selectedInput(null)).toBeUndefined();

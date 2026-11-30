@@ -8,14 +8,14 @@ const backend = vi.hoisted(() => ({ get: vi.fn(), getEntity: vi.fn(), getSnapsho
 vi.mock('$lib/server/apis/backendApi', () => ({ backendAPI: backend }));
 
 const questions = [
-	{ id: 'state', question: 'cbs-presentation-state-names' },
-	{ id: 'places', question: 'cbs-places' },
-	{ id: 'books', question: 'cbs-books' },
-	{ id: 'comments', question: 'cbs-comments' },
-	{ id: 'feedback', question: 'cbs-qualitative-feedback' }
+	{ id: 'state', question: 'regenerators-presentation-state-names' },
+	{ id: 'places', question: 'regenerators-places' },
+	{ id: 'books', question: 'regenerators-books' },
+	{ id: 'comments', question: 'regenerators-comments' },
+	{ id: 'feedback', question: 'regenerators-qualitative-feedback' }
 ];
 const event = {
-	url: new URL('https://example.org/presentation/teachingengagement/cbs-2026-11'),
+	url: new URL('https://example.org/presentation/teachingengagement/regenerators-2026-12'),
 	locals: {}
 } as Parameters<typeof load>[0];
 

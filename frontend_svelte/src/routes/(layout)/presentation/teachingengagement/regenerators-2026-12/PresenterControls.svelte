@@ -23,15 +23,15 @@
 	let lastRequestedState: string | undefined;
 
 	const slideInputs: Record<string, InputQuestion> = {
-		'context-map': 'cbs-places',
-		'inspiration-books': 'cbs-books',
-		'comments-and-questions': 'cbs-comments'
+		'context-map': 'regenerators-places',
+		'inspiration-books': 'regenerators-books',
+		'comments-and-questions': 'regenerators-comments'
 	};
 
 	const setPresentationState = (inputQuestion: InputQuestion | null) => {
 		if (!canPublish || !socketio || !question) return;
 		const nextState = inputQuestion
-			? inputQuestion.replace('cbs-', presentationStatePrefix)
+			? inputQuestion.replace('regenerators-', presentationStatePrefix)
 			: presentationStatePrefix;
 		if (
 			nextState === lastRequestedState ||

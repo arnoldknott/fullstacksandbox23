@@ -32,14 +32,20 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// const motivationQuestion = payload.questions.find((question) =>
 		// 	question.question.includes('motivation')
 		// );
-		const namesQuestion = payload.questions.find((question) => question.question === 'cbs-names');
-		const placesQuestion = payload.questions.find((question) => question.question === 'cbs-places');
-		const booksQuestion = payload.questions.find((question) => question.question === 'cbs-books');
+		const namesQuestion = payload.questions.find(
+			(question) => question.question === 'regenerators-names'
+		);
+		const placesQuestion = payload.questions.find(
+			(question) => question.question === 'regenerators-places'
+		);
+		const booksQuestion = payload.questions.find(
+			(question) => question.question === 'regenerators-books'
+		);
 		const commentsQuestion = payload.questions.find(
-			(question) => question.question === 'cbs-comments'
+			(question) => question.question === 'regenerators-comments'
 		);
 		const qualitativeFeedbackQuestion = payload.questions.find(
-			(question) => question.question === 'cbs-qualitative-feedback'
+			(question) => question.question === 'regenerators-qualitative-feedback'
 		);
 		// [payload.motivationSnapshot, payload.placesSnapshot, payload.commentsSnapshot] =
 		[
