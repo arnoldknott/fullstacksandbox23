@@ -350,17 +350,13 @@ class TestQuestion(BaseSocketIOTest):
         # Check transferred events
         status_data = connection.responses("status", self.namespace_path)
 
-        # It's emitted twice: once in the self.namespace and in the parent namespace,
-        # both with the same data, so we can just check one of them and the length.
-        assert len(status_data) == 2
+        # The child's rooms receive the status in the child's namespace (/message);
+        # this /question connection receives it once through the parent namespace.
+        assert len(status_data) == 1
         assert status_data[0]["id"] == str(created_message.id)
         assert status_data[0]["parent_id"] == str(question.id)
         assert status_data[0]["inherit"] is False
         assert status_data[0]["order"] == 1
-        assert status_data[1]["id"] == str(created_message.id)
-        assert status_data[1]["parent_id"] == str(question.id)
-        assert status_data[1]["inherit"] is False
-        assert status_data[1]["order"] == 1
 
 
 class TestMessage(BaseSocketIOTest):
@@ -843,14 +839,14 @@ class TestMessage(BaseSocketIOTest):
         ],
         indirect=True,
     )
-    async def test_submit_create_public_emits_shared_only_for_shared_parent_rooms(
+    async def test_submit_create_public_with_parent_announces_shared_to_unscoped_connections(
         self,
         socketio_test_client,
         session_ids,
         access_to_one_parent,
         add_one_test_access_policy,
     ):
-        """Test that creating a public resource with multiple access policies succeeds."""
+        """Test that a public create with a parent also reaches connections without a parent-id."""
 
         connection_submitter = await socketio_test_client(
             client_config=self.client_config()
@@ -921,12 +917,16 @@ class TestMessage(BaseSocketIOTest):
         assert status_data_submitter[2]["success"] == "shared"
         assert status_data_submitter[2]["id"] == resource_id
 
+        # Parent-scoped connections learn about the new child through `linked` only.
         assert len(status_data_receiver1) == 1
-        assert status_data_receiver1[0]["success"] == "shared"
+        assert status_data_receiver1[0]["success"] == "linked"
         assert status_data_receiver1[0]["id"] == resource_id
+        assert status_data_receiver1[0]["inherit"] is False
 
-        # Didn't subscribe to parent-id channel, so should not receive shared event.
-        assert len(status_data_receiver2) == 0
+        # Connections without a parent-id receive all public creates.
+        assert len(status_data_receiver2) == 1
+        assert status_data_receiver2[0]["success"] == "shared"
+        assert status_data_receiver2[0]["id"] == resource_id
 
     # TBD: add tests for hierarchy creation on submit fro create.
 
@@ -1330,7 +1330,7 @@ class TestMessage(BaseSocketIOTest):
         ],
         indirect=True,
     )
-    async def test_emit_message_without_inherit_to_question_and_other_user_in_message_namespace_and_common_parent_id_room_does_not_get_status_linked(
+    async def test_emit_message_without_inherit_to_question_and_other_user_in_message_namespace_and_common_parent_id_room_gets_status_linked(
         self,
         socketio_test_client,
         session_ids,
@@ -1409,7 +1409,12 @@ class TestMessage(BaseSocketIOTest):
         assert status_data1[2]["success"] == "shared"
         assert status_data1[2]["id"] == str(created_message_id)
 
-        assert len(status_data2) == 0
+        # Parent-room members are notified even without inherit; their re-read of
+        # the message is then rejected by the CRUD read authorization.
+        assert len(status_data2) == 1
+        assert status_data2[0]["success"] == "linked"
+        assert status_data2[0]["id"] == str(created_message_id)
+        assert status_data2[0]["inherit"] is False
 
     # TBD: move those general functionality tests to protected_resource tests
     @pytest.mark.anyio
@@ -1490,7 +1495,57 @@ class TestMessage(BaseSocketIOTest):
         assert status_data1[2]["success"] == "shared"
         assert status_data1[2]["id"] == str(created_message_id)
 
-        assert len(status_data2) == 0
+        # A parent-scoped connection is not in the unscoped room, and the denied
+        # parent room admission keeps `linked` away as well.
+        assert status_data2 == []
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "session_ids",
+        [[session_id_user1_read_write_socketio]],
+        indirect=True,
+    )
+    async def test_create_announces_shared_to_unscoped_but_not_to_other_parent_scoped_connections(
+        self,
+        socketio_test_client,
+        session_ids,
+        add_one_test_resource,
+    ):
+        """Out-of-tree creates reach unscoped connections only."""
+        submitter, scoped_elsewhere, unscoped = [
+            await socketio_test_client(
+                client_config=self.client_config(),
+                session_id=session_ids[0],
+            )
+            for _ in range(3)
+        ]
+        current_user = await submitter.current_user()
+        question_in_scope = await add_one_test_resource(
+            QuestionCRUD, one_test_question, current_user
+        )
+        other_question = await add_one_test_resource(
+            QuestionCRUD, one_test_question, current_user
+        )
+
+        await submitter.connect(query_parameters={"parent-id": str(other_question.id)})
+        await scoped_elsewhere.connect(
+            query_parameters={"parent-id": str(question_in_scope.id)}
+        )
+        await unscoped.connect()
+        await submitter.client.sleep(0.2)
+
+        await submitter.client.emit(
+            "submit",
+            {"payload": {**one_test_message}, "parent_id": str(other_question.id)},
+            namespace=self.namespace_path,
+        )
+        await submitter.client.sleep(0.5)
+
+        created_id = submitter.responses("status", self.namespace_path)[0]["id"]
+        assert scoped_elsewhere.responses("status", self.namespace_path) == []
+        assert unscoped.responses("status", self.namespace_path) == [
+            {"success": "shared", "id": created_id}
+        ]
 
     # TBD: move those general functionality tests to protected_resource tests
     @pytest.mark.anyio

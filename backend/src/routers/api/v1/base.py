@@ -48,12 +48,19 @@ class BaseView:
         inherit=False,
         public=False,
         public_action=None,
+        label=None,
     ):
         logger.info("POST view calls create CRUD")
         current_user = await check_token_against_guards(token_payload, guards)
         async with self.crud() as crud:
             created_object = await crud.create(
-                object, current_user, parent_id, inherit, public, public_action
+                object,
+                current_user,
+                parent_id,
+                inherit,
+                public,
+                public_action,
+                label,
             )
             # if parent_id is not None:
             #     created_object = await crud.create(object, current_user, parent_id)
@@ -137,11 +144,14 @@ class BaseView:
         token_payload,
         guards: GuardTypes,
         response: Response | None = None,
+        hierarchies: bool = False,
     ):
         logger.info("GET by id view to retrieve specific object from read CRUD")
         current_user = await check_token_against_guards(token_payload, guards)
         async with self.crud() as crud, self.entity_response(crud, response):
             object = await crud.read_by_id(id, current_user)
+            if hierarchies:
+                object = await crud.read_with_hierarchies(object, current_user)
         return object
 
     async def get_file_by_id(

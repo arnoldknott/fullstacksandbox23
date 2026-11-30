@@ -41,7 +41,7 @@
 				returnToSlide = previousSlide.id;
 			}
 		};
-		revealInstance?.on('slidechanged', (event: Event) => handleSlideChanged(event));
+		revealInstance?.on('slidechanged', handleSlideChanged);
 		return () => revealInstance?.off('slidechanged', handleSlideChanged);
 	});
 
@@ -213,21 +213,30 @@
 	let addColorToMotivationTable = $state(false);
 
 	$effect(() => {
-		if (revealInstance) {
-			revealInstance.on('fragmentshown', (event: Event) => {
-				const fragmentEvent = event as RevealFragmentEvent;
-				if (fragmentEvent.fragment?.innerText === 'Dummy to trigger color event') {
-					addColorToMotivationTable = true;
-				}
-			});
-			revealInstance.on('fragmenthidden', (event: Event) => {
-				const fragmentEvent = event as RevealFragmentEvent;
+		const reveal = revealInstance;
+		if (!reveal) return;
+		const handleFragmentShown = (event: Event) => {
+			const fragmentEvent = event as RevealFragmentEvent;
+			if (fragmentEvent.fragment?.innerText === 'Dummy to trigger color event') {
+				addColorToMotivationTable = true;
+			}
+		};
+		const handleFragmentHidden = (event: Event) => {
+			const fragmentEvent = event as RevealFragmentEvent;
 
-				if (fragmentEvent.fragment?.innerText === 'Dummy to trigger color event') {
-					addColorToMotivationTable = false;
-				}
-			});
-		}
+			if (fragmentEvent.fragment?.innerText === 'Dummy to trigger color event') {
+				addColorToMotivationTable = false;
+			}
+		};
+		reveal.on('fragmentshown', handleFragmentShown);
+		reveal.on('fragmenthidden', handleFragmentHidden);
+		return () => {
+			reveal.off('fragmentshown', handleFragmentShown);
+			reveal.off('fragmenthidden', handleFragmentHidden);
+		};
+	});
+
+	$effect(() => {
 		// updates background color on the slides, where addColorToMotivationTable changes
 		if (
 			revealInstance &&

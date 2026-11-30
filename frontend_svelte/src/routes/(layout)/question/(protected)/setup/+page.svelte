@@ -1,10 +1,29 @@
 <script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
+
 	// import type { Question } from '$lib/types';
 	import { resolve } from '$app/paths';
 	import Heading from '$components/Heading.svelte';
+	import { SocketIO } from '$lib/socketio.svelte';
+	import type { QuestionExtended } from '$lib/types';
 
 	import type { PageData } from './$types';
 	let { data }: { data: PageData } = $props();
+
+	// Without a parent-id, this overview receives updates for all questions it may read.
+	let socketioQuestions: SocketIO<QuestionExtended> | undefined = $state();
+	onMount(() => {
+		socketioQuestions = new SocketIO<QuestionExtended>(
+			{ namespace: '/question', sessionId: data?.session?.sessionId || '' },
+			{ snapshot: { entities: data.questionsData, cursor: data.questionCursor } }
+		);
+	});
+
+	onDestroy(() => {
+		socketioQuestions?.client.disconnect();
+	});
+
+	const questions: QuestionExtended[] = $derived(socketioQuestions?.entities ?? data.questionsData);
 
 	// const allQuestions: Question[] = $derived(data.questionsData || []);
 	// const allQuestions: Question[] = data.questionsData || [];
@@ -22,7 +41,7 @@
 			</tr>
 		</thead>
 		<tbody>
-			{#each data.questionsData as question (question.id)}
+			{#each questions as question (question.id)}
 				<!-- {#each allQuestions as question (question.id)} -->
 				<!-- {#each allQuestions() as question (question.id)} -->
 				<tr>

@@ -81,7 +81,7 @@ export type SidebarFolderContent = SidebarLinkContent & {
 // 	icon: string;
 // 	items: SidebarItemContent[];
 // };
-type SidebarItemContent = SidebarFolderContent | SidebarLinkContent;
+export type SidebarItemContent = SidebarFolderContent | SidebarLinkContent;
 
 // Simplified after refactoring the Sidebar to use only one type:
 export type SidebarItem = {
@@ -90,7 +90,7 @@ export type SidebarItem = {
 	pathname?: string;
 	hash?: string;
 	icon: string;
-	items?: SidebarContent[];
+	items?: SidebarItem[];
 };
 
 // Access types:
@@ -115,6 +115,7 @@ export interface AccessShareOption {
 export interface Hierarchy {
 	child_id: string;
 	parent_id: string;
+	label?: string | null;
 	order?: number; // for ordered hierarchies, i.e. resource hierarchies
 	inherit?: boolean; // TBD: Is this one known at all, when receiving the data in frontend?
 }
@@ -189,6 +190,32 @@ export interface Presentation {
 	source: string;
 	path?: string;
 	questions?: Question[];
+	texts?: Text[];
+	numbers?: Number[];
+}
+
+export interface Text {
+	id: string;
+	content: string;
+	category?: string | null;
+	language?: string;
+	confidential?: string | null;
+	presentations?: Presentation[];
+	text_parents?: Text[];
+	texts?: Text[];
+	number_parents?: Number[];
+	numbers?: Number[];
+}
+
+export interface Number {
+	id: string;
+	value: number;
+	category?: string | null;
+	presentations?: Presentation[];
+	text_parents?: Text[];
+	texts?: Text[];
+	number_parents?: Number[];
+	numbers?: Number[];
 }
 
 export interface Question {
@@ -216,6 +243,8 @@ export interface Numerical {
 // add all specific resources that share the extension properties here:
 export type DemoResourceExtended = ExtendEntity<DemoResource>;
 export type PresentationExtended = ExtendEntity<Presentation>;
+export type TextExtended = ExtendEntity<Text>;
+export type NumberExtended = ExtendEntity<Number>;
 export type QuestionExtended = ExtendEntity<Question>;
 export type MessageExtended = ExtendEntity<Message>;
 export type NumericalExtended = ExtendEntity<Numerical>;
@@ -319,6 +348,8 @@ export type MicrosoftTeamExtended = MicrosoftTeam & Partial<WithAccessRights & W
 export type AnyEntityExtended =
 	| DemoResourceExtended
 	| PresentationExtended
+	| TextExtended
+	| NumberExtended
 	| NumericalExtended
 	| UserExtended
 	| MessageExtended

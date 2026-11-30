@@ -10,6 +10,22 @@ The outer layer establishes a trusted caller context. The inner layer uses the i
 
 The implementation is centered on [`AccessPolicyCRUD`](../../../backend/src/crud/access.py), with the data model in [`models/access.py`](../../../backend/src/models/access.py). Application create/read/update/delete (CRUD) classes apply it through [`BaseCRUD`](../../../backend/src/crud/base.py).
 
+## Database session boundaries
+
+Each REST request and Socket.IO event must use its own CRUD instances and
+database sessions. Never share them between requests or events, including
+requests from the same user. Helpers may share a session within one operation
+to participate in the same transaction. Shared views and namespaces may hold
+CRUD classes, but not live CRUD instances or database sessions for reuse across
+operations. Database connections may still be reused by the connection pool
+after a session closes.
+
+Session isolation between operations does not prevent unfiltered relationships
+from being loaded earlier within the same operation. The current child loader
+does not necessarily replace an already-loaded relationship with its filtered
+contents; avoid preloading unfiltered relationships before an access-controlled
+read. See [collection child-loading](collection-child-loading.md).
+
 ## Access policies
 
 An access policy grants one action on one resource to either an identity or the public:
@@ -84,6 +100,67 @@ Result: Identity can read both Folder and Document.
 Resource inheritance does not copy policy rows. It computes effective access when data is queried, so changing a hierarchy edge changes which inherited grants apply. An `inherit=false` edge preserves the parent/child structure without propagating the parent's permissions.
 
 Identity and resource inheritance compose. For example, a group policy on a parent resource reaches a user on a descendant resource only when the identity path from user to group and the resource path from parent to descendant both consist of `inherit=true` edges.
+
+## Hierarchy cycle prevention
+
+Both hierarchies reject new edges that would create a direct self-link or an
+indirect cycle. The shared hierarchy creation boundary first requires `own` on
+the child, `connect` on the parent, and an allowed parent/child type combination.
+It then checks whether the proposed parent is reachable from the child through
+any structural edges, including `inherit=false` edges and inaccessible nodes.
+This does not change effective permission evaluation or the allowed-type maps.
+
+The reachability query uses a recursive Common Table Expression (CTE) with
+deduplicating `UNION`, so this check terminates even if stored data contains a
+cycle. Authorized, type-allowed cycle attempts return Hypertext Transfer Protocol
+(HTTP) `409 Conflict` with `Hierarchy cycle detected.` rather than a path that
+could expose inaccessible nodes. Authorization failures retain `403 Forbidden`.
+Socket.IO link failures emit the existing error status, with the conflict in its
+detail, and do not emit a successful link notification. Input schemas retain
+their direct self-link validation.
+
+All application graph writers use
+[`hierarchy_transaction`](../../../backend/src/crud/transactions.py): one
+PostgreSQL transaction-scoped advisory lock for resource edges (key `70101`) and
+another for identity edges (`70102`). Operations touching both acquire resource
+then identity. Authorization, cycle checks, label uniqueness, ordering, and the
+dependent mutation run after acquiring the lock and commit together; nested
+helpers flush rather than commit. Deletion cleanup, provider membership
+synchronization, and account merging participate in the same protocol.
+
+Lock waits are bounded to five seconds, statements to thirty seconds, and idle
+transactions to thirty seconds. Failed or cancelled operations explicitly roll
+back. Lock/statement timeouts at the transaction boundary return `503 Service
+Unavailable`; no successful notification precedes commit. PostgreSQL releases
+transaction locks on commit, rollback, or connection loss. Ordinary reads and
+content-only updates do not acquire these locks. Direct maintenance must use
+the same protocol; advisory locks do not constrain arbitrary SQL.
+
+Relationship labels in either hierarchy are unique within a parent and child type,
+resolved through `IdentifierTypeLink`, without copied type data or a cross-type
+database uniqueness constraint. Authorized duplicate-label attempts return a
+generic `409 Conflict`, including when the existing sibling is inaccessible.
+Changing a label preserves normal relationship-update authorization.
+
+Before deploying against existing data, run this read-only check for each
+hierarchy, substituting `identityhierarchy` for `resourcehierarchy` on the second
+run:
+
+```sql
+WITH RECURSIVE reachability (parent_id, child_id) AS (
+    SELECT parent_id, child_id FROM resourcehierarchy
+    UNION
+    SELECT path.parent_id, edge.child_id
+    FROM reachability AS path
+    JOIN resourcehierarchy AS edge ON edge.parent_id = path.child_id
+)
+SELECT parent_id AS cycle_member_id
+FROM reachability
+WHERE parent_id = child_id;
+```
+
+Report returned identifiers for deliberate correction; do not automatically
+delete edges. The query checks all edges, independently of permission inheritance.
 
 ## Public sharing
 

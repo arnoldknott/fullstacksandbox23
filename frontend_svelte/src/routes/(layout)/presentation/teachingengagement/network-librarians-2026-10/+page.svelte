@@ -120,7 +120,7 @@
 				returnToSlide = previousSlide.id;
 			}
 		};
-		revealInstance?.on('slidechanged', (event: Event) => handleSlideChanged(event));
+		revealInstance?.on('slidechanged', handleSlideChanged);
 		return () => revealInstance?.off('slidechanged', handleSlideChanged);
 	});
 
