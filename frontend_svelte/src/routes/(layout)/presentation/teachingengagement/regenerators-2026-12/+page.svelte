@@ -36,17 +36,17 @@
 	let presenterMode = $derived(page.url.searchParams.get('presenter') === 'true');
 	let revealInstance = $state<RevealApi | undefined>(undefined);
 	let namesQuestion = $derived(
-		data.payload.questions.find((question) => question.question === 'cbs-names')
+		data.payload.questions.find((question) => question.question === 'regenerators-names')
 	);
 
 	let placesQuestion = $derived(
-		data.payload.questions.find((question) => question.question === 'cbs-places')
+		data.payload.questions.find((question) => question.question === 'regenerators-places')
 	);
 	let booksQuestion = $derived(
-		data.payload.questions.find((question) => question.question === 'cbs-books')
+		data.payload.questions.find((question) => question.question === 'regenerators-books')
 	);
 	let commentsQuestion = $derived(
-		data.payload.questions.find((question) => question.question === 'cbs-comments')
+		data.payload.questions.find((question) => question.question === 'regenerators-comments')
 	);
 	let socketioNames: SocketIO<MessageExtended> = $state()!;
 	let socketioPlaces: SocketIO<MessageExtended> = $state()!;
@@ -74,67 +74,75 @@
 		// 		snapshot: data.payload.motivationSnapshot
 		// 	}
 		// );
-		socketioNames = new SocketIO<MessageExtended>(
-			{
-				namespace: '/message',
-				parentId: namesQuestion?.id,
-				queryParams: { 'request-access-data': true }
-			},
-			{
-				snapshot: data.payload.namesSnapshot,
-				template: {
-					content: JSON.stringify({
-						emoji: '📍',
-						text: '',
-						coords: { lat: 0, lng: 0 }
-					}),
-					language: 'en'
+		if (namesQuestion?.id) {
+			socketioNames = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: namesQuestion?.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.namesSnapshot,
+					template: {
+						content: JSON.stringify({
+							emoji: '📍',
+							text: '',
+							coords: { lat: 0, lng: 0 }
+						}),
+						language: 'en'
+					}
 				}
-			}
-		);
-		socketioPlaces = new SocketIO<MessageExtended>(
-			{
-				namespace: '/message',
-				parentId: placesQuestion?.id,
-				queryParams: { 'request-access-data': true }
-			},
-			{
-				snapshot: data.payload.placesSnapshot,
-				template: {
-					content: JSON.stringify({
-						emoji: '📍',
-						text: '',
-						coords: { lat: 0, lng: 0 }
-					}),
-					language: 'en'
+			);
+		}
+		if (placesQuestion?.id) {
+			socketioPlaces = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: placesQuestion?.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.placesSnapshot,
+					template: {
+						content: JSON.stringify({
+							emoji: '📍',
+							text: '',
+							coords: { lat: 0, lng: 0 }
+						}),
+						language: 'en'
+					}
 				}
-			}
-		);
-		socketioPlaces.createSortedSelection('sortedPlacesAnswers', 'creation_date', false);
-		socketioBooks = new SocketIO<MessageExtended>(
-			{
-				namespace: '/message',
-				parentId: booksQuestion?.id,
-				queryParams: { 'request-access-data': true }
-			},
-			{
-				snapshot: data.payload.booksSnapshot,
-				template: { content: '', language: 'en' }
-			}
-		);
-		socketioBooks.createSortedSelection('sortedBooksAnswers', 'creation_date', false);
-		socketioComments = new SocketIO<MessageExtended>(
-			{
-				namespace: '/message',
-				parentId: commentsQuestion?.id,
-				queryParams: { 'request-access-data': true }
-			},
-			{
-				snapshot: data.payload.commentsSnapshot,
-				template: { content: '', language: 'en' }
-			}
-		);
-		socketioComments.createSortedSelection('sortedCommentsAnswers', 'creation_date', false);
+			);
+			socketioPlaces.createSortedSelection('sortedPlacesAnswers', 'creation_date', false);
+		}
+		if (booksQuestion?.id) {
+			socketioBooks = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: booksQuestion?.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.booksSnapshot,
+					template: { content: '', language: 'en' }
+				}
+			);
+			socketioBooks.createSortedSelection('sortedBooksAnswers', 'creation_date', false);
+		}
+		if (commentsQuestion?.id) {
+			socketioComments = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: commentsQuestion?.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.commentsSnapshot,
+					template: { content: '', language: 'en' }
+				}
+			);
+			socketioComments.createSortedSelection('sortedCommentsAnswers', 'creation_date', false);
+		}
 	});
 
 	onDestroy(() => {
@@ -305,7 +313,7 @@
 
 	const qrCodeEmailPromise = $derived(
 		QRCode.toDataURL(
-			`mailto:knott@dtu.dk?subject=${encodeURIComponent(`Follow-up on CBS Library event, November 2nd 2026`)}`
+			`mailto:knott@dtu.dk?subject=${encodeURIComponent(`Follow-up on community-led session, December 2nd 2026`)}`
 		)
 	);
 </script>
@@ -374,7 +382,7 @@
 		</div> -->
 		<!-- {#if namesQuestion}
 			<div class="mt-8 flex justify-start">
-				<QrCode url={getInputsUrl(page.url, 'cbs-names')} bind:modalHidden={qrCodeModalsHidden.names} />
+				<QrCode url={getInputsUrl(page.url, 'regenerators-names')} bind:modalHidden={qrCodeModalsHidden.names} />
 			</div>
 		{/if} -->
 	</FramedSlide>
@@ -389,7 +397,7 @@
 		</div> -->
 	<!-- {#if namesQuestion}
 			<div class="mt-8 flex justify-start">
-				<QrCode url={getInputsUrl(page.url, 'cbs-names')} bind:modalHidden={qrCodeModalsHidden.names} />
+				<QrCode url={getInputsUrl(page.url, 'regenerators-names')} bind:modalHidden={qrCodeModalsHidden.names} />
 			</div>
 		{/if} -->
 	<!-- </section> -->
@@ -546,19 +554,10 @@
 			</dl> -->
 			<dl class="text-5xl">
 				<dt class="mt-5 mb-4 font-bold text-nowrap">
-					<Icon icon="emojione:rocket" class="mr-2 inline-block" /> Venture Cup
-				</dt>
-				<dd class="mb-4 pl-4">good time at CBS!</dd>
-				<!-- <dd class="mb-4 pl-4">won a prize</dd> -->
-			</dl>
-			<!-- <dl
-				class="bg-warning-container text-warning-container-content shadow-base-shadow rounded-2xl text-5xl shadow"
-			>
-				<dt class="mt-5 mb-4 font-bold text-nowrap">
 					<Icon icon="fluent-color:warning-28" class="mr-2 inline-block" /> Two part time contracts
 				</dt>
 				<dd class="mb-4 pl-4">Two times 3/4 of full time</dd>
-			</dl> -->
+			</dl>
 		</CardOverlay>
 		<CardOverlay
 			class="bg-base-250 text-base-content absolute top-1/2 left-1/2 z-50 w-fit -translate-x-1/2 -translate-y-1/2 pt-6 text-4xl"
@@ -582,13 +581,11 @@
 				<dd class="mb-4 pl-4">4 start-up companies</dd>
 				<dd class="mb-4 pl-4">2 courses</dd>
 			</dl> -->
-			<!-- <dl
-				class="bg-warning-container text-warning-container-content shadow-base-shadow rounded-2xl text-5xl shadow"
-			>
+			<dl class="text-5xl">
 				<dt class="mt-5 mb-4 font-bold text-nowrap">
 					<Icon icon="fluent-color:warning-28" class="mr-2 inline-block" /> Meetings / Courses / Supervision
 				</dt>
-			</dl> -->
+			</dl>
 		</CardOverlay>
 		<!-- TBD: make it a bang here? -->
 		<CardOverlay
@@ -658,7 +655,7 @@
 		{#snippet footerLeft()}
 			{#if placesQuestion && presenterMode}
 				<QrCode
-					url={getInputsUrl(page.url, 'cbs-places')}
+					url={getInputsUrl(page.url, 'regenerators-places')}
 					bind:modalHidden={qrCodeModalsHidden.map}
 				/>
 			{/if}
@@ -1049,6 +1046,51 @@
 			</div>
 		{/snippet}
 	</FramedSlide>
+	<FramedSlide part="context" section="complexity" title="Complexity">
+		<div
+			class="grid h-full min-h-0 grid-cols-[auto] grid-rows-[minmax(0,1fr)_80px] justify-center gap-y-2 pb-12"
+		>
+			<div
+				class="shadow-base-shadow relative col-start-1 row-start-1 aspect-[30/17] h-full max-w-full place-self-center overflow-hidden rounded-4xl bg-white shadow-lg"
+			>
+				<img
+					src="https://www.businessillustrator.com/wp-content/uploads/2025/12/linear-office-blank-web.png.webp"
+					alt="Reality strikes back - cartoon"
+					class="absolute top-[1.8%] left-[14.7%] !m-0 h-auto !max-h-none w-[69.5%] !max-w-none [clip-path:inset(0_0_8%_0)]"
+				/>
+				<img
+					//src="https://www.businessillustrator.com/wp-content/uploads/2025/12/complexity-outside-linear-cube-cartoon_businessillustrator.com_1200px-600x314.png.webp"
+					src="https://www.businessillustrator.com/wp-content/uploads/2021/05/Complexity-outside-linear-office-cartoon-1200-1200px-2.png.webp"
+					alt="Reality strikes back - cartoon"
+					class="fragment absolute inset-0 z-10 !m-0 h-full !max-h-none w-full !max-w-none object-cover object-center"
+				/>
+			</div>
+			<iframe
+				class="shadow-base-shadow fragment col-start-1 row-start-2 !m-0 h-20 !max-h-none w-full !max-w-none place-self-center rounded-4xl shadow-lg"
+				title="The Story of the Chinese Farmer - Allan Watts"
+				data-testid="embed-iframe"
+				style="border-radius:12px"
+				src="https://open.spotify.com/embed/track/5QTIGUgV4eFrg0o3k8lGTp?utm_source=generator&si=7bc38a38196f43c5"
+				width="100%"
+				height="80"
+				frameBorder="0"
+				allowfullscreen={false}
+				allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+				loading="lazy"
+			></iframe>
+		</div>
+		{#snippet footerRight()}
+			<div class="text-right text-xl">
+				Cartoon by
+				<a href="mailto:Virpi@businessillustrator.com" class="link link-animated">
+					📧 Virpi@businessillustrator.com
+				</a>,
+				<a href="https://www.businessillustrator.com/blog" class="link link-animated">
+					🌐 www.businessillustrator.com/blog
+				</a>
+			</div>
+		{/snippet}
+	</FramedSlide>
 	<FramedSlide part="context" section="stress" title="Interconnected stress">
 		<!-- Arrow SVGs inspired by Iconify's fa7-solid:arrows-alt-h: https://icon-sets.iconify.design/?query=arrows -->
 		<div
@@ -1227,7 +1269,7 @@
 		<Library socketio={socketioBooks} />
 		{#snippet footerLeft()}
 			{#if booksQuestion && presenterMode}<QrCode
-					url={getInputsUrl(page.url, 'cbs-books')}
+					url={getInputsUrl(page.url, 'regenerators-books')}
 					bind:modalHidden={qrCodeModalsHidden.books}
 				/>{/if}
 		{/snippet}
@@ -1967,7 +2009,7 @@
 		{/if}
 		{#snippet footerLeft()}
 			{#if commentsQuestion && presenterMode}<QrCode
-					url={getInputsUrl(page.url, 'cbs-comments')}
+					url={getInputsUrl(page.url, 'regenerators-comments')}
 					bind:modalHidden={qrCodeModalsHidden.comments}
 				/>{/if}
 		{/snippet}
@@ -1990,51 +2032,6 @@
 			>
 				Backup Slides
 			</div>
-		</FramedSlide>
-		<FramedSlide part="context" section="complexity" title="Complexity">
-			<div
-				class="grid h-full min-h-0 grid-cols-[auto] grid-rows-[minmax(0,1fr)_80px] justify-center gap-y-2 pb-12"
-			>
-				<div
-					class="shadow-base-shadow relative col-start-1 row-start-1 aspect-[30/17] h-full max-w-full place-self-center overflow-hidden rounded-4xl bg-white shadow-lg"
-				>
-					<img
-						src="https://www.businessillustrator.com/wp-content/uploads/2025/12/linear-office-blank-web.png.webp"
-						alt="Reality strikes back - cartoon"
-						class="absolute top-[1.8%] left-[14.7%] !m-0 h-auto !max-h-none w-[69.5%] !max-w-none [clip-path:inset(0_0_8%_0)]"
-					/>
-					<img
-						//src="https://www.businessillustrator.com/wp-content/uploads/2025/12/complexity-outside-linear-cube-cartoon_businessillustrator.com_1200px-600x314.png.webp"
-						src="https://www.businessillustrator.com/wp-content/uploads/2021/05/Complexity-outside-linear-office-cartoon-1200-1200px-2.png.webp"
-						alt="Reality strikes back - cartoon"
-						class="fragment absolute inset-0 z-10 !m-0 h-full !max-h-none w-full !max-w-none object-cover object-center"
-					/>
-				</div>
-				<iframe
-					class="shadow-base-shadow fragment col-start-1 row-start-2 !m-0 h-20 !max-h-none w-full !max-w-none place-self-center rounded-4xl shadow-lg"
-					title="The Story of the Chinese Farmer - Allan Watts"
-					data-testid="embed-iframe"
-					style="border-radius:12px"
-					src="https://open.spotify.com/embed/track/5QTIGUgV4eFrg0o3k8lGTp?utm_source=generator&si=7bc38a38196f43c5"
-					width="100%"
-					height="80"
-					frameBorder="0"
-					allowfullscreen={false}
-					allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-					loading="lazy"
-				></iframe>
-			</div>
-			{#snippet footerRight()}
-				<div class="text-right text-xl">
-					Cartoon by
-					<a href="mailto:Virpi@businessillustrator.com" class="link link-animated">
-						📧 Virpi@businessillustrator.com
-					</a>,
-					<a href="https://www.businessillustrator.com/blog" class="link link-animated">
-						🌐 www.businessillustrator.com/blog
-					</a>
-				</div>
-			{/snippet}
 		</FramedSlide>
 		<FramedSlide part="context" section="awareness" title="Awareness">
 			<iframe
@@ -2266,7 +2263,7 @@
 						<img src={qrCodeEmailUrl} class="h-150 w-150" alt="QR Code for email" />
 					{/await}
 					<a
-						href="mailto:knott@dtu.dk?subject=Follow-up on CBS Library event, November 2nd 2026"
+						href="mailto:knott@dtu.dk?subject=Follow-up on community-led session, December 2nd 2026"
 						class="link link-animated"
 					>
 						knott@dtu.dk

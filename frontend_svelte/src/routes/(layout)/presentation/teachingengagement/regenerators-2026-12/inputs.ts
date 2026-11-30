@@ -1,10 +1,10 @@
-export const presentationStatePrefix = 'cbs-presentation-state-';
+export const presentationStatePrefix = 'regenerators-presentation-state-';
 
 export const inputOptions = [
-	{ label: 'Name', question: 'cbs-names' },
-	{ label: 'Map', question: 'cbs-places' },
-	{ label: 'Book', question: 'cbs-books' },
-	{ label: 'Comment', question: 'cbs-comments' }
+	{ label: 'Name', question: 'regenerators-names' },
+	{ label: 'Map', question: 'regenerators-places' },
+	{ label: 'Book', question: 'regenerators-books' },
+	{ label: 'Comment', question: 'regenerators-comments' }
 ] as const;
 
 export type InputQuestion = (typeof inputOptions)[number]['question'];
@@ -23,7 +23,7 @@ export function getInputsUrl(url: URL, input?: string | null): string {
 
 export function currentInput(question?: string): InputQuestion | undefined {
 	if (!question?.startsWith(presentationStatePrefix)) return;
-	const inputQuestion = `cbs-${question.slice(presentationStatePrefix.length)}`;
+	const inputQuestion = `regenerators-${question.slice(presentationStatePrefix.length)}`;
 	return inputOptions.find((option) => option.question === inputQuestion)?.question;
 }
 

@@ -108,7 +108,7 @@
 		const confidentialName = name.trim();
 		if (confidentialName && confidentialName !== submittedName) {
 			const pending = answerSocket?.pendingEntities[0];
-			const parentId = data.inputQuestions['cbs-names'];
+			const parentId = data.inputQuestions['regenerators-names'];
 			if (!answerSocket || !pending || !parentId) {
 				failed = true;
 				notice = 'The name input is unavailable. Please try again.';
@@ -150,7 +150,7 @@
 		questionsCommentsSocket = new SocketIO<MessageExtended>(
 			{
 				namespace: '/message',
-				parentId: data.inputQuestions['cbs-comments'],
+				parentId: data.inputQuestions['regenerators-comments'],
 				queryParams: { 'request-access-data': true }
 			},
 			{
@@ -235,9 +235,9 @@
 				</button>
 			{/if} -->
 		</div>
-		{#if data.inputQuestions['cbs-comments']}<CommentInput
+		{#if data.inputQuestions['regenerators-comments']}<CommentInput
 				socketio={answerSocket}
-				parentId={data.inputQuestions['cbs-comments']}
+				parentId={data.inputQuestions['regenerators-comments']}
 				bind:name
 				bind:text={comment}
 				onsubmit={submitting}
@@ -315,19 +315,19 @@
 							page will change during the presenation!
 						</div>
 					{/snippet}
-					{#if selected === 'cbs-names'}
+					{#if selected === 'regenerators-names'}
 						{@render waitingForPresenter()}
-					{:else if selected === 'cbs-places'}
+					{:else if selected === 'regenerators-places'}
 						<h2 class="mb-4 text-lg font-semibold">
 							What places do you have a special relation to?
 						</h2>
-						{#if data.inputQuestions['cbs-places']}
+						{#if data.inputQuestions['regenerators-places']}
 							<div class="h-[60dvh] min-h-80 w-full">
 								<Map mobile places={ownPlaces}>
 									{#snippet popup(coords, close)}
 										{#key coords}<PlaceForm
 												socketio={answerSocket}
-												parentId={data.inputQuestions['cbs-places']}
+												parentId={data.inputQuestions['regenerators-places']}
 												{coords}
 												bind:name
 												onclose={close}
@@ -340,7 +340,7 @@
 								</Map>
 							</div>
 						{:else}<p>This input is unavailable.</p>{/if}
-					{:else if selected === 'cbs-books'}
+					{:else if selected === 'regenerators-books'}
 						<h2 class="mb-4 text-lg font-semibold">What's your take on these books?</h2>
 						<div class="mb-3 grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-2">
 							<button
@@ -368,9 +368,9 @@
 						</div>
 						<!-- <h3 class="mt-3 text-center text-lg font-semibold">{book.title}</h3>
 						<p class="mb-4 text-center">{book.author}</p> -->
-						{#if data.inputQuestions['cbs-books']}<CommentInput
+						{#if data.inputQuestions['regenerators-books']}<CommentInput
 								socketio={answerSocket}
-								parentId={data.inputQuestions['cbs-books']}
+								parentId={data.inputQuestions['regenerators-books']}
 								bookId={book.id}
 								bind:name
 								bind:text={bookComment}
@@ -393,15 +393,15 @@
 								rel="noopener noreferrer">Source</a
 							>
 						</details>
-					{:else if selected === 'cbs-comments'}
+					{:else if selected === 'regenerators-comments'}
 						{@render questionsComments()}
 						<!-- <h2 class="mb-4 text-lg font-semibold">
 							⁉️ Do you have comments or questions? <br />
 							📖 Which books would you recommend?
 						</h2>
-						{#if data.inputQuestions['cbs-comments']}<CommentInput
+						{#if data.inputQuestions['regenerators-comments']}<CommentInput
 								socketio={answerSocket}
-								parentId={data.inputQuestions['cbs-comments']}
+								parentId={data.inputQuestions['regenerators-comments']}
 								bind:name
 								bind:text={comment}
 								onsubmit={submitting}
