@@ -6,12 +6,15 @@
 	import ChatBubble from '$components/ChatBubble.svelte';
 	import RevealJs from '$components/RevealJS.svelte';
 	import { SocketIO } from '$lib/socketio.svelte';
-	import type { MessageExtended } from '$lib/types';
+	import type { MessageExtended, TextExtended } from '$lib/types';
 
 	import type { PageData } from './$types';
 	import Badge from './Badge.svelte';
 	import FramedSlide from './FramedSlide.svelte';
-	import Map from './Map.svelte';
+	import Library from './Library.svelte';
+	import LibraryText from './LibraryText.svelte';
+	import { literatureEntriesSelection } from './literature';
+	import MapAnnotation from './MapAnnotation.svelte';
 	import Question from './Question.svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -30,41 +33,83 @@
 				returnToSlide = previousSlide.id;
 			}
 		};
-		revealInstance?.on('slidechanged', (event: Event) => handleSlideChanged(event));
+		revealInstance?.on('slidechanged', handleSlideChanged);
 		return () => revealInstance?.off('slidechanged', handleSlideChanged);
 	});
 
 	let mapQuestion = $derived(
 		data.payload.questions.find((question) => question.question.includes('map'))
 	);
+	let booksQuestion = $derived(
+		data.payload.questions.find((question) => question.question.includes('literature'))
+	);
 	let socketioMap: SocketIO<MessageExtended> = $state()!;
+	let socketioBooks: SocketIO<MessageExtended> = $state()!;
+	let literatureText = $derived(data.payload.literatureText);
+	let socketioLiterature: SocketIO<TextExtended> = $state()!;
 
 	onMount(() => {
-		socketioMap = new SocketIO<MessageExtended>(
-			{
-				namespace: '/message',
-				parentId: mapQuestion?.id,
-				queryParams: { 'request-access-data': true }
-			},
-			{
-				snapshot: data.payload.mapSnapshot,
-				template: {
-					content: JSON.stringify({
-						emoji: '📍',
-						name: '',
-						text: '',
-						coords: { lat: 0, lng: 0 },
-						marker: undefined
-					}),
-					language: 'en'
+		if (mapQuestion?.id) {
+			socketioMap = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: mapQuestion.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.mapSnapshot,
+					template: {
+						content: JSON.stringify({
+							emoji: '📍',
+							name: '',
+							text: '',
+							coords: { lat: 0, lng: 0 },
+							marker: undefined
+						}),
+						language: 'en'
+					}
 				}
-			}
-		);
-		socketioMap.createSortedSelection('sortedPlacesAnswers', 'creation_date', false);
+			);
+			socketioMap.createSortedSelection('sortedPlacesAnswers', 'creation_date', false);
+		}
+		if (booksQuestion?.id) {
+			socketioBooks = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: booksQuestion.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.booksSnapshot,
+					template: { content: '', language: 'en' }
+				}
+			);
+			socketioBooks.createSortedSelection('sortedBooksAnswers', 'creation_date', false);
+		}
+		if (literatureText?.id) {
+			socketioLiterature = new SocketIO<TextExtended>(
+				{
+					namespace: '/text',
+					parentId: literatureText.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.literatureSnapshot,
+					template: { content: '', category: 'comment', language: 'en', confidential: '' }
+				}
+			);
+			socketioLiterature.createLinkedSelection(
+				literatureEntriesSelection,
+				false,
+				literatureText.id
+			);
+		}
 	});
 
 	onDestroy(() => {
 		socketioMap?.client.disconnect();
+		socketioBooks?.client.disconnect();
+		socketioLiterature?.client.disconnect();
 	});
 
 	/** Reveal.js adds `.fragment` and `.fragments` to the `fragmentshown` / `fragmenthidden` events. */
@@ -151,7 +196,7 @@
 	</div>
 {/snippet}
 
-<RevealJs bind:reveal={revealInstance}>
+<RevealJs bind:reveal={revealInstance} options={{ hash: true, fragmentInURL: true }}>
 	<section>
 		<div class="base-content-variant text-[200px] font-bold">Welcome</div>
 	</section>
@@ -247,13 +292,37 @@
 		</div>
 		<div class="fragment fade-in">7th fragment</div>
 	</FramedSlide>
-	<FramedSlide part="main" section="map" color="primary">
+	<FramedSlide part="main" section="map" color="primary" hideProgressBar>
 		{#if mapQuestion}
-			<Map {revealInstance} socketio={socketioMap} />
+			<MapAnnotation {revealInstance} socketio={socketioMap} />
 		{:else}
 			{@render interactiveElementNotAvailable('map')}
 		{/if}
 	</FramedSlide>
+	<section>
+		<FramedSlide part="main" section="literature" title="Literature">
+			<Library socketio={socketioBooks} />
+			<!-- {#snippet footerLeft()}
+				{#if booksQuestion && presenterMode}<QrCode
+						url={getInputsUrl(page.url, 'literature')}
+						bind:modalHidden={qrCodeModalsHidden.books}
+					/>{/if}
+			{/snippet} -->
+		</FramedSlide>
+		<FramedSlide part="main" section="literature-text" title="Literature - data is text based">
+			{#if literatureText}
+				<LibraryText socketio={socketioLiterature} literatureId={literatureText.id} />
+			{:else}
+				{@render interactiveElementNotAvailable('literature')}
+			{/if}
+			<!-- {#snippet footerLeft()}
+				{#if booksQuestion && presenterMode}<QrCode
+						url={getInputsUrl(page.url, 'literature')}
+						bind:modalHidden={qrCodeModalsHidden.books}
+					/>{/if}
+			{/snippet} -->
+		</FramedSlide>
+	</section>
 	<FramedSlide part="conclusion" color="primary">
 		<div class="h-full">Content Conclusion</div>
 	</FramedSlide>

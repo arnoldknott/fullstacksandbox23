@@ -2,18 +2,14 @@ import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket
 import { getContext } from 'svelte';
 
 import { Action, PUBLIC_IDENTITY_ID } from './accessHandler';
+import { namespaceReadOnlyFields } from './entities';
 import {
 	EntityContainer,
 	type EntityContainerConfiguration,
 	type EntityContainerInterface
 } from './entityContainer.svelte';
 import { getSessionLifecycleContext, type SessionLifecycle } from './session';
-import type {
-	AccessPolicy,
-	AnyEntityExtended,
-	BackendAPIConfiguration,
-	Hierarchy
-} from './types.d.ts';
+import type { AccessPolicy, AnyEntityExtended, BackendAPIConfiguration, Hierarchy } from './types';
 
 /**
  * Match backend configuration of what is read on connect
@@ -42,10 +38,18 @@ export type SocketioStatus =
 	| { success: 'created'; id: string; submitted_id: string }
 	| { success: 'updated'; id: string }
 	| { success: 'deleted'; id: string }
-	| { success: 'shared'; id: string }
-	| { success: 'unshared'; id: string }
-	| { success: 'linked'; id: string; parent_id: string; inherit: boolean; order?: number }
-	| { success: 'unlinked'; id: string; parent_id: string }
+	| { success: 'shared'; id: string; ancestor_id?: string }
+	| { success: 'unshared'; id: string; ancestor_id?: string }
+	| {
+			success: 'linked';
+			id: string;
+			parent_id: string;
+			inherit: boolean;
+			order?: number;
+			ancestor_id?: string;
+	  }
+	| { success: 'link-updated'; id: string; parent_id: string; ancestor_id?: string }
+	| { success: 'unlinked'; id: string; parent_id: string; ancestor_id?: string }
 	| { error: 'access'; code: 'authentication-expired' | 'authorization-failed' }
 	| { error: 'connection'; code: 'connection-failed' }
 	| { error: 'other'; detail: string };
@@ -84,9 +88,13 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 	private static readonly subscriptionBatchLimit = 500;
 	public client: Socket;
 	private readonly sessionLifecycle: SessionLifecycle;
+	private readonly namespace: string | undefined;
+	private readonly subscriptionStatusHandler: SocketioHandlers<T>['status'];
 
 	constructor(connection: SocketioConnection, configuration: SocketioConfiguration<T> = {}) {
 		super({ parentId: connection.parentId, ...configuration });
+		this.namespace = connection.namespace;
+		this.subscriptionStatusHandler = configuration.status;
 		this.sessionLifecycle = getSessionLifecycleContext();
 		if (configuration.snapshot) this.seedSnapshot(configuration.snapshot);
 		configuration = {
@@ -158,7 +166,10 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 		this.client.on('connect', () => {
 			void this.sessionLifecycle.touchIfDue(this.client);
 			if (configuration.snapshot && !configuration.submitOnly) {
-				void this.subscribeToSnapshot(configuration.snapshot, configuration.status);
+				void this.subscribeToSnapshot({
+					entities: this.entities,
+					cursor: configuration.snapshot.cursor
+				});
 			}
 		});
 
@@ -220,11 +231,19 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 		}
 	}
 
-	private async subscribeToSnapshot(
-		snapshot: EntitySnapshot<T>,
-		statusHandler: SocketioHandlers<T>['status']
+	private async subscribeToSnapshot(snapshot: EntitySnapshot<T>): Promise<void> {
+		await this.subscribeEntityIds(
+			snapshot.entities.map((entity) => entity.id),
+			snapshot.cursor,
+			true
+		);
+	}
+
+	private async subscribeEntityIds(
+		entityIds: string[],
+		cursor?: number,
+		reportRejected = true
 	): Promise<void> {
-		const entityIds = snapshot.entities.map((entity) => entity.id);
 		const batches = entityIds.length
 			? Array.from(
 					{ length: Math.ceil(entityIds.length / SocketIO.subscriptionBatchLimit) },
@@ -240,31 +259,53 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 			try {
 				const result = (await this.client.timeout(10_000).emitWithAck('subscribe', {
 					entity_ids,
-					...(index === batches.length - 1 ? { cursor: snapshot.cursor } : {})
+					...(index === batches.length - 1 && cursor !== undefined ? { cursor } : {})
 				})) as SubscriptionResult;
 				if ('error' in result) {
-					this.reportSubscriptionError(result.error, statusHandler);
+					this.reportSubscriptionError(result.error);
 					return;
 				}
 				if (result.rejected.length > 0) {
-					this.reportSubscriptionError(
-						`Subscription rejected for entity ids: ${result.rejected.join(', ')}`,
-						statusHandler
-					);
+					this.removeRejectedEntities(result.rejected);
+					if (reportRejected) {
+						this.reportSubscriptionError(
+							`Subscription rejected for entity ids: ${result.rejected.join(', ')}`
+						);
+					}
 				}
 			} catch {
-				this.reportSubscriptionError('Subscription acknowledgement timed out.', statusHandler);
+				if (this.client.connected) {
+					this.reportSubscriptionError('Subscription acknowledgement timed out.');
+				}
 				return;
 			}
 		}
 		void this.sessionLifecycle.touchIfDue(this.client);
 	}
 
-	private reportSubscriptionError(
-		error: string,
-		statusHandler: SocketioHandlers<T>['status']
-	): void {
-		if (typeof statusHandler === 'function') statusHandler({ error: 'other', detail: error });
+	private revalidateSubscriptions(): void {
+		const entityIds = this.entities.map((entity) => entity.id);
+		if (entityIds.length) {
+			void this.subscribeEntityIds(entityIds, undefined, false);
+		}
+	}
+
+	private removeRejectedEntities(entityIds: string[]): void {
+		for (const entityId of entityIds) this.handleDeleted(entityId);
+	}
+
+	private isInCurrentAncestorScope(status: { parent_id: string; ancestor_id?: string }): boolean {
+		return Boolean(
+			this.parentId && (status.parent_id === this.parentId || status.ancestor_id === this.parentId)
+		);
+	}
+
+	private reportSubscriptionError(error: string): void {
+		if (typeof this.subscriptionStatusHandler === 'function') {
+			this.subscriptionStatusHandler({ error: 'other', detail: error });
+		} else if (this.subscriptionStatusHandler !== false) {
+			console.error('🧦🔥 SocketIO subscription error:', error);
+		}
 	}
 
 	/**
@@ -277,7 +318,8 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 	submitEntity(
 		entity?: T,
 		parent_id?: string,
-		inherit?: boolean
+		inherit?: boolean,
+		label?: string
 		// TBD: consider whether to assign a default from the pendingSubmitOptions here
 		// or in constructor or below in the emit('submit')?
 		// inherit: boolean = this.pendingSubmitOptions?.inherit || false
@@ -289,13 +331,28 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 		const autoSubmit = entity === undefined;
 		const target = autoSubmit ? this.pendingEntities[0] : entity;
 		if (!target) return;
+		if (label !== undefined && !parent_id) {
+			throw new Error('A relationship label requires a parent.');
+		}
 		const newId = target.id.startsWith('new_') ? target.id : undefined;
 		const access_policies = newId ? this.accessPolicies[target.id] : [];
 		const hierarchies = newId ? this.hierarchies[target.id] : [];
+		const excludedFields = [
+			'access_right',
+			'access_policies',
+			'hierarchies',
+			'creation_date',
+			'last_modified_date',
+			...(this.namespace ? (namespaceReadOnlyFields[this.namespace] ?? []) : [])
+		];
+		const payload = Object.fromEntries(
+			Object.entries(target).filter(([field]) => !excludedFields.includes(field))
+		);
 		this.client.emit('submit', {
-			payload: target,
+			payload,
 			...(parent_id ? { parent_id } : {}),
 			...(inherit ? { inherit } : {}),
+			...(label !== undefined ? { label } : {}),
 			// ...(inherit ? { inherit } : { inherit: this.pendingSubmitOptions?.inherit || false }),
 			...(access_policies ? { access_policies: access_policies } : {}),
 			...(hierarchies ? { hierarchies: hierarchies } : {})
@@ -450,67 +507,82 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 		delete this.accessPolicies[resource_id];
 		delete this.accessRights[resource_id];
 		delete this.hierarchies[resource_id];
+		const orphanedChildren: string[] = [];
+		for (const childId in this.hierarchies) {
+			const hierarchies = this.hierarchies[childId];
+			const losesParent =
+				this.parentId &&
+				hierarchies.some(
+					(hierarchy) => hierarchy.child_id === childId && hierarchy.parent_id === resource_id
+				);
+			this.hierarchies[childId] = this.hierarchies[childId].filter(
+				(hierarchy) => hierarchy.parent_id !== resource_id && hierarchy.child_id !== resource_id
+			);
+			if (
+				losesParent &&
+				!this.hierarchies[childId].some((hierarchy) => hierarchy.child_id === childId)
+			) {
+				orphanedChildren.push(childId);
+			}
+		}
+		for (const childId of orphanedChildren) this.handleDeleted(childId);
 		// TBD: consider also removing from accessPolicies and accessRights, depending on the backend implementation and emitted data on delete.
 	}
 
 	handleStatus(status: SocketioStatus): void {
 		if ('success' in status) {
 			if (status.success === 'created') {
-				// Move the pending draft into entities under its real server-assigned id.
-				// Object identity is preserved (id mutated in place) so any held references
-				// (e.g. editIds, form bindings) keep pointing at the same object.
-				const pendingIndex = this.pendingEntities.findIndex(
-					(pendingEntity) => pendingEntity.id === status.submitted_id
-				);
-				if (pendingIndex > -1) {
-					const [entity] = this.pendingEntities.splice(pendingIndex, 1);
-					entity.id = status.id;
-					this.entities.unshift(entity);
-				}
-				// replace submitted_id with id in all selections, as it is now replaced by the real id
-				for (const selectionName in this.selections) {
-					this.selections[selectionName] = this.selections[selectionName].map((id) =>
-						id === status.submitted_id ? status.id : id
-					);
-				}
+				// Move the pending draft and its metadata to the real server-assigned id.
+				this.replacePendingId(status.submitted_id, status.id);
 			} else if (status.success === 'shared' || status.success === 'unshared') {
-				// Re-read to resolve remaining inherited access. If none, the server emits `deleted`.
-				// TBD: or consider sending the updated access at share from backend?
-				this.client.emit('read', status.id);
+				// The backend sends plain `shared`/`unshared` only to unscoped connections,
+				// current holders and the sender; tree changes arrive as ancestor copies.
+				if (this.parentId && status.ancestor_id === this.parentId) {
+					this.revalidateSubscriptions();
+				} else {
+					this.client.emit('read', status.id);
+				}
 			} else if (status.success === 'linked') {
-				if (status.parent_id === this.parentId) {
-					const existingHierarchyIndex = this.hierarchies[status.id]?.findIndex(
-						(hierarchy) =>
-							hierarchy.child_id === status.id && hierarchy.parent_id === status.parent_id
+				if (this.isInCurrentAncestorScope(status)) {
+					const hierarchies = this.hierarchies[status.id] ?? [];
+					const existingHierarchyIndex = hierarchies.findIndex(
+						(hierarchy) => hierarchy.parent_id === status.parent_id
 					);
 					if (existingHierarchyIndex > -1) {
-						// Update existing hierarchy in place
-						this.hierarchies[status.id][existingHierarchyIndex] = {
+						hierarchies[existingHierarchyIndex] = {
+							...hierarchies[existingHierarchyIndex],
 							child_id: status.id,
 							parent_id: status.parent_id,
 							inherit: status.inherit,
 							order: status.order
 						};
 					} else {
-						// Re-read the linked entity
+						hierarchies.push({
+							child_id: status.id,
+							parent_id: status.parent_id,
+							inherit: status.inherit,
+							order: status.order
+						});
 						this.client.emit('read', status.id);
-						// And add the new hierarchy link to the local state.
-						// TBD: should this one be removed and leave it to the read reconciliation?
-						this.hierarchies[status.id] = [
-							{
-								child_id: status.id,
-								parent_id: this.parentId,
-								inherit: status.inherit,
-								order: status.order
-							}
-						];
 					}
+					this.hierarchies[status.id] = hierarchies;
 				}
+			} else if (status.success === 'link-updated') {
+				// Status omits the label; retrieve the changed relationship through an authorized read.
+				if (this.isInCurrentAncestorScope(status)) this.client.emit('read', status.id);
 			} else if (status.success === 'unlinked') {
-				if (status.parent_id === this.parentId) {
+				if (this.isInCurrentAncestorScope(status)) {
 					this.hierarchies[status.id] = this.hierarchies[status.id]?.filter(
-						(h) => h.child_id !== status.id
+						(h) => h.parent_id !== status.parent_id
 					);
+					if (
+						this.parentId &&
+						!this.hierarchies[status.id]?.some((h) => h.child_id === status.id)
+					) {
+						this.handleDeleted(status.id);
+					} else {
+						this.client.emit('read', status.id);
+					}
 				}
 			}
 		}

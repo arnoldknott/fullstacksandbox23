@@ -92,6 +92,7 @@ get_presentation_by_id_guards = Guards(
 async def get_presentation_by_id(
     resource_id: UUID,
     response: Response,
+    hierarchies: bool = False,
     token_payload: Annotated[
         Optional[dict], Depends(provide_http_token_payload)
     ] = None,
@@ -99,7 +100,11 @@ async def get_presentation_by_id(
 ) -> PresentationRead:
     """Returns a presentation by resource_id."""
     return await presentation_view.get_by_id(
-        resource_id, token_payload, guards=guards, response=response
+        resource_id,
+        token_payload,
+        guards=guards,
+        response=response,
+        hierarchies=hierarchies,
     )
 
 
@@ -112,6 +117,7 @@ get_presentation_by_path_guards = Guards(
 async def get_presentation_by_path(
     response: Response,
     path: str,
+    hierarchies: bool = False,
     token_payload: Annotated[
         Optional[dict], Depends(provide_http_token_payload)
     ] = None,
@@ -135,6 +141,8 @@ async def get_presentation_by_path(
         )
         if not by_path:
             raise HTTPException(status_code=404, detail="Presentation not found.")
+        if hierarchies:
+            return await crud.read_with_hierarchies(by_path[0], current_user)
         return by_path[0]
 
 

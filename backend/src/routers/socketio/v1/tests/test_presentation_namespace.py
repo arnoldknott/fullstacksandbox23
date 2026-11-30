@@ -251,6 +251,7 @@ class TestPresentation(BaseSocketIOTest):
         ]:
             observer.responses("status", self.namespace_path).clear()
             observer.responses("transferred", self.namespace_path).clear()
+            unsubscribed.responses("status", self.namespace_path).clear()
             await sender.client.emit(
                 "share",
                 {
@@ -265,8 +266,10 @@ class TestPresentation(BaseSocketIOTest):
             assert {"success": success, "id": resource_id} in observer.responses(
                 "status", self.namespace_path
             )
-            if not public:
-                assert unsubscribed.responses("status", self.namespace_path) == []
+            # Connections without a parent-id receive every access change.
+            assert unsubscribed.responses("status", self.namespace_path) == [
+                {"success": success, "id": resource_id}
+            ]
             await observer.client.emit(
                 "read", resource_id, namespace=self.namespace_path
             )

@@ -103,26 +103,35 @@
 	let addColorToMotivationTable = $state(false);
 
 	$effect(() => {
-		if (revealInstance) {
-			revealInstance.on('fragmentshown', (event: Event) => {
-				const fragmentEvent = event as RevealFragmentEvent;
-				// console.log('=== fragment shown and captured in presentation ===');
-				// console.log(fragmentEvent);
+		const reveal = revealInstance;
+		if (!reveal) return;
+		const handleFragmentShown = (event: Event) => {
+			const fragmentEvent = event as RevealFragmentEvent;
+			// console.log('=== fragment shown and captured in presentation ===');
+			// console.log(fragmentEvent);
 
-				if (fragmentEvent.fragment?.innerText === 'Dummy to trigger color event') {
-					addColorToMotivationTable = true;
-				}
-			});
-			revealInstance.on('fragmenthidden', (event: Event) => {
-				const fragmentEvent = event as RevealFragmentEvent;
-				// console.log('=== fragment shown and captured in presentation ===');
-				// console.log(fragmentEvent);
+			if (fragmentEvent.fragment?.innerText === 'Dummy to trigger color event') {
+				addColorToMotivationTable = true;
+			}
+		};
+		const handleFragmentHidden = (event: Event) => {
+			const fragmentEvent = event as RevealFragmentEvent;
+			// console.log('=== fragment shown and captured in presentation ===');
+			// console.log(fragmentEvent);
 
-				if (fragmentEvent.fragment?.innerText === 'Dummy to trigger color event') {
-					addColorToMotivationTable = false;
-				}
-			});
-		}
+			if (fragmentEvent.fragment?.innerText === 'Dummy to trigger color event') {
+				addColorToMotivationTable = false;
+			}
+		};
+		reveal.on('fragmentshown', handleFragmentShown);
+		reveal.on('fragmenthidden', handleFragmentHidden);
+		return () => {
+			reveal.off('fragmentshown', handleFragmentShown);
+			reveal.off('fragmenthidden', handleFragmentHidden);
+		};
+	});
+
+	$effect(() => {
 		// console.log('=== dev2 / F23 - Motivation Average Color ===');
 		// console.log($state.snapshot(averageMotivationColors));
 		// updates background color on the slides, where addColorToMotivationTable changes

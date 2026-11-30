@@ -3229,8 +3229,8 @@ async def test_user_access_prohibited_after_deleting_group_with_direct_group_mem
     mocked_groups = await add_many_test_groups()
 
     created_hierarchy = await post_relationship(
-        parent_id=str(mocked_groups[1].id),  # type: ignore[arg-type]
-        child_id=str(current_user.user_id),  # type: ignore[arg-type]
+        parent_id=mocked_groups[1].id,
+        child_id=current_user.user_id,
         inherit=True,
         token_payload=token_admin_read_write,
         guards=mock_guards(scopes=["api.write"], roles=["Admin"]),
@@ -3271,7 +3271,7 @@ async def test_user_access_prohibited_after_deleting_group_with_direct_group_mem
 
     # Delete group:
     await delete_group(
-        str(mocked_groups[1].id),  # type: ignore[arg-type]
+        mocked_groups[1].id,
         token_payload=token_admin_read_write,
         guards=mock_guards(scopes=["api.write"], roles=["Admin"]),
     )

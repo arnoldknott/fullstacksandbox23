@@ -5,10 +5,39 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from sqlalchemy.orm.attributes import set_committed_value
 
 from core.types import CollectionInclude, CollectionSort, SortDirection
 from crud.base import BaseCRUD
 from models.presentation import Presentation, PresentationRead
+from models.quiz import Message, Question, QuestionRead
+
+
+@pytest.mark.anyio
+async def test_read_result_bounds_legacy_relationships_without_truncating_shared_objects():
+    presentation = Presentation.model_validate({"source": "intern:", "path": None})
+    question = Question.model_validate({"question": "Question?"})
+    message = Message.model_validate({"content": "Answer"})
+    set_committed_value(presentation, "questions", [question])
+    set_committed_value(question, "presentations", [presentation])
+    set_committed_value(question, "messages", [message])
+    set_committed_value(message, "questions", [question])
+
+    parent_result = PresentationRead.model_validate(
+        BaseCRUD._read_result(presentation)
+    ).model_dump()
+    question_result = QuestionRead.model_validate(
+        BaseCRUD._read_result(question)
+    ).model_dump()
+
+    assert parent_result["questions"][0]["id"] == question.id
+    assert not parent_result["questions"][0]["messages"]
+    assert not parent_result["questions"][0]["presentations"]
+    assert question_result["messages"][0]["id"] == message.id
+    assert not question_result["messages"][0]["questions"]
+    assert question.__dict__["messages"][0] is message
+    assert message.__dict__["questions"][0] is question
+    assert presentation.__dict__["questions"][0] is question
 
 
 @pytest.mark.anyio
@@ -79,24 +108,31 @@ async def test_read_entity_snapshot_skips_unrequested_metadata():
 
 
 @pytest.mark.anyio
-async def test_read_entity_snapshot_filters_by_authorized_parent_children():
+async def test_read_entity_snapshot_filters_by_authorized_descendants():
     parent_id = uuid.uuid4()
     child_id = uuid.uuid4()
+    grandchild_id = uuid.uuid4()
     crud: Any = BaseCRUD(Presentation, allow_standalone=True)  # type: ignore[misc]
     crud.read = AsyncMock(return_value=[])
     crud.logging_crud.read_cursor = AsyncMock(return_value=0)
     hierarchy_crud = SimpleNamespace(
-        read=AsyncMock(return_value=[SimpleNamespace(child_id=child_id)])
+        read_descendant_ids=AsyncMock(return_value={child_id, grandchild_id}),
+        read_tree_relationships=AsyncMock(return_value=[]),
     )
     crud.hierarchy_CRUD = Mock(return_value=hierarchy_crud)
 
     await crud.read_entity_snapshot(parent_id=parent_id)
 
-    hierarchy_crud.read.assert_awaited_once_with(current_user=None, parent_id=parent_id)
+    hierarchy_crud.read_descendant_ids.assert_awaited_once_with(parent_id)
+    hierarchy_crud.read_tree_relationships.assert_awaited_once_with(
+        current_user=None,
+        root_id=parent_id,
+        descendant_ids={child_id, grandchild_id},
+    )
     read_arguments = crud.read.await_args
     assert read_arguments is not None
     filters = read_arguments.kwargs["filters"]
     assert len(filters) == 1
-    assert child_id.hex in str(
-        filters[0].compile(compile_kwargs={"literal_binds": True})
-    )
+    compiled_filter = str(filters[0].compile(compile_kwargs={"literal_binds": True}))
+    assert child_id.hex in compiled_filter
+    assert grandchild_id.hex in compiled_filter

@@ -4,19 +4,21 @@
 
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import ActionButtons from '$components/ActionButtons.svelte';
+	import AddEntityCard from '$components/AddEntityCard.svelte';
 	import Card from '$components/Card.svelte';
 	import Display from '$components/Display.svelte';
 	import JsonData from '$components/JsonData.svelte';
 	import Table, { countIcon, snippet, text, value } from '$components/Table.svelte';
 	import Title from '$components/Title.svelte';
 	import { Action } from '$lib/accessHandler';
+	import { EntityType } from '$lib/entities';
 	import { SocketIO } from '$lib/socketio.svelte';
 	import type { PresentationExtended } from '$lib/types';
 
 	import IdBadge from '../../../(protected)/IdBadge.svelte';
 	import type { PageData } from './$types';
-	import ActionButtons from './ActionButtons.svelte';
-	import PresentationFormCard from './PresentationFormCard.svelte';
+	import PresentationForm, { normalizePresentationPath } from './PresentationForm.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -71,7 +73,17 @@
 <!-- <JsonData data={data.payload.identities} /> -->
 
 {#if socketioPresentations?.pendingEntities[0]}
-	<PresentationFormCard socketio={socketioPresentations} bind:hidden={hideNewPresentationCard} />
+	<AddEntityCard
+		socketio={socketioPresentations}
+		entityType={EntityType.PRESENTATION}
+		title={(presentation) => presentation.path}
+		beforeSubmit={normalizePresentationPath}
+		bind:hidden={hideNewPresentationCard}
+	>
+		{#snippet form(presentation, shareOptions)}
+			<PresentationForm {presentation} {shareOptions} socketio={socketioPresentations} />
+		{/snippet}
+	</AddEntityCard>
 	<!-- <Card
 		id={socketioPresentations.pendingEntities[0].id}
 		title="New presentation"

@@ -1,13 +1,15 @@
 <script lang="ts">
-	import Icon from '@iconify/svelte';
 	import { onDestroy, onMount } from 'svelte';
 	// import { flip } from 'svelte/animate';
 	import { fade, slide } from 'svelte/transition';
 
+	import ActionButtons from '$components/ActionButtons.svelte';
+	import AddEntityCard from '$components/AddEntityCard.svelte';
 	import Card from '$components/Card.svelte';
 	import Display from '$components/Display.svelte';
 	import Heading from '$components/Heading.svelte';
 	import JsonData from '$components/JsonData.svelte';
+	import SelectionActionButtons from '$components/SelectionActionButtons.svelte';
 	import Table, {
 		field,
 		icon,
@@ -18,12 +20,12 @@
 	} from '$components/Table.svelte';
 	import Title from '$components/Title.svelte';
 	import { Action } from '$lib/accessHandler';
+	import { EntityType, getLanguageFlag } from '$lib/entities';
 	import { SocketIO, type SocketioConnection } from '$lib/socketio.svelte';
-	import type { MessageExtended, NumericalExtended } from '$lib/types';
+	import type { MessageExtended, NumericalExtended, QuestionExtended } from '$lib/types';
 	import { initTabs } from '$lib/userInterface';
 
-	import ActionButtons from '../../../../presentation/(protected)/setup/ActionButtons.svelte';
-	import SelectionActionButtons from '../../../../presentation/(protected)/setup/SelectionActionButtons.svelte';
+	import QuestionForm from '../../../../presentation/(protected)/setup/[id]/QuestionForm.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -32,6 +34,7 @@
 	let messageMetaData = $state('');
 	let metadataError = $state('');
 	let questionId = $derived(data.questionsData?.questions.id || '');
+	let questionSocketio: SocketIO<QuestionExtended> = $state()!;
 	let messageSocketio: SocketIO<MessageExtended> = $state()!;
 	let numericalSocketio: SocketIO<NumericalExtended> = $state()!;
 	// let messageAnswers = $derived(messageSocketio?.entities ?? []);
@@ -73,6 +76,20 @@
 		queryParams: { 'request-access-data': true }
 	});
 	onMount(() => {
+		questionSocketio = new SocketIO<QuestionExtended>(
+			{
+				namespace: '/question',
+				sessionId: data?.session?.sessionId || '',
+				queryParams: { 'request-access-data': true }
+			},
+			{
+				snapshot: {
+					entities: [data.questionsData.questions],
+					cursor: data.questionsData.questionCursor
+				}
+			}
+		);
+		questionSocketio.identities = data.questionsData.identities;
 		messageSocketio = new SocketIO<MessageExtended>(messageConnection, {
 			snapshot: {
 				entities: data.questionsData.messages,
@@ -92,6 +109,7 @@
 	});
 
 	onDestroy(() => {
+		questionSocketio?.client.disconnect();
 		messageSocketio?.client.disconnect();
 		numericalSocketio?.client.disconnect();
 	});
@@ -156,15 +174,6 @@
 	let hideNewMessageAnswerCard = $state(true);
 	let messageViewMode = $state<'grid' | 'list' | 'table'>('table');
 
-	const flag = (language: string) =>
-		language === 'en-US'
-			? 'flagpack:us'
-			: language === 'da-DK'
-				? 'flagpack:dk'
-				: language === 'de-DE'
-					? 'flagpack:de'
-					: 'flagpack:gb-ukm';
-
 	let hideNewNumericalAnswerCard = $state(true);
 	let numericalViewMode = $state<'grid' | 'list' | 'table'>('table');
 </script>
@@ -201,6 +210,18 @@
 {#if !data.questionsData?.questions.question}
 	<Title id="note-on-query-string-question-id">Add id to question as query string (for now)!</Title>
 {/if}
+
+<AddEntityCard
+	socketio={questionSocketio}
+	entityType={EntityType.QUESTION}
+	entityId={questionId}
+	title={(question) => question.question}
+>
+	{#snippet form(question, shareOptions)}
+		<QuestionForm {question} {shareOptions} socketio={questionSocketio} inheritPending={false} />
+	{/snippet}
+</AddEntityCard>
+
 <Heading id="add-an-answer">Add an answer</Heading>
 
 <div class="grid grid-cols-2 gap-2">
@@ -537,9 +558,10 @@
 	</div>
 	<div class="w-full overflow-x-auto {messageViewMode !== 'table' ? 'hidden' : ''}">
 		{#snippet languageCell(message: MessageExtended)}
-			<Icon icon={flag(message.language)} class="size-5" inline />
+			<span
+				class="{getLanguageFlag(message.language) ?? 'icon-[twemoji--flag-united-kingdom]'} size-5"
+			></span>
 		{/snippet}
-		<!-- TBD: move ActionButtons to components -->
 		{#snippet messageActionsCell(answer: MessageExtended)}
 			<ActionButtons
 				resourceId={answer.id}
@@ -888,7 +910,6 @@
 		</p>
 	</div>
 	<div class="w-full overflow-x-auto {numericalViewMode !== 'table' ? 'hidden' : ''}">
-		<!-- TBD: move ActionButtons to components -->
 		{#snippet numericalActionsCell(numerical: NumericalExtended)}
 			<ActionButtons
 				resourceId={numerical.id}

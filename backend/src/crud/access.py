@@ -27,8 +27,10 @@ from core.types import (
     Action,
     CurrentUserData,
     IdentityType,
+    KebabCase,
     ResourceType,
 )
+from crud.transactions import finish_write, hierarchy_write
 from models.access import (
     AccessLog,
     AccessLogCreate,
@@ -41,6 +43,7 @@ from models.access import (
     AccessRequest,
     BaseHierarchy,
     BaseHierarchyCreate,
+    BaseHierarchyUpdate,
     IdentifierTypeLink,
     IdentityHierarchy,
     IdentityHierarchyRead,
@@ -69,15 +72,15 @@ class EntityMutation(TypedDict):
     kind: Literal["created", "updated", "deleted"]
 
 
-async def get_types_from_ids(
-    session, ids: List[UUID]
-) -> List[ResourceType | IdentityType]:
-    """Gets the resource types for a list of object IDs."""
-    statement = select(IdentifierTypeLink.type).where(
+async def get_types_by_id(
+    session, ids: set[UUID]
+) -> dict[UUID, ResourceType | IdentityType]:
+    """Maps object IDs to their resource or identity types."""
+    statement = select(IdentifierTypeLink.id, IdentifierTypeLink.type).where(
         col(IdentifierTypeLink.id).in_(ids)
     )
     response = await session.exec(statement)
-    return list(response.all())
+    return dict(response.all())
 
 
 class AccessPolicyCRUD:
@@ -476,7 +479,7 @@ class AccessPolicyCRUD:
                     )
 
             session.add(policy)
-            await session.commit()
+            await finish_write(session)
             # TBD: consider gathering all the commits in one transaction:
             # if self._owns_session:
             #     await self.session.commit()
@@ -693,7 +696,7 @@ class AccessPolicyCRUD:
                     public=access_policy.public,
                 )
                 session.add(new_policy)
-                await session.commit()
+                await finish_write(session)
                 # TBD: consider gathering all the commits in one transaction:
                 # if self._owns_session:
                 #     await self.session.commit()
@@ -746,7 +749,7 @@ class AccessPolicyCRUD:
 
             response = await session.exec(statement)
 
-            await session.commit()
+            await finish_write(session)
 
             return response.rowcount
 
@@ -918,7 +921,7 @@ class AccessLoggingCRUD:
             session = self._session()
             access_log = AccessLog.model_validate(access_log)
             session.add(access_log)
-            await session.commit()
+            await finish_write(session)
             # TBD: consider gathering all the commits in one transaction:
             # if self._owns_session:
             #     await self.session.commit()
@@ -943,7 +946,7 @@ class AccessLoggingCRUD:
                 session = self._session()
                 database_logs = [AccessLog.model_validate(log) for log in access_logs]
                 session.add_all(database_logs)
-                await session.commit()
+                await finish_write(session)
                 return database_logs
             except Exception as e:
                 session = self._session()
@@ -1162,6 +1165,61 @@ class BaseHierarchyCRUD(
     def _session(self) -> AsyncSession:
         return cast(AsyncSession, self.session)
 
+    async def _log_relationship_changes(
+        self, current_user: Optional[CurrentUserData], identifiers: set[UUID]
+    ) -> None:
+        if self.hierarchy is not ResourceHierarchy or not identifiers:
+            return
+        affected = (
+            await self._session().exec(
+                select(IdentifierTypeLink.id).where(
+                    col(IdentifierTypeLink.id).in_(identifiers),
+                    col(IdentifierTypeLink.type).in_(
+                        [
+                            ResourceType.presentation.value,
+                            ResourceType.text.value,
+                            ResourceType.number.value,
+                        ]
+                    ),
+                )
+            )
+        ).all()
+        await AccessLoggingCRUD(session=self._session()).create_many(
+            [
+                AccessLogCreate(
+                    resource_id=identifier,
+                    identity_id=current_user.user_id if current_user else None,
+                    action=Action.write,
+                    status_code=200,
+                )
+                for identifier in affected
+            ]
+        )
+
+    async def _check_cycle(self, parent_id: UUID, child_id: UUID) -> None:
+        """Reject structural cycles without filtering the graph by permissions."""
+        if parent_id == child_id:
+            raise HTTPException(status_code=409, detail="Hierarchy cycle detected.")
+
+        model = cast(type[ResourceHierarchy] | type[IdentityHierarchy], self.model)
+        parent_column = col(model.parent_id)
+        child_column = col(model.child_id)
+        descendants = (
+            select(child_column.label("id"))
+            .where(parent_column == child_id)
+            .cte("hierarchy_descendants", recursive=True)
+        )
+        # UNION deduplicates visited identifiers even if stored data contains cycles.
+        descendants = descendants.union(
+            select(child_column.label("id")).where(parent_column == descendants.c.id)
+        )
+        result = await self._session().exec(
+            select(descendants.c.id).where(descendants.c.id == parent_id).limit(1)
+        )
+        if result.first() is not None:
+            raise HTTPException(status_code=409, detail="Hierarchy cycle detected.")
+
+    @hierarchy_write
     async def create(
         self,
         current_user: CurrentUserData,
@@ -1169,6 +1227,7 @@ class BaseHierarchyCRUD(
         # child_type: ResourceType | IdentityType,
         child_id: UUID,
         inherit: Optional[bool] = False,
+        label: Optional[str] = None,
     ) -> BaseHierarchyModelRead:
         """Checks access and type matching and potentially creates parent-child relationship."""
         try:
@@ -1192,19 +1251,32 @@ class BaseHierarchyCRUD(
             parent_type = result.one()
 
             # Get child type and check if it is allowed for the parent type:
-            child_type = (await get_types_from_ids(session, [child_id]))[0]
+            child_type = (await get_types_by_id(session, {child_id}))[child_id]
             allowed_children = self.hierarchy.get_allowed_children_types(parent_type)
 
             # Create hierarchy relation
             if child_type in allowed_children:
+                await self._check_cycle(parent_id, child_id)
+                await self._check_label(parent_id, child_id, label)
                 relation = self.model(
                     parent_id=parent_id,
                     child_id=child_id,
                     inherit=inherit,
+                    label=label,
                 )
+                if isinstance(relation, ResourceHierarchy):
+                    maximum = await session.exec(
+                        select(func.max(ResourceHierarchy.order)).where(
+                            ResourceHierarchy.parent_id == parent_id
+                        )
+                    )
+                    relation.order = (maximum.one() or 0) + 1
                 relation = self.model.model_validate(relation)
                 session.add(relation)
-                await session.commit()
+                await finish_write(session)
+                await self._log_relationship_changes(
+                    current_user, {parent_id, child_id}
+                )
                 # TBD: consider gathering all the commits in one transaction:
                 # if self._owns_session:
                 #     await self.session.commit()
@@ -1216,13 +1288,48 @@ class BaseHierarchyCRUD(
                 logger.error("Bad request: child type not allowed for parent.")
                 raise HTTPException(
                     status_code=403,
-                    detail="Bad request: child type not allowed for parent.",
+                    detail="Forbidden.",
                 )
+        except HTTPException as err:
+            await self._session().rollback()
+            logger.error("Error in creating hierarchy: %s", err)
+            raise
         except Exception as err:
             session = self._session()
             await session.rollback()
             logger.error(f"Error in creating hierarchy: {err}")
             raise HTTPException(status_code=403, detail="Forbidden.")
+
+    async def _check_label(self, parent_id: UUID, child_id: UUID, label: Optional[str]):
+        if label is None:
+            return
+        from pydantic import TypeAdapter, ValidationError
+
+        try:
+            TypeAdapter(KebabCase).validate_python(label)
+        except ValidationError as error:
+            raise HTTPException(
+                status_code=422, detail="Invalid relationship label."
+            ) from error
+        child_type = (await get_types_by_id(self._session(), {child_id}))[child_id]
+        model = cast(type[ResourceHierarchy] | type[IdentityHierarchy], self.model)
+        statement = (
+            select(model.child_id)
+            .join(
+                IdentifierTypeLink,
+                col(IdentifierTypeLink.id) == col(model.child_id),
+            )
+            .where(
+                model.parent_id == parent_id,
+                model.child_id != child_id,
+                model.label == label,
+                IdentifierTypeLink.type == child_type,
+            )
+        )
+        if (await self._session().exec(statement)).first() is not None:
+            raise HTTPException(
+                status_code=409, detail="Relationship label already exists."
+            )
 
     # TBD: consider exposing as endpoint and/or sock.io event?
     # Currently not absolutely necesary,
@@ -1280,15 +1387,91 @@ class BaseHierarchyCRUD(
             logger.error(f"Error in reading hierarchy: {err}")
             raise HTTPException(status_code=404, detail="Hierarchy not found.")
 
+    async def read_descendant_ids(self, parent_id: UUID) -> set[UUID]:
+        """Return structural descendants; callers must apply resource access filters."""
+        model = cast(Any, self.model)
+        parent_column = col(model.parent_id)
+        child_column = col(model.child_id)
+        descendants = (
+            select(child_column.label("id"))
+            .where(parent_column == parent_id)
+            .cte(recursive=True)
+        )
+        descendants = descendants.union(
+            select(child_column.label("id")).where(parent_column == descendants.c.id)
+        )
+        response = await self._session().exec(select(descendants.c.id))
+        return set(response.all())
+
+    async def read_ancestor_ids(self, child_id: UUID) -> set[UUID]:
+        """Return structural ancestors without applying resource access filters."""
+        model = cast(Any, self.model)
+        parent_column = col(model.parent_id)
+        child_column = col(model.child_id)
+        ancestors = (
+            select(parent_column.label("id"))
+            .where(child_column == child_id)
+            .cte(recursive=True)
+        )
+        ancestors = ancestors.union(
+            select(parent_column.label("id")).where(child_column == ancestors.c.id)
+        )
+        response = await self._session().exec(select(ancestors.c.id))
+        return set(response.all())
+
+    async def read_subtree_relationships(
+        self, root_id: UUID, descendant_ids: set[UUID]
+    ) -> list[BaseHierarchyModelRead]:
+        """Return structural edges inside a tree without resource access filters."""
+        if not descendant_ids:
+            return []
+        model = cast(Any, self.model)
+        statement = select(self.model).where(
+            model.parent_id.in_({root_id, *descendant_ids}),
+            model.child_id.in_(descendant_ids),
+        )
+        response = await self._session().exec(statement)
+        return [self.read_model.model_validate(relation) for relation in response.all()]
+
+    async def read_tree_relationships(
+        self,
+        current_user: Optional[CurrentUserData],
+        root_id: UUID,
+        descendant_ids: set[UUID],
+    ) -> list[BaseHierarchyModelRead]:
+        """Read accessible edges internal to a structural descendant tree."""
+        if not descendant_ids:
+            return []
+        model = cast(Any, self.model)
+        parent_identifier = aliased(IdentifierTypeLink)
+        child_identifier = aliased(IdentifierTypeLink)
+        statement = (
+            select(self.model)
+            .join(parent_identifier, parent_identifier.id == model.parent_id)
+            .join(child_identifier, child_identifier.id == model.child_id)
+            .where(
+                model.parent_id.in_({root_id, *descendant_ids}),
+                model.child_id.in_(descendant_ids),
+            )
+        )
+        statement = self.policy_crud.filters_allowed(
+            statement, Action.read, parent_identifier, current_user
+        )
+        statement = self.policy_crud.filters_allowed(
+            statement, Action.read, child_identifier, current_user
+        )
+        response = await self._session().exec(statement)
+        return [self.read_model.model_validate(relation) for relation in response.all()]
+
+    @hierarchy_write
     async def update(
         self,
         current_user: CurrentUserData,
-        parent_id: UUID,
-        child_id: UUID,
-        inherit: Optional[bool] = None,
+        hierarchy: BaseHierarchyUpdate,
     ) -> BaseHierarchyModelRead:
         """Updates a parent-child relationship."""
         try:
+            parent_id, child_id = hierarchy.parent_id, hierarchy.child_id
             session = self._session()
             model = cast(Any, self.model)
             model_alias = cast(Any, aliased(self.model))
@@ -1336,10 +1519,20 @@ class BaseHierarchyCRUD(
             relation = response.one_or_none()
             if not relation:
                 raise HTTPException(status_code=404, detail="Hierarchy not found.")
-            if inherit is not None:
-                relation.inherit = inherit
+            updated = hierarchy.model_dump(
+                exclude={"parent_id", "child_id"}, exclude_unset=True
+            )
+            if "label" in updated:
+                await self._check_label(parent_id, child_id, hierarchy.label)
+                relation.label = hierarchy.label
+            if hierarchy.inherit is not None or "label" in updated:
+                if hierarchy.inherit is not None:
+                    relation.inherit = hierarchy.inherit
                 session.add(relation)
-                await session.commit()
+                await finish_write(session)
+                await self._log_relationship_changes(
+                    current_user, {parent_id, child_id}
+                )
                 # TBD: consider gathering all the commits in one transaction:
                 # if self._owns_session:
                 #     await self.session.commit()
@@ -1352,10 +1545,13 @@ class BaseHierarchyCRUD(
             session = self._session()
             await session.rollback()
             logger.error(f"Error in updating hierarchy: {err}")
+            if isinstance(err, HTTPException) and err.status_code in (409, 422):
+                raise
             raise HTTPException(status_code=404, detail="Hierarchy not found.")
 
     # TBD: potentially make parent_id optional:
     # in case a child gets deleted and all parent-child relations to all parents need to be deleted
+    @hierarchy_write
     async def delete(
         self,
         current_user: CurrentUserData,
@@ -1404,10 +1600,15 @@ class BaseHierarchyCRUD(
             if child_id:
                 statement = statement.where(model.child_id == child_id)
 
+            statement = statement.returning(model.parent_id, model.child_id)
             response = await session.exec(statement)
-            await session.commit()
+            removed = response.all()
+            await self._log_relationship_changes(
+                current_user, {identifier for pair in removed for identifier in pair}
+            )
+            await finish_write(session)
 
-            return response.rowcount
+            return len(removed)
             # TBD: consider if 0 rows deleted should raise a 404 or
             # return 0 and let the client decide if that is an error or not.
             # deleted_rows = response.rowcount
@@ -1444,6 +1645,7 @@ class ResourceHierarchyCRUD(
         # child_type: ResourceType,
         child_id: UUID,
         inherit: Optional[bool] = False,
+        label: Optional[str] = None,
     ) -> ResourceHierarchyRead:
         """Creates a new resource hierarchy."""
         hierarchy = await super().create(
@@ -1451,33 +1653,11 @@ class ResourceHierarchyCRUD(
             parent_id,
             child_id,
             inherit,
+            label,
         )
-        hierarchy_row = cast(ResourceHierarchy, hierarchy)
-        session = self._session()
+        return ResourceHierarchyRead.model_validate(hierarchy)
 
-        # Add order to the hierarchy:
-
-        # Get the next order value
-        result = await session.exec(
-            select(func.max(ResourceHierarchy.order)).where(
-                ResourceHierarchy.parent_id == parent_id
-            )
-        )
-        max_order = result.one_or_none()
-        next_order = (max_order or 0) + 1
-
-        # Update the hierarchy with the order value:
-        hierarchy_row.order = next_order
-        await session.commit()
-        # TBD: consider gathering all the commits in one transaction:
-        # if self._owns_session:
-        #     await self.session.commit()
-        # else:
-        #     await self.session.flush()
-        await session.refresh(hierarchy_row)
-
-        return ResourceHierarchyRead.model_validate(hierarchy_row)
-
+    @hierarchy_write
     async def reorder_children(  # noqa: C901
         self,
         current_user: CurrentUserData,
@@ -1487,7 +1667,8 @@ class ResourceHierarchyCRUD(
         other_child_id: Optional[UUID] = None,
     ) -> None:
         """Reorders the children of a parent resource."""
-        child_type = (await get_types_from_ids(self.session, [child_id]))[0]
+        types_by_id = await get_types_by_id(self.session, {child_id, parent_id})
+        child_type = types_by_id[child_id]
         print("=== ResourceHierarchyCRUD.reorder_children - child_type ===")
         print(child_type)
         print("=== ResourceHierarchyCRUD.reorder_children - ResourceType ===")
@@ -1497,7 +1678,7 @@ class ResourceHierarchyCRUD(
                 status_code=400,
                 detail=f"{child_type} does not support reordering.",
             )
-        parent_type = (await get_types_from_ids(self.session, [parent_id]))[0]
+        parent_type = types_by_id[parent_id]
         if parent_type not in ResourceType.list():
             raise HTTPException(
                 status_code=400,
@@ -1573,7 +1754,10 @@ class ResourceHierarchyCRUD(
                     children[i].order = cast(int, children[i].order) + 1
 
             # Update the database
-            await session.commit()
+            await finish_write(session)
+            await self._log_relationship_changes(
+                current_user, {parent_id, *(child.child_id for child in children)}
+            )
             # TBD: consider gathering all the commits in one transaction:
             # if self._owns_session:
             #     await self.session.commit()

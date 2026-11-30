@@ -6,12 +6,214 @@ from uuid import uuid4
 
 import pytest
 
-from core.types import Action, ResourceType
+from core.types import Action, IdentityType, ResourceType
+from models.access import IdentityHierarchy, ResourceHierarchy
 from models.demo_resource import DemoResource, DemoResourceExtended, DemoResourceRead
-from routers.socketio.v1.base import BaseNamespace
+from models.identity import Group
+from routers.socketio.v1.base import BaseNamespace, SocketAuthorizationFailedError
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
+from routers.socketio.v1.data import NumberNamespace, TextNamespace
+from crud.data import NumberCRUD, TextCRUD
+from models.data import Number, Text
+from routers.socketio.v1.identities import GroupNamespace
 from routers.socketio.v1.presentation_namespace import PresentationNamespace
 from routers.socketio.v1.quiz_namespace import MessageNamespace, QuestionNamespace
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "namespace_type, crud_type, model, content, updated",
+    [
+        (
+            TextNamespace,
+            TextCRUD,
+            Text,
+            {"content": "child", "confidential": "secret"},
+            {"content": "updated"},
+        ),
+        (NumberNamespace, NumberCRUD, Number, {"value": 2}, {"value": 3.5}),
+    ],
+)
+async def test_data_socket_mutations_and_parent_scoped_transfers(
+    namespace_type, crud_type, model, content, updated, register_current_user
+):
+    user = await register_current_user()
+    async with TextCRUD() as crud:
+        parent = await crud.create(Text.Create(content="parent"), user)
+        other_parent = await crud.create(Text.Create(content="other"), user)
+    server = SimpleNamespace(
+        emit=AsyncMock(),
+        rooms=Mock(return_value=[]),
+        enter_room=AsyncMock(),
+        close_room=AsyncMock(),
+        get_session=AsyncMock(return_value={}),
+        save_session=AsyncMock(),
+    )
+    namespace = namespace_type(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+    namespace._get_session_query_string = AsyncMock(return_value=None)
+    assert namespace.callback_on_connect is None
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_draft", **content},
+            "parent_id": str(parent.id),
+            "label": "answer",
+            "inherit": True,
+        },
+    )
+    statuses = [
+        call.args[1] for call in server.emit.await_args_list if call.args[0] == "status"
+    ]
+    assert not [status for status in statuses if "error" in status], statuses
+    created = next(status for status in statuses if status.get("success") == "created")
+    assert created["submitted_id"] == "new_draft"
+    child_id = created["id"]
+    linked = [status for status in statuses if status.get("success") == "linked"]
+    assert linked and all("label" not in status for status in linked)
+    server.emit.reset_mock()
+    await namespace.on_submit(
+        "sid",
+        {"payload": {"id": "new_invalid", **content, "unexpected": True}},
+    )
+    assert server.emit.await_count == 1
+    assert server.emit.await_args.args[1]["error"]
+    server.emit.reset_mock()
+    await namespace.on_submit(
+        "sid", {"payload": content, "parent_id": str(parent.id), "label": "answer"}
+    )
+    assert server.emit.await_count == 1
+    assert "409" in server.emit.await_args.args[1]["detail"]
+    server.emit.reset_mock()
+    await namespace.on_link(
+        "sid",
+        {"parent_id": str(other_parent.id), "child_id": child_id, "label": "other"},
+    )
+    assert all("label" not in call.args[1] for call in server.emit.await_args_list)
+    server.emit.reset_mock()
+    async with TextCRUD() as crud:
+        cursor = await crud.logging_crud.read_cursor()
+    await namespace.on_changelink(
+        "sid", {"parent_id": str(parent.id), "child_id": child_id, "label": "renamed"}
+    )
+    assert all("label" not in call.args[1] for call in server.emit.await_args_list)
+    await namespace.on_submit("sid", {"payload": {"id": child_id, **updated}})
+    async with crud_type() as crud:
+        child = await crud.read_by_id(child_id, user)
+        assert all(getattr(child, key) == value for key, value in updated.items())
+    parent_namespace = TextNamespace(server=server)
+    parent_namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+    parent_namespace._get_session_query_string = AsyncMock(return_value=None)
+    server.emit.reset_mock()
+    await parent_namespace.on_read("sid", parent.id)
+    plain = next(
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[0] == "transferred"
+    )
+    assert "hierarchies" not in plain
+    # Metadata enrichment must not disclose the child's binding under other_parent.
+    parent_namespace._get_session_query_string = AsyncMock(
+        side_effect=lambda sid, name: True if name == "request_access_data" else None
+    )
+    server.emit.reset_mock()
+    await parent_namespace.on_read("sid", parent.id)
+    transferred = next(
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[0] == "transferred"
+    )
+    assert len(transferred["hierarchies"]) == 1
+    assert transferred["hierarchies"][0]["label"] == "renamed"
+    assert transferred["hierarchies"][0]["parent_id"] == str(parent.id)
+    children = transferred["texts"] if model is Text else transferred["numbers"]
+    assert children[0]["id"] == child_id
+    if model is Text:
+        assert children[0]["confidential"] == "secret"
+    server.emit.reset_mock()
+    parent_namespace._get_session_query_string = AsyncMock(return_value=None)
+    subscribed = await parent_namespace.on_subscribe(
+        "sid", {"entity_ids": [str(parent.id)], "cursor": cursor}
+    )
+    assert subscribed.get("subscribed") == [str(parent.id)]
+    replay = [
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[0] == "transferred" and call.args[1]["id"] == str(parent.id)
+    ]
+    assert len(replay) == 1
+    assert not replay[0]["hierarchies"]
+    await namespace.on_changelink(
+        "sid",
+        {"parent_id": str(parent.id), "child_id": child_id, "inherit": False},
+    )
+    async with crud_type() as crud:
+        edges = await crud.hierarchy_CRUD(session=crud.session).read(
+            user, parent.id, child.id
+        )
+        assert edges[0].inherit is False
+        assert edges[0].label == "renamed"
+    await namespace.on_changelink(
+        "sid",
+        {"parent_id": str(parent.id), "child_id": child_id, "label": None},
+    )
+    async with crud_type() as crud:
+        edges = await crud.hierarchy_CRUD(session=crud.session).read(
+            user, parent.id, child.id
+        )
+        assert edges[0].inherit is False
+        assert edges[0].label is None
+    await namespace.on_changelink(
+        "sid",
+        {
+            "parent_id": str(parent.id),
+            "child_id": child_id,
+            "inherit": True,
+            "label": "restored",
+        },
+    )
+    await namespace.on_changelink(
+        "sid",
+        {"parent_id": str(parent.id), "child_id": child_id, "inherit": None},
+    )
+    async with crud_type() as crud:
+        edges = await crud.hierarchy_CRUD(session=crud.session).read(
+            user, parent.id, child.id
+        )
+        assert edges[0].inherit is True
+        assert edges[0].label == "restored"
+    server.emit.reset_mock()
+    await namespace.on_changelink(
+        "sid",
+        {"parent_id": str(parent.id), "child_id": child_id, "label": "Invalid label"},
+    )
+    assert server.emit.await_count == 1
+    assert server.emit.await_args.args[1]["error"]
+    async with crud_type() as crud:
+        edges = await crud.hierarchy_CRUD(session=crud.session).read(
+            user, parent.id, child.id
+        )
+        assert edges[0].inherit is True
+        assert edges[0].label == "restored"
+    await namespace.on_unlink(
+        "sid", {"parent_id": str(parent.id), "child_id": child_id}
+    )
+    async with crud_type() as crud:
+        assert (await crud.read_by_id(child_id, user)).id
+    await namespace.on_delete("sid", child_id)
+    assert any(call.args[0] == "deleted" for call in server.emit.await_args_list)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("namespace_type", [TextNamespace, NumberNamespace])
+async def test_anonymous_data_socket_cannot_create_standalone(namespace_type):
+    server = SimpleNamespace(emit=AsyncMock())
+    namespace = namespace_type(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=None)
+    content = {"content": "text"} if namespace_type is TextNamespace else {"value": 2}
+    await namespace.on_submit("sid", {"payload": content})
+    assert server.emit.await_count == 1
+    assert server.emit.await_args.args[1]["error"]
 
 
 class FakeResult:
@@ -36,6 +238,55 @@ class FakeCRUD:
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         return None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "namespace_type, hierarchy, model, entity_type",
+    [
+        (
+            DemoResourceNamespace,
+            ResourceHierarchy,
+            DemoResource,
+            ResourceType.demo_resource,
+        ),
+        (GroupNamespace, IdentityHierarchy, Group, IdentityType.group),
+    ],
+    ids=["resource", "identity"],
+)
+async def test_link_emits_cycle_conflict_without_success(
+    namespace_type,
+    hierarchy,
+    model,
+    entity_type,
+    register_current_user,
+    register_one_resource,
+    get_async_test_session,
+    monkeypatch,
+):
+    monkeypatch.setitem(hierarchy.relations, entity_type, [entity_type])
+    current_user = await register_current_user()
+    parent_id, child_id = uuid4(), uuid4()
+    for node_id in (parent_id, child_id):
+        await register_one_resource(node_id, model)
+    session = get_async_test_session
+    session.add(hierarchy(parent_id=child_id, child_id=parent_id, inherit=False))
+    await session.commit()
+    server = SimpleNamespace(emit=AsyncMock())
+    namespace = namespace_type(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=current_user)
+
+    await namespace.on_link(
+        "sid", {"parent_id": str(parent_id), "child_id": str(child_id)}
+    )
+
+    server.emit.assert_awaited_once_with(
+        "status",
+        {"error": "other", "detail": "409: Hierarchy cycle detected."},
+        namespace=namespace.namespace,
+        to=["sid", "role:Admin"],
+    )
+    assert await session.get(hierarchy, (parent_id, child_id)) is None
 
 
 @pytest.mark.anyio
@@ -93,10 +344,14 @@ async def test_question_namespace_has_no_connect_time_collection_replay():
 async def test_subscribe_enters_only_access_controlled_entity_rooms():
     authorized_id = uuid4()
     rejected_id = uuid4()
+    untouched_id = uuid4()
     FakeCRUD.authorized_ids = [authorized_id]
     server: Any = SimpleNamespace(
         enter_room=AsyncMock(),
-        get_session=AsyncMock(return_value={}),
+        leave_room=AsyncMock(),
+        get_session=AsyncMock(
+            return_value={"snapshot_entity_ids": [str(rejected_id), str(untouched_id)]}
+        ),
         save_session=AsyncMock(),
     )
     namespace = BaseNamespace(server=server, namespace="/test")
@@ -117,6 +372,14 @@ async def test_subscribe_enters_only_access_controlled_entity_rooms():
     )
     server.enter_room.assert_awaited_once_with(
         "sid", f"resource:{authorized_id}", namespace="/test"
+    )
+    server.leave_room.assert_awaited_once_with(
+        "sid", f"resource:{rejected_id}", namespace="/test"
+    )
+    server.save_session.assert_awaited_once_with(
+        "sid",
+        {"snapshot_entity_ids": sorted([str(authorized_id), str(untouched_id)])},
+        namespace="/test",
     )
 
 
@@ -195,7 +458,8 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
         read_access_rights=AsyncMock(return_value={updated_id: Action.write})
     )
     hierarchy_crud = SimpleNamespace(
-        read=AsyncMock(return_value=[SimpleNamespace(child_id=updated_id)])
+        read_descendant_ids=AsyncMock(return_value={updated_id}),
+        read_tree_relationships=AsyncMock(return_value=[]),
     )
 
     async def read_entities(*, current_user, filters):
@@ -251,11 +515,14 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
 
     expected_rooms = [call("sid", f"resource:{updated_id}", namespace="/test")]
     if parent_scoped:
-        hierarchy_crud.read.assert_awaited_once_with(
-            current_user=None, parent_id=parent_id
+        hierarchy_crud.read_descendant_ids.assert_awaited_once_with(parent_id)
+        hierarchy_crud.read_tree_relationships.assert_awaited_once_with(
+            current_user=None,
+            root_id=parent_id,
+            descendant_ids={updated_id},
         )
     else:
-        hierarchy_crud.read.assert_not_awaited()
+        hierarchy_crud.read_descendant_ids.assert_not_awaited()
         expected_rooms.append(
             call("sid", f"resource:{unrelated_id}", namespace="/test")
         )
@@ -272,3 +539,236 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
     else:
         assert remaining_calls[0].args[0] == "transferred"
         assert remaining_calls[0].args[1]["id"] == str(unrelated_id)
+
+
+class FakeRoomServer(SimpleNamespace):
+    """Socket.IO server stand-in that tracks room membership."""
+
+    def __init__(self, members: dict[str, set[str]]):
+        self.members = members
+        super().__init__(emit=AsyncMock())
+
+    async def leave_room(self, sid, room, namespace=None):
+        self.members.get(sid, set()).discard(room)
+
+
+@pytest.mark.anyio
+async def test_failed_read_leaves_resource_rooms(register_many_current_users):
+    _, owner, _, _ = register_many_current_users
+    missing_id = uuid4()
+    server = FakeRoomServer(
+        {"owner": {f"resource:{missing_id}", f"parent:{missing_id}", "keep"}}
+    )
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=owner)
+    namespace._get_session_query_string = AsyncMock(return_value=None)
+
+    await namespace.on_read("owner", missing_id)
+
+    assert server.members["owner"] == {"keep"}
+    assert any(c.args[0] == "deleted" for c in server.emit.await_args_list)
+
+
+@pytest.mark.anyio
+async def test_guard_rejected_read_leaves_resource_rooms():
+    resource_id = uuid4()
+    server = FakeRoomServer(
+        {"sid": {f"resource:{resource_id}", f"parent:{resource_id}", "keep"}}
+    )
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(
+        side_effect=SocketAuthorizationFailedError("Authorization failed.")
+    )
+
+    await namespace.on_read("sid", resource_id)
+
+    assert server.members["sid"] == {"keep"}
+
+
+@pytest.mark.anyio
+async def test_cross_type_link_routes_child_rooms_to_child_namespace(
+    register_current_user,
+):
+    user = await register_current_user()
+    async with TextCRUD() as crud:
+        question = await crud.create(Text.Create(content="question"), user)
+        other_question = await crud.create(Text.Create(content="other question"), user)
+        await crud.hierarchy_CRUD(session=crud.session).create(
+            user, question.id, other_question.id, inherit=False
+        )
+    async with NumberCRUD() as crud:
+        answer = await crud.create(Number.Create(value=1), user)
+    server = SimpleNamespace(emit=AsyncMock())
+    NumberNamespace(server=server)
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_link(
+        "sid",
+        {
+            "parent_id": str(other_question.id),
+            "child_id": str(answer.id),
+            "inherit": True,
+        },
+    )
+    linked_calls = [
+        call
+        for call in server.emit.await_args_list
+        if call.args[0] == "status" and call.args[1].get("success") == "linked"
+    ]
+    assert any(
+        call.kwargs.get("namespace") == "/number"
+        and f"parent:{other_question.id}" in call.kwargs["to"]
+        and f"resource:{answer.id}" in call.kwargs["to"]
+        for call in linked_calls
+    )
+    assert any(
+        call.kwargs.get("namespace") == "/text"
+        and f"resource:{other_question.id}" in call.kwargs["to"]
+        for call in linked_calls
+    )
+    ancestor_status = next(
+        call
+        for call in linked_calls
+        if call.kwargs.get("namespace") == "/number"
+        and call.args[1].get("ancestor_id") == str(question.id)
+    )
+    assert f"parent:{question.id}" in ancestor_status.kwargs["to"]
+    assert "sid" not in ancestor_status.kwargs["to"]
+    assert ancestor_status.args[1]["parent_id"] == str(other_question.id)
+    assert ancestor_status.args[1]["id"] == str(answer.id)
+
+    server.emit.reset_mock()
+    await namespace.on_unlink(
+        "sid", {"parent_id": str(other_question.id), "child_id": str(answer.id)}
+    )
+    unlink_calls = [
+        call
+        for call in server.emit.await_args_list
+        if call.args[0] == "status" and call.args[1].get("success") == "unlinked"
+    ]
+    assert any(
+        call.kwargs.get("namespace") == "/number"
+        and f"resource:{answer.id}" in call.kwargs["to"]
+        for call in unlink_calls
+    )
+    assert any(
+        call.kwargs.get("namespace") == "/text"
+        and f"resource:{other_question.id}" in call.kwargs["to"]
+        for call in unlink_calls
+    )
+
+
+async def _create_cross_type_tree(user) -> dict[str, Any]:
+    """P→T1→N1→T2, P→T4→N5→T5, shared S under T1 and T4, detached T3→N3→T6."""
+    async with TextCRUD() as crud:
+        ids = {
+            name: (await crud.create(Text.Create(content=name), user)).id
+            for name in ["P", "T1", "T2", "T3", "T4", "T5", "T6"]
+        }
+    async with NumberCRUD() as crud:
+        for value, name in enumerate(["N1", "N3", "N5", "S"]):
+            ids[name] = (await crud.create(Number.Create(value=value), user)).id
+    async with TextCRUD() as crud:
+        hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
+        for parent, child in [
+            ("P", "T1"),
+            ("T1", "N1"),
+            ("N1", "T2"),
+            ("P", "T4"),
+            ("T4", "N5"),
+            ("N5", "T5"),
+            ("T1", "S"),
+            ("T4", "S"),
+            ("T3", "N3"),
+            ("N3", "T6"),
+        ]:
+            await hierarchy_crud.create(user, ids[parent], ids[child], inherit=True)
+    return ids
+
+
+def _scoped_departures(server) -> dict[tuple[str, str], set[str]]:
+    return {
+        (call.kwargs["namespace"], call.args[1]): set(call.kwargs["to"])
+        for call in server.emit.await_args_list
+        if call.args[0] == "deleted" and "to" in call.kwargs
+    }
+
+
+@pytest.mark.anyio
+async def test_link_announces_cross_type_subtree_to_ancestor_scopes(
+    register_current_user,
+):
+    user = await register_current_user()
+    ids = await _create_cross_type_tree(user)
+    server = SimpleNamespace(emit=AsyncMock())
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_link(
+        "sid", {"parent_id": str(ids["T4"]), "child_id": str(ids["T3"])}
+    )
+
+    subtree_links = {
+        (
+            call.kwargs["namespace"],
+            call.args[1]["id"],
+            call.args[1]["parent_id"],
+            call.args[1]["ancestor_id"],
+        ): call.kwargs["to"]
+        for call in server.emit.await_args_list
+        if call.args[0] == "status"
+        and call.args[1].get("success") == "linked"
+        and call.args[1]["id"] != str(ids["T3"])
+    }
+    assert subtree_links == {
+        (namespace_name, str(ids[child]), str(ids[parent]), str(ids[scope])): [
+            f"parent:{ids[scope]}"
+        ]
+        for namespace_name, child, parent in [
+            ("/number", "N3", "T3"),
+            ("/text", "T6", "N3"),
+        ]
+        for scope in ["P", "T4"]
+    }
+
+
+@pytest.mark.anyio
+async def test_unlink_departs_cross_type_subtree_but_keeps_shared_paths(
+    register_current_user,
+):
+    user = await register_current_user()
+    ids = await _create_cross_type_tree(user)
+    server = SimpleNamespace(emit=AsyncMock())
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_unlink(
+        "sid", {"parent_id": str(ids["P"]), "child_id": str(ids["T1"])}
+    )
+
+    assert _scoped_departures(server) == {
+        ("/text", str(ids["T1"])): {f"parent:{ids['P']}"},
+        ("/number", str(ids["N1"])): {f"parent:{ids['P']}"},
+        ("/text", str(ids["T2"])): {f"parent:{ids['P']}"},
+    }
+
+
+@pytest.mark.anyio
+async def test_delete_departs_cross_type_descendants_from_ancestor_scopes(
+    register_current_user,
+):
+    user = await register_current_user()
+    ids = await _create_cross_type_tree(user)
+    server = SimpleNamespace(emit=AsyncMock(), close_room=AsyncMock())
+    namespace = NumberNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_delete("sid", str(ids["N5"]))
+
+    assert call("deleted", str(ids["N5"]), namespace="/number") in (
+        server.emit.await_args_list
+    )
+    assert _scoped_departures(server) == {
+        ("/text", str(ids["T5"])): {f"parent:{ids['T4']}", f"parent:{ids['P']}"},
+    }

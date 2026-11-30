@@ -307,7 +307,10 @@ async def test_user_submits_resource_without_id_for_creation_admin_as_normal_use
     assert UUID(status_data[0]["id"])  # Check if the ID is a valid UUID
     assert status_data[0]["success"] == "created"
 
-    assert len(connection_admin.responses("status")) == 0
+    # Creates are announced namespace-wide; each receiver's read decides access.
+    assert connection_admin.responses("status") == [
+        {"success": "shared", "id": status_data[0]["id"]}
+    ]
 
 
 @pytest.mark.anyio
@@ -1088,15 +1091,8 @@ async def test_user_shares_owned_resource_with_groups_in_azure_token(
 
     assert status_data1 == [{"success": "shared", "id": str(resources[0].id)}]
     assert status_data2 == [{"success": "shared", "id": str(resources[0].id)}]
-    # Existing authorized resource subscribers receive policy change notifications.
-    assert status_data3 == (
-        [{"success": "shared", "id": str(resources[0].id)}]
-        if any(
-            item["id"] == str(resources[0].id)
-            for item in connection3.responses("transferred")
-        )
-        else []
-    )
+    # Grants are announced namespace-wide; each receiver's read decides access.
+    assert status_data3 == [{"success": "shared", "id": str(resources[0].id)}]
 
     transfer_data1 = connection1.responses("transferred")
     transfer_data2 = connection2.responses("transferred")
@@ -1265,7 +1261,6 @@ async def test_user_updates_access_to_owned_resource_for_a_group_identity(
     # First user owns the resources:
     token_user1 = connection1.token_payload()
     token_user2 = connection2.token_payload()
-    token_user3 = connection3.token_payload()
 
     current_user1 = await connection1.current_user()
     current_user2 = await connection2.current_user()
@@ -1314,14 +1309,8 @@ async def test_user_updates_access_to_owned_resource_for_a_group_identity(
     status_data3 = connection3.responses("status")
     assert status_data1 == [{"success": "shared", "id": str(resources[1].id)}]
     assert status_data2 == [{"success": "shared", "id": str(resources[1].id)}]
-    # The admin read the resource and joined its resource room, so it receives
-    # policy updates even without membership in the affected group. Ordinary
-    # users outside the group have no resource access and receive no update.
-    assert status_data3 == (
-        [{"success": "shared", "id": str(resources[1].id)}]
-        if "Admin" in token_user3["roles"]
-        else []
-    )
+    # Grants are announced namespace-wide; each receiver's read decides access.
+    assert status_data3 == [{"success": "shared", "id": str(resources[1].id)}]
 
     transfer_data1 = connection1.responses("transferred")
     transfer_data2 = connection2.responses("transferred")
@@ -1570,15 +1559,8 @@ async def test_user_removes_share_with_group(
                 "id": str(resources[1].id),
             }
         ]
-    # Existing authorized resource subscribers receive policy change notifications.
-    assert status_data3 == (
-        [{"success": "unshared", "id": str(resources[1].id)}]
-        if any(
-            item["id"] == str(resources[1].id)
-            for item in connection3.responses("transferred")
-        )
-        else []
-    )
+    # Connections without a parent-id receive every access change.
+    assert status_data3 == [{"success": "unshared", "id": str(resources[1].id)}]
 
     # user one gets the resource again after the unshare event
     # still has access from own access policy:

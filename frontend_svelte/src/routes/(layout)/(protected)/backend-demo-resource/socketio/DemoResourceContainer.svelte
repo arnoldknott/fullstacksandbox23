@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { fade } from 'svelte/transition';
 
+	import ShareItem from '$components/ShareItem.svelte';
 	import { AccessHandler, Action } from '$lib/accessHandler';
 	import { SocketIO } from '$lib/socketio.svelte';
 	import type { AccessShareOption, DemoResourceExtended, Identity } from '$lib/types';
 	import { initDropdown } from '$lib/userInterface';
 
-	import ShareItem from '../../../playground/components/ShareItem.svelte';
 	import IdBadge from '../../IdBadge.svelte';
 
 	let {
@@ -61,7 +61,7 @@
 	// Adopt the simplifiaction of microsoftTeams into Identies and merge with other identity types from REST-API and move to +page.svelte
 	// use the generation of shareOptions from REST-API and move to accessHandler.ts -> feed with identities and accessPolicies
 	let shareOptions: AccessShareOption[] | undefined = $derived(
-		AccessHandler.createShareOptions(identities, thisDemoResource.access_policies)
+		AccessHandler.createShareOptions(identities, socketio?.accessPolicies[thisDemoResource.id])
 	);
 </script>
 
