@@ -24,7 +24,7 @@ afterAll(() => {
 	Reflect.deleteProperty(Element.prototype, 'getAnimations');
 });
 
-function renderLibrary(contents: string[] = [], names: string[] = []) {
+function renderLibrary(contents: string[] = [], names: string[] = [], name?: string) {
 	const pending = { id: 'new_comment', content: '', confidential: '' };
 	const socketio = {
 		parentId: 'books-question',
@@ -41,7 +41,8 @@ function renderLibrary(contents: string[] = [], names: string[] = []) {
 		createPending: vi.fn()
 	};
 	const view = render(Library, {
-		socketio: socketio as unknown as SocketIO<MessageExtended>
+		socketio: socketio as unknown as SocketIO<MessageExtended>,
+		name
 	});
 	return { socketio, pending, rerender: view.rerender };
 }
@@ -106,6 +107,22 @@ describe('Library comments', () => {
 		expect(socketio.submitEntity).toHaveBeenCalledWith(pending, 'books-question', true);
 		expect(socketio.createPending).toHaveBeenCalledOnce();
 		expect(textarea).toHaveValue('');
+	});
+
+	test('pre-fills the submitted name, keeps a local override and takes a newly submitted name', async () => {
+		const { pending, rerender } = renderLibrary([], [], 'Ada');
+		await openFlow();
+		expect(screen.getByLabelText('Name:')).toHaveValue('Ada');
+
+		await fireEvent.input(screen.getByLabelText('Name:'), { target: { value: 'Bob' } });
+		const textarea = screen.getByRole('textbox', { name: /What's your take/ });
+		await fireEvent.input(textarea, { target: { value: 'A thoughtful book' } });
+		await fireEvent.keyDown(textarea, { key: 'Enter' });
+		expect(pending.confidential).toBe('Bob');
+		expect(screen.getByLabelText('Name:')).toHaveValue('Bob');
+
+		await rerender({ name: 'Grace' });
+		expect(screen.getByLabelText('Name:')).toHaveValue('Grace');
 	});
 
 	test('requires a nonblank comment and defaults a blank name to Anonymous', async () => {

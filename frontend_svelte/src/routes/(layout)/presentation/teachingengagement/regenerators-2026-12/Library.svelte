@@ -273,13 +273,13 @@
 	import CardOverlay from './CardOverlay.svelte';
 	import CommentInput from './CommentInput.svelte';
 
-	let { socketio }: { socketio?: SocketIO<MessageExtended> } = $props();
+	let { socketio, name: sharerName = '' }: { socketio?: SocketIO<MessageExtended>; name?: string } =
+		$props();
 	let booksAnswersSorted = $derived(socketio?.getSelectedEntities('sortedBooksAnswers') ?? []);
 	// const hideBookModals = $state(providedBooks.map((book) => ({ id: book.id, hidden: false })));
 	let visibleModal = $state('');
 	let bookInModal = $derived(providedBooks.find((book) => book.id === visibleModal));
 	let comment = $state('');
-	let sharerName = $state('');
 	let parsedBookComments = $derived(
 		booksAnswersSorted.flatMap((answer) => {
 			try {

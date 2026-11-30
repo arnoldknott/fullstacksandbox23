@@ -91,7 +91,7 @@
 		void import('leaflet').then((leaflet) => {
 			if (destroyed) return;
 			leafletModule = leaflet;
-			leafletMap = leaflet.map(mapElement, { center: [55.803042, 12.466789], zoom: 5 });
+			leafletMap = leaflet.map(mapElement, { center: [0, 0], zoom: 2 });
 			leaflet
 				.tileLayer(
 					'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',

@@ -26,14 +26,14 @@
 	import CommentInput from './CommentInput.svelte';
 	let {
 		socketio,
-		presenterMode
-	}: { socketio?: SocketIO<MessageExtended>; presenterMode?: boolean } = $props();
+		presenterMode,
+		name = ''
+	}: { socketio?: SocketIO<MessageExtended>; presenterMode?: boolean; name?: string } = $props();
 
 	let showInputs = $state(true);
 	let commentsAnswersSorted = $derived(
 		socketio?.getSelectedEntities('sortedCommentsAnswers') ?? []
 	);
-	let name = $state('');
 </script>
 
 <div class="flex min-h-0 w-full flex-1 flex-col px-5">

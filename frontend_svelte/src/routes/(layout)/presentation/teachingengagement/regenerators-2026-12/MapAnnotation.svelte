@@ -10,10 +10,10 @@
 
 	let {
 		revealInstance,
+		name = '',
 		socketio
-	}: { revealInstance?: RevealApi; socketio?: SocketIO<MessageExtended> } = $props();
+	}: { revealInstance?: RevealApi; name?: string; socketio?: SocketIO<MessageExtended> } = $props();
 	let leafletMap = $state<L.Map>();
-	let name = $state('');
 	let places: Place[] = $derived(
 		(socketio?.getSelectedEntities('sortedPlacesAnswers') ?? []).flatMap((entity) => {
 			try {

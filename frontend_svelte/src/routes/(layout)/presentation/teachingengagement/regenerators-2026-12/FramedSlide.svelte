@@ -12,6 +12,7 @@
 		title,
 		coloring,
 		hideProgressBar = false,
+		header,
 		footerLeft,
 		footerRight,
 		debug
@@ -22,6 +23,7 @@
 		section?: string;
 		title?: string;
 		coloring?: { background: string; text: string };
+		header?: Snippet;
 		footerLeft?: Snippet;
 		footerRight?: Snippet;
 		hideProgressBar?: boolean;
@@ -145,6 +147,14 @@
 						{@render progressBar()}
 					</div>
 				{/if}
+			{:else if header}
+				<div
+					class="relative h-[100px] w-full flex-shrink-0 text-7xl text-{color} text-left font-bold {debug
+						? 'border-4 border-blue-800'
+						: ''} p-1"
+				>
+					{@render header()}
+				</div>
 			{/if}
 
 			<div

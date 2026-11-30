@@ -1,3 +1,7 @@
+import { Action } from '$lib/accessHandler';
+import type { SocketIO } from '$lib/socketio.svelte';
+import type { MessageExtended } from '$lib/types';
+
 export const presentationStatePrefix = 'regenerators-presentation-state-';
 
 export const inputOptions = [
@@ -31,6 +35,22 @@ export function inputEnabled(question: string, current?: InputQuestion): boolean
 	const index = inputOptions.findIndex((option) => option.question === question);
 	const currentIndex = inputOptions.findIndex((option) => option.question === current);
 	return index >= 0 && index <= currentIndex;
+}
+
+// The name is stored only in the confidential attribute and is publicly readable.
+export function sendName(
+	socket: SocketIO<MessageExtended> | undefined,
+	parentId: string | undefined,
+	name: string
+): boolean {
+	const pending = socket?.pendingEntities[0];
+	if (!socket || !pending || !parentId) return false;
+	pending.content = '';
+	pending.confidential = name;
+	socket.addPendingAccessPolicy(pending.id, { public: true, action: Action.READ });
+	socket.submitEntity(pending, parentId, true);
+	socket.createPending();
+	return true;
 }
 
 export function selectedInput(

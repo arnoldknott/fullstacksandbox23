@@ -6,7 +6,6 @@
 
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Action } from '$lib/accessHandler';
 	import { SocketIO, type SocketioStatus } from '$lib/socketio.svelte';
 	import type { MessageExtended, QuestionExtended } from '$lib/types';
 
@@ -19,7 +18,8 @@
 		inputEnabled,
 		inputOptions,
 		type InputQuestion,
-		selectedInput
+		selectedInput,
+		sendName
 	} from '../inputs';
 	import { providedBooks } from '../Library.svelte';
 	import Map, { type Place } from '../Map.svelte';
@@ -107,18 +107,11 @@
 	const submitName = () => {
 		const confidentialName = name.trim();
 		if (confidentialName && confidentialName !== submittedName) {
-			const pending = answerSocket?.pendingEntities[0];
-			const parentId = data.inputQuestions['regenerators-names'];
-			if (!answerSocket || !pending || !parentId) {
+			if (!sendName(answerSocket, data.inputQuestions['regenerators-names'], confidentialName)) {
 				failed = true;
 				notice = 'The name input is unavailable. Please try again.';
 				return;
 			}
-			pending.content = '';
-			pending.confidential = confidentialName;
-			answerSocket.addPendingAccessPolicy(pending.id, { public: true, action: Action.READ });
-			answerSocket.submitEntity(pending, parentId, true);
-			answerSocket.createPending();
 			submittedName = confidentialName;
 			submitting();
 		}

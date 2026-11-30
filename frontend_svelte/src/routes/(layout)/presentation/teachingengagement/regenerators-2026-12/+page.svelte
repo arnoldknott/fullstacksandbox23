@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
-	import QRCode from 'qrcode';
 	import type { RevealApi } from 'reveal.js';
 	import { getContext, onDestroy, onMount } from 'svelte';
 
@@ -17,11 +16,13 @@
 	import Comments from './Comments.svelte';
 	import DivergingStackedChart from './DivergingStackedChart.svelte';
 	import FramedSlide from './FramedSlide.svelte';
-	import { getInputsUrl } from './inputs';
+	import { getInputsUrl, sendName } from './inputs';
 	import Library from './Library.svelte';
 	import MapAnnotation from './MapAnnotation.svelte';
 	import MotivationTable from './MotivationTable.svelte';
 	import NameCloud from './NameCloud.svelte';
+	import NameInput from './NameInput.svelte';
+	import Notification from './Notification.svelte';
 	import Overview from './Overview.svelte';
 	import PresenterControls from './PresenterControls.svelte';
 	import QrCode from './QrCode.svelte';
@@ -155,6 +156,20 @@
 	});
 
 	const themeRuntime = getContext<ThemeRuntimeContext>(FSSB23_THEME_KEY);
+
+	let name: string = $state('');
+	let submittedName = $state<string>();
+	let showNameInput = $state(true);
+	const submitName = () => {
+		const confidentialName = name.trim();
+		if (
+			confidentialName &&
+			confidentialName !== submittedName &&
+			sendName(socketioNames, namesQuestion?.id, confidentialName)
+		)
+			submittedName = confidentialName;
+		showNameInput = false;
+	};
 
 	let businessCaseImage: HTMLImageElement | undefined = $state();
 
@@ -310,12 +325,6 @@
 		course: entry.course,
 		values: entry.moreMotivated
 	}));
-
-	const qrCodeEmailPromise = $derived(
-		QRCode.toDataURL(
-			`mailto:knott@dtu.dk?subject=${encodeURIComponent(`Follow-up on community-led session, December 2nd 2026`)}`
-		)
-	);
 </script>
 
 {#snippet interactiveElementNotAvailable(elementName: string)}
@@ -354,6 +363,18 @@
 
 <RevealJs bind:reveal={revealInstance} options={{ hash: true, fragmentInURL: true }}>
 	<FramedSlide part="welcome" hideProgressBar>
+		{#snippet header()}
+			<div class="flex h-full items-center justify-end">
+				<button
+					class="btn btn-text btn-circle text-secondary btn-sm"
+					aria-label="Change your name"
+					title="Change your name"
+					onclick={() => (showNameInput = !showNameInput)}
+				>
+					<Icon icon="fa6-solid:user" class="size-6" />
+				</button>
+			</div>
+		{/snippet}
 		<div class="relative grid h-full min-h-0 w-full">
 			<div
 				class="text-base-content-variant h-fit w-fit place-self-center text-[200px] font-bold"
@@ -362,6 +383,40 @@
 			>
 				Welcome
 			</div>
+			<CardOverlay
+				class="bg-base-250 text-base-content absolute top-1/2 left-1/2 z-50 h-fit w-fit -translate-x-1/2 -translate-y-1/2 pt-6 text-4xl"
+				bind:hidden={() => !showNameInput, (hidden) => (showNameInput = !hidden)}
+			>
+				{#snippet header()}
+					<div class="text-5xl font-bold">Welcome</div>
+				{/snippet}
+				<form
+					class="border-base-content/15 grid gap-4 p-4"
+					onsubmit={(event) => {
+						event.preventDefault();
+						submitName();
+					}}
+				>
+					<div class="text-4xl font-semibold">How shall we call you?</div>
+					<NameInput bind:name />
+					<!-- <p
+				class="text-base-content-variant label-small bg-base-300 shadow-base-shadow rounded-xl p-2 shadow"
+			>
+				If you leave it empty, you participate as "Anonymous".<br /> You can change your name at any
+				time clicking the
+				<Icon icon="fa6-solid:user" class="inline size-3" /> button in the upper right corner.
+			</p> -->
+					<button
+						class="btn btn-primary-container btn-gradient justify-self-end rounded-full"
+						type="submit">Continue</button
+					>
+					<Notification
+						>Leave empty to participate as "Anonymous". Come back to this first slide at any time
+						and click <Icon icon="fa6-solid:user" class="inline size-3" /> button in the upper right corner
+						to change your name.</Notification
+					>
+				</form>
+			</CardOverlay>
 			{#each socketioNames?.entities as entity (entity.id)}
 				{#if entity.confidential}
 					<NameCloud
@@ -648,7 +703,7 @@
 	</FramedSlide>
 	<FramedSlide part="context" section="map" hideProgressBar title="About you?">
 		{#if placesQuestion}
-			<MapAnnotation {revealInstance} socketio={socketioPlaces} />
+			<MapAnnotation name={submittedName} {revealInstance} socketio={socketioPlaces} />
 		{:else}
 			{@render interactiveElementNotAvailable('map')}
 		{/if}
@@ -1174,7 +1229,7 @@
 		{/snippet}
 	</FramedSlide>
 	<!-- </section> -->
-	<FramedSlide part="context" section="change" title="Outer change?">
+	<FramedSlide part="context" section="change" title="Reflection: Outer change?">
 		<div class="label text-9xl font-bold">
 			Who wants <br /> <span class="invisible">to</span> change?
 		</div>
@@ -1266,7 +1321,7 @@
 		{/snippet}
 	</FramedSlide>
 	<FramedSlide part="inspiration" section="books" title="Literature">
-		<Library socketio={socketioBooks} />
+		<Library socketio={socketioBooks} name={submittedName} />
 		{#snippet footerLeft()}
 			{#if booksQuestion && presenterMode}<QrCode
 					url={getInputsUrl(page.url, 'regenerators-books')}
@@ -1961,7 +2016,18 @@
 			</ChatBubble>
 		</div>
 	</FramedSlide>
-	<FramedSlide part="inner-change" title="Inner change?" hideProgressBar>
+	<FramedSlide part="awareness" title="Awareness" hideProgressBar>
+		<iframe
+			src="https://www.youtube.com/embed/vJG698U2Mvo?si=T1Gl_Ut2vfpo_Gc4"
+			class="shadow-base-shadow h-full max-h-full w-3/4 self-center rounded-4xl object-fill shadow-lg"
+			title="Basketball Awareness Test"
+			frameborder="0"
+			allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+			referrerpolicy="strict-origin-when-cross-origin"
+			allowfullscreen
+		></iframe>
+	</FramedSlide>
+	<FramedSlide part="inner-change" title="Reflection: Inner change?" hideProgressBar>
 		<div class="label text-9xl font-bold">
 			Who wants <br /> <span class="fragment">to</span> change?
 		</div>
@@ -2001,9 +2067,18 @@
 			class="shadow-base-shadow h-auto w-3/4 self-center rounded-4xl shadow-lg"
 		/>
 	</FramedSlide>
+	<FramedSlide part="bonfire" hideProgressBar>
+		<!-- <div class="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] items-center gap-6"> -->
+		<video
+			class="shadow-base-shadow max-h-full w-2/5 self-center rounded-4xl object-fill shadow-lg"
+			controls
+			src="/teachingengagement/bonfire.mp4"><track default kind="captions" /></video
+		>
+		<!-- </div> -->
+	</FramedSlide>
 	<FramedSlide part="comments-and-questions" hideProgressBar>
 		{#if commentsQuestion}
-			<Comments socketio={socketioComments} {presenterMode} />
+			<Comments socketio={socketioComments} {presenterMode} name={submittedName} />
 		{:else}
 			{@render interactiveElementNotAvailable('comments and questions dialog')}
 		{/if}
@@ -2033,7 +2108,7 @@
 				Backup Slides
 			</div>
 		</FramedSlide>
-		<FramedSlide part="context" section="awareness" title="Awareness">
+		<!-- <FramedSlide part="context" section="awareness" title="Awareness">
 			<iframe
 				src="https://www.youtube.com/embed/vJG698U2Mvo?si=T1Gl_Ut2vfpo_Gc4"
 				class="shadow-base-shadow h-full max-h-full w-3/4 self-center rounded-4xl object-fill shadow-lg"
@@ -2043,7 +2118,7 @@
 				referrerpolicy="strict-origin-when-cross-origin"
 				allowfullscreen
 			></iframe>
-		</FramedSlide>
+		</FramedSlide> -->
 		<FramedSlide part="context" section="corn" title="Corn">
 			<div class="fragment fade-out label absolute text-9xl font-bold" data-fragment-index="0">
 				🌽 I invite you to close your eyes and imagine harvest of corn.
@@ -2248,30 +2323,6 @@
 			</div>
 		</FramedSlide>
 	</section>
-	{#if presenterMode}
-		<FramedSlide part="bonfire" title="Invitation to Bonfire Session" hideProgressBar>
-			<div class="grid h-full min-h-0 grid-cols-2 grid-rows-[minmax(0,1fr)] items-center gap-6">
-				<video
-					class="shadow-base-shadow max-h-full w-3/4 justify-self-center rounded-4xl object-fill shadow-lg"
-					controls
-					src="/teachingengagement/bonfire.mp4"><track default kind="captions" /></video
-				>
-				<div class="flex flex-col items-center justify-center gap-4">
-					{#await qrCodeEmailPromise}
-						<p>Generating QR code…</p>
-					{:then qrCodeEmailUrl}
-						<img src={qrCodeEmailUrl} class="h-150 w-150" alt="QR Code for email" />
-					{/await}
-					<a
-						href="mailto:knott@dtu.dk?subject=Follow-up on community-led session, December 2nd 2026"
-						class="link link-animated"
-					>
-						knott@dtu.dk
-					</a>
-				</div>
-			</div>
-		</FramedSlide>
-	{/if}
 	<FramedSlide part="terms-and-conditions">
 		<TermsAndConditions presentationMode />
 		{#if returnToSlide}
