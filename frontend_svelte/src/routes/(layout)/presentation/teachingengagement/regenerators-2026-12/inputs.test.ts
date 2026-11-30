@@ -6,21 +6,21 @@ describe('Mobile input state', () => {
 	test.each([
 		[
 			'https://example.org/presentation/deck',
-			'cbs-names',
-			'https://example.org/presentation/deck/inputs?input=cbs-names'
+			'regenerators-names',
+			'https://example.org/presentation/deck/inputs?input=regenerators-names'
 		],
 		[
-			'https://example.org/presentation/deck/qrcode?input=cbs-places',
-			'cbs-places',
-			'https://example.org/presentation/deck/inputs?input=cbs-places'
+			'https://example.org/presentation/deck/qrcode?input=regenerators-places',
+			'regenerators-places',
+			'https://example.org/presentation/deck/inputs?input=regenerators-places'
 		],
 		[
 			'https://example.org/presentation/deck/inputs/',
-			'cbs-comments',
-			'https://example.org/presentation/deck/inputs?input=cbs-comments'
+			'regenerators-comments',
+			'https://example.org/presentation/deck/inputs?input=regenerators-comments'
 		],
 		[
-			'https://example.org/presentation/deck/qrcode/?input=cbs-books',
+			'https://example.org/presentation/deck/qrcode/?input=regenerators-books',
 			null,
 			'https://example.org/presentation/deck/inputs'
 		]
@@ -29,36 +29,36 @@ describe('Mobile input state', () => {
 	});
 
 	test('reads the state question without accepting unrelated question names', () => {
-		expect(currentInput('cbs-presentation-state-names')).toBe('cbs-names');
-		expect(currentInput('cbs-presentation-state-places')).toBe('cbs-places');
-		expect(currentInput('cbs-presentation-state-books')).toBe('cbs-books');
-		expect(currentInput('cbs-presentation-state-comments')).toBe('cbs-comments');
-		expect(currentInput('cbs-books')).toBeUndefined();
-		expect(currentInput('cbs-presentation-state-unknown')).toBeUndefined();
+		expect(currentInput('regenerators-presentation-state-names')).toBe('regenerators-names');
+		expect(currentInput('regenerators-presentation-state-places')).toBe('regenerators-places');
+		expect(currentInput('regenerators-presentation-state-books')).toBe('regenerators-books');
+		expect(currentInput('regenerators-presentation-state-comments')).toBe('regenerators-comments');
+		expect(currentInput('regenerators-books')).toBeUndefined();
+		expect(currentInput('regenerators-presentation-state-unknown')).toBeUndefined();
 	});
 
 	test('enables only current and preceding inputs, including when state moves backwards', () => {
-		expect(inputEnabled('cbs-names', 'cbs-names')).toBe(true);
-		expect(inputEnabled('cbs-places', 'cbs-names')).toBe(false);
-		expect(inputEnabled('cbs-names', 'cbs-places')).toBe(true);
-		expect(inputEnabled('cbs-places', 'cbs-books')).toBe(true);
-		expect(inputEnabled('cbs-books', 'cbs-books')).toBe(true);
-		expect(inputEnabled('cbs-comments', 'cbs-books')).toBe(false);
-		expect(inputEnabled('cbs-books', 'cbs-places')).toBe(false);
-		expect(inputEnabled('cbs-places')).toBe(false);
+		expect(inputEnabled('regenerators-names', 'regenerators-names')).toBe(true);
+		expect(inputEnabled('regenerators-places', 'regenerators-names')).toBe(false);
+		expect(inputEnabled('regenerators-names', 'regenerators-places')).toBe(true);
+		expect(inputEnabled('regenerators-places', 'regenerators-books')).toBe(true);
+		expect(inputEnabled('regenerators-books', 'regenerators-books')).toBe(true);
+		expect(inputEnabled('regenerators-comments', 'regenerators-books')).toBe(false);
+		expect(inputEnabled('regenerators-books', 'regenerators-places')).toBe(false);
+		expect(inputEnabled('regenerators-places')).toBe(false);
 		expect(inputEnabled('link')).toBe(false);
-		expect(inputEnabled('link', 'cbs-comments')).toBe(false);
-		expect(inputEnabled('unknown', 'cbs-comments')).toBe(false);
+		expect(inputEnabled('link', 'regenerators-comments')).toBe(false);
+		expect(inputEnabled('unknown', 'regenerators-comments')).toBe(false);
 	});
 
 	test('honors unlocked deep links and falls back to the presenter for locked or invalid links', () => {
-		expect(selectedInput('cbs-names', 'cbs-comments')).toBe('cbs-names');
-		expect(selectedInput('cbs-places', 'cbs-comments')).toBe('cbs-places');
-		expect(selectedInput('cbs-comments', 'cbs-places')).toBe('cbs-places');
-		expect(selectedInput('unknown', 'cbs-books')).toBe('cbs-books');
-		expect(selectedInput(null, 'cbs-books')).toBe('cbs-books');
+		expect(selectedInput('regenerators-names', 'regenerators-comments')).toBe('regenerators-names');
+		expect(selectedInput('regenerators-places', 'regenerators-comments')).toBe('regenerators-places');
+		expect(selectedInput('regenerators-comments', 'regenerators-places')).toBe('regenerators-places');
+		expect(selectedInput('unknown', 'regenerators-books')).toBe('regenerators-books');
+		expect(selectedInput(null, 'regenerators-books')).toBe('regenerators-books');
 		expect(selectedInput(null)).toBeUndefined();
 		expect(selectedInput('link')).toBeUndefined();
-		expect(selectedInput('link', 'cbs-comments')).toBe('cbs-comments');
+		expect(selectedInput('link', 'regenerators-comments')).toBe('regenerators-comments');
 	});
 });
