@@ -1264,9 +1264,28 @@ class BaseNamespace(
                             #             )
                             # transfer after update is necessary for other clients,
                             # which are in the same room of this resource_id to get the updated data
+                            transferred_payload = database_object.model_dump(
+                                mode="json"
+                            )
+                            if self.read_extended_model is not None:
+                                metadata = await crud.logging_crud.read_entity_metadata(
+                                    [resource_id]
+                                )
+                                transferred_payload.update(
+                                    {
+                                        field: (
+                                            value.isoformat()
+                                            if value is not None
+                                            else None
+                                        )
+                                        for field, value in metadata.get(
+                                            resource_id, {}
+                                        ).items()
+                                    }
+                                )
                             await self.server.emit(
                                 "transferred",
-                                database_object.model_dump(mode="json"),
+                                transferred_payload,
                                 namespace=self.namespace,
                                 to=f"resource:{str(database_object.id)}",
                             )

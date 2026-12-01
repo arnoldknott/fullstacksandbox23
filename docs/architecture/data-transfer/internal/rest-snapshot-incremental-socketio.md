@@ -19,9 +19,11 @@ Snapshot endpoints return an array of extended entity representations and expose
 Supported first-party collection values are:
 
 - Repeated `include` parameters: `creation-date`, `last-modified-date`, and `access-right`.
-- `sort=creation-date`.
+- `sort=creation-date` or `sort=last-modified-date`.
 - `direction=asc` or `direction=desc`.
 - `parent-id=<UUID>` on hierarchical snapshot routes.
+
+Modification-date sorting uses the latest successful write, falling back to the creation date for an entity without updates. Both date sorts place missing dates last and break ties by entity identifier in ascending order. Sorting does not require the corresponding `include` parameter.
 
 Snapshot endpoints currently exist for Presentation, Text, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, UeberGroup, Group, SubGroup, and SubSubGroup.
 
@@ -67,7 +69,7 @@ On the question setup page, new message answers start with no direct sharing gra
 
 After connection, the frontend emits `subscribe` events sequentially and waits for each acknowledgement. Each event contains `entity_ids` and may contain `cursor`; batches contain at most 500 identifiers, and the frontend sends the cursor with the final batch. The acknowledgement contains `subscribed` and `rejected` identifier lists, or an `error`.
 
-The backend validates identifiers, filters the requested entity query through the same read authorization used by CRUD operations, and enters only authorized `resource:<UUID>` rooms. When a cursor is supplied, mutation logs newer than that cursor are read for the namespace entity type. Replay on a connection with `parent-id` is limited to that parent's access-controlled children, matching the REST snapshot collection; other parents' entities are neither transferred nor added to resource rooms by replay. Active authorized entities are emitted through `transferred`. For a logged mutation, a snapshot entity that is deleted or no longer resolves in that authorized parent context is emitted through `deleted` to that socket; this does not necessarily mean it was deleted globally. Normal create, update, delete, share, link, and unlink events continue over Socket.IO after subscription.
+The backend validates identifiers, filters the requested entity query through the same read authorization used by CRUD operations, and enters only authorized `resource:<UUID>` rooms. When a cursor is supplied, mutation logs newer than that cursor are read for the namespace entity type. Replay on a connection with `parent-id` is limited to that parent's access-controlled children, matching the REST snapshot collection; other parents' entities are neither transferred nor added to resource rooms by replay. Active authorized entities are emitted through `transferred`. For a logged mutation, a snapshot entity that is deleted or no longer resolves in that authorized parent context is emitted through `deleted` to that socket; this does not necessarily mean it was deleted globally. Normal create, update, delete, share, link, and unlink events continue over Socket.IO after subscription. Update broadcasts for namespaces with extended read models include the saved creation and last-modified dates, so clients can reorder timestamp-based selections immediately. These shared broadcasts contain entity dates; effective rights and access policies remain specific to individual reads.
 
 Authentication expiry, protected-room removal, reauthentication, and reconnect are specified in the [authentication session lifecycle plan](../../security/authentication-session-lifecycle-plan.md). After successful reauthentication, reconnection reuses this document's authorized subscription and cursor-replay path; it does not introduce full collection transfer or a separate recovery stream.
 

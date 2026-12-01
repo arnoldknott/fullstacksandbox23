@@ -583,14 +583,16 @@ class BaseCRUD(
         requested_includes = includes or set()
         cursor = await self.logging_crud.read_cursor()
         order_by = None
-        if sort == CollectionSort.creation_date:
-            creation_date = self.logging_crud.creation_date_expression(
-                col(self.model.id)
+        if sort is not None:
+            date_expression = (
+                self.logging_crud.last_modified_date_expression(col(self.model.id))
+                if sort == CollectionSort.last_modified_date
+                else self.logging_crud.creation_date_expression(col(self.model.id))
             )
             date_order = (
-                desc(creation_date).nullslast()
+                desc(date_expression).nullslast()
                 if direction == SortDirection.descending
-                else asc(creation_date).nullslast()
+                else asc(date_expression).nullslast()
             )
             order_by = [date_order, asc(col(self.model.id))]
 
