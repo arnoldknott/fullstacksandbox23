@@ -9,6 +9,7 @@ type AnyEntityExtended = {
 	id: string;
 	name: string;
 	creation_date?: Date;
+	last_modified_date?: Date;
 	// other properties...
 };
 
@@ -396,6 +397,37 @@ describe('EntityContainer', () => {
 			entity3,
 			entity1,
 			entity4
+		]);
+		cleanup();
+	});
+
+	test('keeps new and updated entries at the bottom when sorting by last modified date ascending', () => {
+		const older = { id: v4(), name: 'Older', last_modified_date: new Date('2026-12-01T10:00:00Z') };
+		const newer = { id: v4(), name: 'Newer', last_modified_date: new Date('2026-12-01T11:00:00Z') };
+		const latest = {
+			id: v4(),
+			name: 'Latest',
+			last_modified_date: new Date('2026-12-01T12:00:00Z')
+		};
+		entityContainer.entities = [newer, older];
+		const cleanup = $effect.root(() => {
+			entityContainer.createSortedSelection('lastModified', 'last_modified_date', true);
+		});
+		flushSync();
+		expect(entityContainer.getSelectedEntities('lastModified')).toEqual([older, newer]);
+
+		// Live transfers insert new entries at the beginning of the source collection.
+		entityContainer.entities.unshift(latest);
+		flushSync();
+		expect(entityContainer.getSelectedEntities('lastModified')).toEqual([older, newer, latest]);
+
+		entityContainer.entities.find((entity) => entity.id === older.id)!.last_modified_date =
+			new Date('2026-12-01T13:00:00Z');
+		flushSync();
+		expect(entityContainer.getSelectedEntities('lastModified').map((entity) => entity.id)).toEqual([
+			newer.id,
+			latest.id,
+			older.id
 		]);
 		cleanup();
 	});

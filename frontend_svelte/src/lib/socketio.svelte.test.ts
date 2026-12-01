@@ -2,6 +2,7 @@ import { createServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { Server, type Socket as ServerSocket } from 'socket.io';
+import { flushSync } from 'svelte';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 
@@ -14,7 +15,13 @@ import {
 	type SocketioConnection,
 	type SocketioStatus
 } from './socketio.svelte';
-import type { AccessPolicy, AnyEntityExtended, DemoResource, DemoResourceExtended } from './types';
+import type {
+	AccessPolicy,
+	AnyEntityExtended,
+	DemoResource,
+	DemoResourceExtended,
+	MessageExtended
+} from './types';
 
 // #region: Setup Test Socketio Server
 
@@ -942,6 +949,70 @@ describe('SocketIO for DemoResources', () => {
 	// #endregion: Tests for Event Emitters
 
 	// #region Tests for Event Handlers:
+
+	test('reorders declaration paragraphs when live confidential updates carry modification dates', async () => {
+		const paragraphs = JSON.parse(
+			JSON.stringify([
+				{
+					id: 'first',
+					content: 'First paragraph',
+					confidential: '',
+					language: 'en',
+					creation_date: new Date('2026-12-01T10:00:00Z'),
+					last_modified_date: new Date('2026-12-01T11:00:00Z')
+				},
+				{
+					id: 'second',
+					content: 'Second paragraph',
+					confidential: '',
+					language: 'en',
+					creation_date: new Date('2026-12-01T09:00:00Z'),
+					last_modified_date: new Date('2026-12-01T12:00:00Z')
+				}
+			])
+		) as MessageExtended[];
+		const connection = await SocketioClientHandler.create<MessageExtended>(
+			{ namespace: '/demo-resource' },
+			{ snapshot: { entities: paragraphs, cursor: 42 } }
+		);
+		const client = connection.socketioClient;
+		const cleanupSelection = $effect.root(() => {
+			client.createSortedSelection('declaration', 'last_modified_date', true);
+		});
+		try {
+			flushSync();
+			expect(client.getSelectedEntities('declaration').map((entity) => entity.id)).toEqual([
+				'first',
+				'second'
+			]);
+			serverSocket.emit('transferred', {
+				id: 'first',
+				confidential: 'Alex',
+				last_modified_date: '2026-12-01T13:00:00.000Z'
+			});
+			await vi.waitFor(() => {
+				expect(client.getSelectedEntities('declaration').map((entity) => entity.id)).toEqual([
+					'second',
+					'first'
+				]);
+			});
+			expect(client.entities.find((entity) => entity.id === 'first')?.confidential).toBe('Alex');
+			serverSocket.emit('transferred', {
+				id: 'second',
+				confidential: '',
+				last_modified_date: '2026-12-01T14:00:00.000Z'
+			});
+			await vi.waitFor(() => {
+				expect(client.getSelectedEntities('declaration').map((entity) => entity.id)).toEqual([
+					'first',
+					'second'
+				]);
+			});
+		} finally {
+			cleanupSelection();
+			connection.disconnect();
+		}
+	});
 
 	test('handleTransferred adds entity in state', async () => {
 		const transferredEntity = { id: 'srv-1', name: 'from server' } as DemoResource;
