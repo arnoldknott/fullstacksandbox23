@@ -61,6 +61,8 @@ The presentation detail setup page reads `GET /presentation/{resource_id}`, `GET
 
 Question policies in presentation setup and answer policies in question setup are fetched through `POST /access/policy/resources`, restricted to the identifiers in their parent-filtered snapshots. Empty collections need no policy request. Presentation setup uses the `hierarchies` of its parent-filtered Text and Number snapshots unchanged, so edges below the presentation's direct children remain available; it does not overwrite them with the presentation's direct edges. Ueber-group detail loads its selected identity by identifier, then reads its access right and creation date. Its group collection remains a snapshot because the page also offers other groups for linking.
 
+On the question setup page, new message answers start with no direct sharing grants. By default they inherit access from their question, so an answer to a public question can still be public. Before sending, the author can turn off inheritance or select direct grants. For a saved message, the table shows the current user's access, and owners can change direct grants using **Share with**.
+
 ## Socket.IO subscriptions
 
 After connection, the frontend emits `subscribe` events sequentially and waits for each acknowledgement. Each event contains `entity_ids` and may contain `cursor`; batches contain at most 500 identifiers, and the frontend sends the cursor with the final batch. The acknowledgement contains `subscribed` and `rejected` identifier lists, or an `error`.
