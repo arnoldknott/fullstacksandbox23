@@ -12,6 +12,7 @@ const questions = [
 	{ id: 'places', question: 'regenerators-places' },
 	{ id: 'books', question: 'regenerators-books' },
 	{ id: 'comments', question: 'regenerators-comments' },
+	{ id: 'declaration', question: 'regenerators-declaration' },
 	{ id: 'feedback', question: 'regenerators-qualitative-feedback' }
 ];
 const event = {
@@ -96,7 +97,7 @@ describe('Presentation loading', () => {
 			expect(backend.getEntity).toHaveBeenCalledWith(null, '/quiz/question/state')
 		);
 		try {
-			expect(backend.getSnapshot).toHaveBeenCalledTimes(4);
+			expect(backend.getSnapshot).toHaveBeenCalledTimes(5);
 		} finally {
 			resolveState({ entity: questions[0], cursor: 42 });
 		}
@@ -106,9 +107,39 @@ describe('Presentation loading', () => {
 				placesSnapshot: { entities: [], cursor: 7 },
 				booksSnapshot: { entities: [], cursor: 7 },
 				commentsSnapshot: { entities: [], cursor: 7 },
+				declarationSnapshot: { entities: [], cursor: 7 },
 				qualitativeFeedbackSnapshot: { entities: [], cursor: 7 }
 			}
 		});
+	});
+
+	test('loads declaration paragraphs and their cursor separately from comments', async () => {
+		const declarationSnapshot = {
+			entities: [{ id: 'paragraph', content: 'A declaration paragraph', confidential: 'Alex' }],
+			cursor: 81
+		};
+		backend.getSnapshot.mockImplementation(async (_sessionId, path) =>
+			path.includes('parent-id=declaration&') ? declarationSnapshot : { entities: [], cursor: 7 }
+		);
+		expect(await load(event)).toMatchObject({
+			payload: { declarationSnapshot, commentsSnapshot: { entities: [], cursor: 7 } }
+		});
+		expect(backend.getSnapshot).toHaveBeenCalledWith(
+			null,
+			'/quiz/message/snapshot?parent-id=declaration&include=creation-date&include=last-modified-date&sort=last-modified-date&direction=asc'
+		);
+	});
+
+	test('keeps an empty declaration snapshot when its question is absent', async () => {
+		backend.get.mockResolvedValue(
+			Response.json({
+				questions: questions.filter((question) => question.id !== 'declaration')
+			})
+		);
+		expect(await load(event)).toMatchObject({
+			payload: { declarationSnapshot: { entities: [], cursor: 0 } }
+		});
+		expect(backend.getSnapshot).toHaveBeenCalledTimes(4);
 	});
 
 	test('keeps an empty state snapshot when no state question exists', async () => {
@@ -121,6 +152,6 @@ describe('Presentation loading', () => {
 			}
 		});
 		expect(backend.getEntity).not.toHaveBeenCalled();
-		expect(backend.getSnapshot).toHaveBeenCalledTimes(4);
+		expect(backend.getSnapshot).toHaveBeenCalledTimes(5);
 	});
 });

@@ -6,11 +6,13 @@
 		name,
 		// date,
 		votes = $bindable(0),
+		noVotes = false,
 		index
 	}: {
 		children: Snippet;
-		name: string; // date: Date | undefined;
+		name?: string; // date: Date | undefined;
 		votes?: number;
+		noVotes?: boolean;
 		index: number;
 	} = $props();
 
@@ -18,27 +20,29 @@
 </script>
 
 <div class="indicator mt-5 w-full">
-	<span
-		class="indicator-item badge badge-neutral mr-12 h-9 w-9 rounded-full text-xl shadow-sm"
-		aria-label={voted ? 'Vote down' : 'Vote up'}
-	>
-		<button
-			class="btn btn-gradient btn-circle btn-neutral-container"
-			onclick={() => {
-				voted = !voted;
-				votes += voted ? 1 : -1;
-			}}
-		>
-			{voted ? '-1' : '+1'}
-		</button>
-	</span>
-	{#if votes > 0}
+	{#if !noVotes}
 		<span
-			class="indicator-item badge badge-neutral h-9 w-9 rounded-full text-xl shadow-sm"
-			aria-label={`${votes} ${votes === 1 ? 'vote' : 'votes'}`}
+			class="indicator-item badge badge-neutral mr-12 h-9 w-9 rounded-full text-xl shadow-sm"
+			aria-label={voted ? 'Vote down' : 'Vote up'}
 		>
-			{votes}
+			<button
+				class="btn btn-gradient btn-circle btn-neutral-container"
+				onclick={() => {
+					voted = !voted;
+					votes += voted ? 1 : -1;
+				}}
+			>
+				{voted ? '-1' : '+1'}
+			</button>
 		</span>
+		{#if votes > 0}
+			<span
+				class="indicator-item badge badge-neutral h-9 w-9 rounded-full text-xl shadow-sm"
+				aria-label={`${votes} ${votes === 1 ? 'vote' : 'votes'}`}
+			>
+				{votes}
+			</span>
+		{/if}
 	{/if}
 	<div class="chat chat-receiver w-full">
 		<div
@@ -46,9 +50,11 @@
 				? 'chat-bubble-accent'
 				: 'chat-bubble-primary'}"
 		>
-			<dl class="ml-2! text-3xl">
-				<dt class="mb-2 text-4xl font-semibold italic">{name || 'Anonymous'}:</dt>
-				<dd>{@render children()}</dd>
+			<dl class="{name ? 'ml-2!' : '-ml-2!'} text-3xl">
+				{#if name}
+					<dt class="max-sm:label mb-2 font-semibold italic md:text-4xl">{name || 'Anonymous'}:</dt>
+				{/if}
+				<dd class="max-sm:text-sm">{@render children()}</dd>
 			</dl>
 			<!-- <div class="label text-right">
 			{date

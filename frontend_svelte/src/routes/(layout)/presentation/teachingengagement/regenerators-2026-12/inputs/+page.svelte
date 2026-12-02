@@ -2,6 +2,7 @@
 	import Icon from '@iconify/svelte';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
+	import { crossfade } from 'svelte/transition';
 	import { fly } from 'svelte/transition';
 
 	import { goto } from '$app/navigation';
@@ -24,6 +25,7 @@
 	import { providedBooks } from '../Library.svelte';
 	import Map, { type Place } from '../Map.svelte';
 	import NameInput from '../NameInput.svelte';
+	import NewEntriesIndicator from '../NewEntriesIndicator.svelte';
 	import Notification from '../Notification.svelte';
 	import PlaceForm from '../PlaceForm.svelte';
 	import TermsAndConditions from '../TermsAndConditions.svelte';
@@ -32,6 +34,7 @@
 	let { data }: { data: PageData } = $props();
 	let stateSocket = $state<SocketIO<QuestionExtended>>();
 	let answerSocket = $state<SocketIO<MessageExtended>>();
+	let declarationSocket: SocketIO<MessageExtended> = $state()!;
 	let questionsCommentsSocket = $state<SocketIO<MessageExtended>>();
 	let name = $state('');
 	let showQuestionInput = $state(false);
@@ -45,7 +48,7 @@
 	let notice = $state('');
 	let failed = $state(false);
 	let previousCurrent: string | undefined;
-	let submittedName: string | undefined;
+	let submittedName = $state<string>();
 	let hideTermsAndConditions = $state(true);
 
 	let stateQuestion = $derived(
@@ -140,6 +143,24 @@
 			failed = true;
 			notice = 'Connection unavailable. Please try again.';
 		});
+		if (data.inputQuestions['regenerators-declaration']) {
+			declarationSocket = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: data.inputQuestions['regenerators-declaration'],
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.declarationSnapshot,
+					template: { content: '', language: 'en' }
+				}
+			);
+			declarationSocket.createSortedSelection(
+				'sortedDeclarationAnswers',
+				'last_modified_date',
+				true
+			);
+		}
 		questionsCommentsSocket = new SocketIO<MessageExtended>(
 			{
 				namespace: '/message',
@@ -154,9 +175,22 @@
 		questionsCommentsSocket.createSortedSelection('sortedCommentsAnswers', 'creation_date', false);
 	});
 
+	let declarationParagraphs = $derived(
+		declarationSocket?.getSelectedEntities('sortedDeclarationAnswers') ?? []
+	);
+	let declarationParagraphsSelected = $derived(
+		declarationParagraphs.filter((paragraph) => paragraph.confidential)
+	);
+	let declarationParagraphsUnselected = $derived(
+		declarationParagraphs.filter((paragraph) => !paragraph.confidential)
+	);
+	let selectedDeclarationList = $state<HTMLUListElement>();
+	const [sendCrossfade, receiveCrossfade] = crossfade({ duration: 600 });
+
 	onDestroy(() => {
 		stateSocket?.client.disconnect();
 		answerSocket?.client.disconnect();
+		declarationSocket?.client.disconnect();
 		questionsCommentsSocket?.client.disconnect();
 	});
 
@@ -167,9 +201,12 @@
 
 <svelte:head><title>Presentation inputs</title></svelte:head>
 
-<div class="bg-base-100 text-base-content mx-auto flex min-h-dvh w-full max-w-2xl flex-col">
+<div
+	class="bg-base-100 text-base-content mx-auto flex min-h-dvh w-full max-w-2xl flex-col"
+	class:h-dvh={selected === 'regenerators-declaration' && !showNameInput && !showQuestionInput}
+>
 	<header
-		class="border-base-content/15 flex min-h-20 items-center justify-between gap-2 border-b px-4 py-3"
+		class="border-base-content/15 flex min-h-20 shrink-0 items-center justify-between gap-2 border-b px-4 py-3"
 	>
 		<button
 			class="btn btn-secondary btn-circle btn-sm btn-gradient shadow-base-shadow shadow"
@@ -209,6 +246,101 @@
 			<Icon icon="fa6-solid:user" class="size-6" />
 		</button>
 	</header>
+
+	{#snippet questionsDeclaration()}
+		<div class="grid h-full min-h-0 grid-cols-2 grid-rows-[minmax(0,1fr)] gap-3">
+			<div class="relative ml-4 flex h-full min-h-0 w-full min-w-0 flex-col">
+				<div class="label-large shrink-0 font-semibold">Our Reading of the Declaration:</div>
+				<ul
+					bind:this={selectedDeclarationList}
+					class="ml-0! min-h-0 w-full flex-1 list-none overflow-y-auto overscroll-contain"
+				>
+					<!-- <li class="title mt-5 ml-2">
+					<div class="label-large font-semibold">Our Reading of the Declaration:</div>
+				</li> -->
+					{#each declarationParagraphsSelected as paragraph (paragraph)}
+						<li class="" animate:flip={{ duration: 600 }}>
+							<button
+								class="w-full"
+								onclick={() => {
+									declarationSocket.submitEntity({
+										...paragraph,
+										confidential: ''
+									});
+									declarationParagraphsSelected = declarationParagraphsSelected.filter(
+										(i) => i !== paragraph
+									);
+									declarationParagraphsUnselected.push(paragraph);
+								}}
+								in:receiveCrossfade={{ key: paragraph, duration: 600 }}
+								out:sendCrossfade={{ key: paragraph, duration: 600 }}
+							>
+								<CommentAnswer name={paragraph.confidential || 'Anonymous'} index={2} noVotes>
+									{paragraph.content}
+								</CommentAnswer>
+							</button>
+						</li>
+					{/each}
+				</ul>
+				<NewEntriesIndicator
+					entries={declarationParagraphsSelected}
+					list={selectedDeclarationList}
+				/>
+			</div>
+			<div class="flex h-full min-h-0 w-full min-w-0 flex-col">
+				<div class="label-large ml-4 shrink-0 font-semibold">
+					Which paragraph would you like to read for us?
+					<div class="label-small">(Select by clicking on it)</div>
+				</div>
+				<ul class="ml-0! min-h-0 w-full flex-1 list-none overflow-y-auto overscroll-contain">
+					<!-- <li class="title mt-5 ml-2">
+					<div class="label-large font-semibold">
+						Which paragraph would you like to read for us?
+					</div>
+					<div class="label-small">(Select by clicking on it)</div>
+				</li> -->
+					{#each declarationParagraphsUnselected as paragraph (paragraph)}
+						<li class="title" animate:flip={{ duration: 600 }}>
+							<button
+								class="w-full"
+								onclick={() => {
+									declarationSocket.submitEntity({
+										...paragraph,
+										confidential: submittedName || 'Anonymous'
+									});
+									declarationParagraphsUnselected = declarationParagraphsUnselected.filter(
+										(i) => i !== paragraph
+									);
+									declarationParagraphsSelected.push(paragraph);
+								}}
+								in:receiveCrossfade={{ key: paragraph, duration: 600 }}
+								out:sendCrossfade={{ key: paragraph, duration: 600 }}
+							>
+								<CommentAnswer index={1} noVotes>
+									{paragraph.content}
+								</CommentAnswer>
+								<!-- {paragraph.content} by {paragraph.confidential} -->
+							</button>
+						</li>
+					{/each}
+					<li class="title mt-5 mb-10 ml-2">
+						<div class="label mb-2 text-lg font-semibold">What can you no longer accept?</div>
+						<p class="label-small mb-4">
+							Share your comment and I will add our collected comments and a link to this slide as a
+							gesture of reciprocity to the original declaration.
+						</p>
+						<CommentInput
+							socketio={declarationSocket}
+							name={submittedName}
+							declaration
+							label="I can no longer accept a narrative ..."
+							labelClass="text-sm"
+						/>
+					</li>
+				</ul>
+			</div>
+		</div>
+	{/snippet}
 
 	{#snippet questionsComments(closeButton: boolean = false)}
 		<div class="flex-between flex gap-2">
@@ -298,9 +430,12 @@
 	{:else if showQuestionInput}
 		{@render questionsComments(true)}
 	{:else}
-		<main class="relative flex-1 overflow-x-clip p-4">
+		<main class="relative min-h-0 flex-1 overflow-x-clip p-4">
 			{#key selected}
-				<div in:fly={{ x: direction * 48, duration: 180 }}>
+				<div
+					class:h-full={selected === 'regenerators-declaration'}
+					in:fly={{ x: direction * 48, duration: 180 }}
+				>
 					{#snippet waitingForPresenter()}
 						<div class="display-small break-words">Welcome {name.trim() || 'Anonymous'}</div>
 						<div class="label-small">
@@ -386,6 +521,8 @@
 								rel="noopener noreferrer">Source</a
 							>
 						</details>
+					{:else if selected === 'regenerators-declaration'}
+						{@render questionsDeclaration()}
 					{:else if selected === 'regenerators-comments'}
 						{@render questionsComments()}
 						<!-- <h2 class="mb-4 text-lg font-semibold">
@@ -406,12 +543,14 @@
 			{/key}
 		</main>
 	{/if}
-	<p class="label-small min-h-6 px-4 py-2" class:text-error={failed} role="status">{notice}</p>
+	<p class="label-small min-h-6 shrink-0 px-4 py-2" class:text-error={failed} role="status">
+		{notice}
+	</p>
 	<CardOverlay bind:hidden={hideTermsAndConditions}>
 		<TermsAndConditions />
 	</CardOverlay>
 	<footer
-		class="border-base-content/15 mt-auto flex flex-col flex-wrap justify-items-center gap-x-6 gap-y-2 border-t p-4 text-sm"
+		class="border-base-content/15 mt-auto flex shrink-0 flex-col flex-wrap justify-items-center gap-x-6 gap-y-2 border-t p-4 text-sm"
 	>
 		<button class="link link-animated w-fit" onclick={() => (hideTermsAndConditions = false)}>
 			<span class="code mr-2 ml-1">§</span>Terms and Conditions
