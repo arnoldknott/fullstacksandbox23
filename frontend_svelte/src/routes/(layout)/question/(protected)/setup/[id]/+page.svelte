@@ -7,9 +7,11 @@
 	import AddEntityCard from '$components/AddEntityCard.svelte';
 	import Card from '$components/Card.svelte';
 	import Display from '$components/Display.svelte';
+	import FormElement from '$components/FormElement.svelte';
 	import Heading from '$components/Heading.svelte';
 	import JsonData from '$components/JsonData.svelte';
 	import SelectionActionButtons from '$components/SelectionActionButtons.svelte';
+	import ShareItem from '$components/ShareItem.svelte';
 	import Table, {
 		field,
 		icon,
@@ -19,7 +21,7 @@
 		value
 	} from '$components/Table.svelte';
 	import Title from '$components/Title.svelte';
-	import { Action } from '$lib/accessHandler';
+	import { AccessHandler, Action } from '$lib/accessHandler';
 	import { EntityType, getLanguageFlag } from '$lib/entities';
 	import { SocketIO, type SocketioConnection } from '$lib/socketio.svelte';
 	import type { MessageExtended, NumericalExtended, QuestionExtended } from '$lib/types';
@@ -36,6 +38,9 @@
 	let questionId = $derived(data.questionsData?.questions.id || '');
 	let questionSocketio: SocketIO<QuestionExtended> = $state()!;
 	let messageSocketio: SocketIO<MessageExtended> = $state()!;
+	let pendingMessage = $derived(messageSocketio?.pendingEntities[0]);
+	let inheritMessageAccess = $state(true);
+
 	let numericalSocketio: SocketIO<NumericalExtended> = $state()!;
 	// let messageAnswers = $derived(messageSocketio?.entities ?? []);
 	// let numericalAnswers = $derived(numericalSocketio?.entities ?? []);
@@ -97,6 +102,7 @@
 			},
 			template: { content: '', language: 'en' }
 		});
+		messageSocketio.identities = data.questionsData.identities;
 		messageSocketio.createSortedSelection('sortedMessageAnswers', 'creation_date', false);
 		numericalSocketio = new SocketIO<NumericalExtended>(numericalConnection, {
 			snapshot: {
@@ -105,7 +111,6 @@
 			}
 		});
 		numericalSocketio.createSortedSelection('sortedNumericalAnswers', 'creation_date', false);
-		// messageSocketio.createPending();
 	});
 
 	onDestroy(() => {
@@ -145,29 +150,26 @@
 	};
 
 	const submitMessage = () => {
+		if (!pendingMessage) return;
 		metadataError = '';
 		const parsedMetadata = parseMetadataInput(messageMetaData);
 		if (parsedMetadata === null) {
 			return;
 		}
 
-		const body = messageSocketio.pendingEntities[0].content.trim();
+		const body = pendingMessage.content.trim();
 		if (!body) {
 			metadataError = 'Message body is empty.';
 			return;
 		}
 
 		const outgoingMessage: MessageExtended = {
-			...messageSocketio.pendingEntities[0],
-			content: buildMessageContent(parsedMetadata, messageSocketio.pendingEntities[0].content)
+			...pendingMessage,
+			content: buildMessageContent(parsedMetadata, pendingMessage.content)
 		};
-		// TBD: add true access control selection and not just default public read access!
-		messageSocketio.addPendingAccessPolicy(outgoingMessage.id, {
-			public: true,
-			action: Action.READ
-		});
-		messageSocketio.submitEntity(outgoingMessage, questionId, true);
+		messageSocketio.submitEntity(outgoingMessage, questionId, inheritMessageAccess);
 		messageSocketio.createPending();
+		inheritMessageAccess = true;
 		// messageMetaData = '';
 	};
 
@@ -224,12 +226,11 @@
 
 <Heading id="add-an-answer">Add an answer</Heading>
 
-<div class="grid grid-cols-2 gap-2">
+<div class="grid gap-2 md:grid-cols-2">
 	<div class="flex gap-1 text-left">
 		<div class="grow-1">
 			<label class="label-text" for="sharing">
 				<div class="heading-large">Message Answer</div>
-				<div class="label">(currently inherit=true and public=true and publicAccess=read)</div>
 			</label>
 			<input
 				type="text"
@@ -242,13 +243,13 @@
 			{/if}
 
 			<!-- <div class="flex items-end gap-3 "> -->
-			{#if messageSocketio?.pendingEntities[0]}
+			{#if pendingMessage}
 				<textarea
 					class="textarea w-full border border-2 p-2 shadow-inner placeholder:italic"
 					rows="8"
 					placeholder="Add an answer here. Use Enter for a new line."
 					id="sharing"
-					bind:value={messageSocketio.pendingEntities[0].content}></textarea>
+					bind:value={pendingMessage.content}></textarea>
 			{:else}
 				<div class="label text-error">
 					<span class="icon-[svg-spinners--12-dots-scale-rotate] size-6"></span>connecting ...
@@ -259,12 +260,42 @@
 		<button
 			type="button"
 			class="btn-secondary-container btn btn-circle btn-gradient shrink-0 self-end"
-			aria-label="Add Icon Button"
+			aria-label="Send message answer"
+			disabled={!pendingMessage}
 			onclick={submitMessage}
 		>
 			<span class="icon-[tabler--send-2]"></span>
 		</button>
 	</div>
+	{#if pendingMessage}
+		<FormElement title="Message access" extraClasses="max-w-130">
+			{#snippet description()}
+				Choose direct access for this answer. Inherited access from the question is additional.
+			{/snippet}
+			<label class="label mb-2 flex items-center gap-1">
+				<input
+					type="checkbox"
+					class="checkbox checkbox-primary"
+					bind:checked={inheritMessageAccess}
+				/>
+				Inherit access from the question
+			</label>
+			<ul
+				aria-label="New message sharing"
+				class="bg-base-150 max-h-80 overflow-y-auto rounded-lg p-2 shadow-inner"
+			>
+				{#each AccessHandler.createShareOptions(messageSocketio.identities, messageSocketio.accessPolicies[pendingMessage.id]) ?? [] as shareOption (shareOption.identity_id)}
+					<ShareItem
+						resourceId={pendingMessage.id}
+						{shareOption}
+						socketio={messageSocketio}
+						actions={[Action.OWN, Action.WRITE, Action.CONNECT, Action.READ, undefined]}
+						wide
+					/>
+				{/each}
+			</ul>
+		</FormElement>
+	{/if}
 	<!-- <JsonData data={messageSocketio?.getSelectedEntities('sortedMessageAnswers')} /> -->
 </div>
 
@@ -590,8 +621,8 @@
 					cellClass: 'text-center'
 				},
 				{
-					header: text('Access'),
-					cell: value(() => '[Access]'),
+					header: text('Your access'),
+					cell: value<MessageExtended>((answer) => messageSocketio.accessRights[answer.id]),
 					headerClass: 'text-center',
 					cellClass: 'text-center'
 				},

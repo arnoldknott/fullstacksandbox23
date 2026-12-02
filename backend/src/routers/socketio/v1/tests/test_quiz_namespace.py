@@ -1,5 +1,6 @@
 """Tests for Quiz SocketIO namespaces (Message, Question, Numerical)."""
 
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -369,6 +370,76 @@ class TestMessage(BaseSocketIOTest):
     _test_data_many = many_test_messages
     _test_data_update = message_update_data
     _parent_model = Question
+
+    @pytest.mark.anyio
+    async def test_confidential_updates_broadcast_fresh_dates_to_all_subscribers(
+        self, socketio_test_client
+    ):
+        """Selecting and releasing a paragraph refreshes sorting metadata for every reader."""
+        writer = await socketio_test_client(client_config=self.client_config())
+        reader = await socketio_test_client(client_config=self.client_config())
+        try:
+            for connection in (writer, reader):
+                await connection.connect(
+                    query_parameters={
+                        "request-access-data": "true",
+                        "data-on-connect": "false",
+                    }
+                )
+            await writer.client.emit(
+                "submit",
+                {
+                    "payload": {"content": "Declaration paragraph", "confidential": ""},
+                    "access_policies": [{"public": True, "action": "write"}],
+                },
+                namespace=self.namespace_path,
+            )
+            await writer.client.sleep(0.5)
+            resource_id = next(
+                status["id"]
+                for status in writer.responses("status", self.namespace_path)
+                if status.get("success") == "created"
+            )
+            for connection in (writer, reader):
+                await connection.client.emit(
+                    "read", resource_id, namespace=self.namespace_path
+                )
+            await reader.client.sleep(0.5)
+            initial = reader.responses("transferred", self.namespace_path)[-1]
+            creation_date = initial["creation_date"]
+            previous_modified_date = initial["last_modified_date"]
+
+            for confidential in ("Alex", ""):
+                counts = [
+                    len(connection.responses("transferred", self.namespace_path))
+                    for connection in (writer, reader)
+                ]
+                await writer.client.emit(
+                    "submit",
+                    {"payload": {"id": resource_id, "confidential": confidential}},
+                    namespace=self.namespace_path,
+                )
+                await reader.client.sleep(0.5)
+                async with MessageCRUD() as crud:
+                    metadata = await crud.logging_crud.read_entity_metadata(
+                        [UUID(resource_id)]
+                    )
+                modified_date = metadata[UUID(resource_id)]["last_modified_date"]
+                assert modified_date is not None
+                for connection, count in zip((writer, reader), counts):
+                    transfers = connection.responses("transferred", self.namespace_path)
+                    assert len(transfers) == count + 1
+                    updated = transfers[-1]
+                    assert updated["confidential"] == confidential
+                    assert updated["creation_date"] == creation_date
+                    assert updated["last_modified_date"] == modified_date.isoformat()
+                    assert datetime.fromisoformat(
+                        updated["last_modified_date"]
+                    ) > datetime.fromisoformat(previous_modified_date)
+                previous_modified_date = modified_date.isoformat()
+        finally:
+            await writer.client.disconnect()
+            await reader.client.disconnect()
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("public_action", [Action.write, Action.read])

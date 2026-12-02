@@ -803,6 +803,32 @@ class AccessLoggingCRUD:
             .scalar_subquery()
         )
 
+    @staticmethod
+    def last_modified_date_expression(entity_id_column: Any) -> Any:
+        """Returns the latest successful write date, falling back to creation."""
+        action_column = cast(Any, AccessLog.action)
+        status_code_column = cast(Any, AccessLog.status_code)
+        creation_date = func.min(AccessLog.time).filter(
+            action_column == Action.own,
+            status_code_column == 201,
+        )
+        last_write_date = func.max(AccessLog.time).filter(
+            action_column == Action.write,
+            status_code_column == 200,
+        )
+        return (
+            select(func.coalesce(last_write_date, creation_date))
+            .where(
+                AccessLog.resource_id == entity_id_column,
+                or_(
+                    and_(action_column == Action.own, status_code_column == 201),
+                    and_(action_column == Action.write, status_code_column == 200),
+                ),
+            )
+            .correlate_except(AccessLog)
+            .scalar_subquery()
+        )
+
     async def read_cursor(self) -> int:
         """Returns the latest access-log identifier for snapshot handoff."""
         response = await self._session().exec(select(func.max(AccessLog.id)))

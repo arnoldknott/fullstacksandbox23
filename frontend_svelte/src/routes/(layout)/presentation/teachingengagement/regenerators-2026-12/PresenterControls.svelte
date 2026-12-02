@@ -25,7 +25,8 @@
 	const slideInputs: Record<string, InputQuestion> = {
 		'context-map': 'regenerators-places',
 		'inspiration-books': 'regenerators-books',
-		'comments-and-questions': 'regenerators-comments'
+		'comments-and-questions': 'regenerators-comments',
+		declaration: 'regenerators-declaration'
 	};
 
 	const setPresentationState = (inputQuestion: InputQuestion | null) => {

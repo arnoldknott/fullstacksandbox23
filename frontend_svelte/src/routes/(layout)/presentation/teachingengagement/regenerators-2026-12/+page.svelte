@@ -2,6 +2,8 @@
 	import Icon from '@iconify/svelte';
 	import type { RevealApi } from 'reveal.js';
 	import { getContext, onDestroy, onMount } from 'svelte';
+	import { flip } from 'svelte/animate';
+	import { crossfade } from 'svelte/transition';
 
 	import { page } from '$app/state';
 	import RevealJs, { toggleOnFragment } from '$components/RevealJS.svelte';
@@ -13,6 +15,8 @@
 	import type { PageData } from './$types';
 	import CardOverlay from './CardOverlay.svelte';
 	import ChatBubble from './ChatBubble.svelte';
+	import CommentAnswer from './CommentAnswer.svelte';
+	import CommentInput from './CommentInput.svelte';
 	import Comments from './Comments.svelte';
 	import DivergingStackedChart from './DivergingStackedChart.svelte';
 	import FramedSlide from './FramedSlide.svelte';
@@ -22,6 +26,7 @@
 	import MotivationTable from './MotivationTable.svelte';
 	import NameCloud from './NameCloud.svelte';
 	import NameInput from './NameInput.svelte';
+	import NewEntriesIndicator from './NewEntriesIndicator.svelte';
 	import Notification from './Notification.svelte';
 	import Overview from './Overview.svelte';
 	import PresenterControls from './PresenterControls.svelte';
@@ -46,12 +51,16 @@
 	let booksQuestion = $derived(
 		data.payload.questions.find((question) => question.question === 'regenerators-books')
 	);
+	let declarationQuestion = $derived(
+		data.payload.questions.find((question) => question.question === 'regenerators-declaration')
+	);
 	let commentsQuestion = $derived(
 		data.payload.questions.find((question) => question.question === 'regenerators-comments')
 	);
 	let socketioNames: SocketIO<MessageExtended> = $state()!;
 	let socketioPlaces: SocketIO<MessageExtended> = $state()!;
 	let socketioBooks: SocketIO<MessageExtended> = $state()!;
+	let socketioDeclaration: SocketIO<MessageExtended> = $state()!;
 	let socketioComments: SocketIO<MessageExtended> = $state()!;
 	let socketioPresenterState = $state<SocketIO<QuestionExtended>>();
 
@@ -130,6 +139,24 @@
 			);
 			socketioBooks.createSortedSelection('sortedBooksAnswers', 'creation_date', false);
 		}
+		if (declarationQuestion?.id) {
+			socketioDeclaration = new SocketIO<MessageExtended>(
+				{
+					namespace: '/message',
+					parentId: declarationQuestion?.id,
+					queryParams: { 'request-access-data': true }
+				},
+				{
+					snapshot: data.payload.declarationSnapshot,
+					template: { content: '', language: 'en' }
+				}
+			);
+			socketioDeclaration.createSortedSelection(
+				'sortedDeclarationAnswers',
+				'last_modified_date',
+				true
+			);
+		}
 		if (commentsQuestion?.id) {
 			socketioComments = new SocketIO<MessageExtended>(
 				{
@@ -145,6 +172,18 @@
 			socketioComments.createSortedSelection('sortedCommentsAnswers', 'creation_date', false);
 		}
 	});
+
+	let declarationParagraphs = $derived(
+		socketioDeclaration?.getSelectedEntities('sortedDeclarationAnswers') ?? []
+	);
+	let declarationParagraphsSelected = $derived(
+		declarationParagraphs.filter((paragraph) => paragraph.confidential)
+	);
+	let declarationParagraphsUnselected = $derived(
+		declarationParagraphs.filter((paragraph) => !paragraph.confidential)
+	);
+	let selectedDeclarationList = $state<HTMLUListElement>();
+	const [sendCrossfade, receiveCrossfade] = crossfade({ duration: 600 });
 
 	onDestroy(() => {
 		socketioPresenterState?.client.disconnect();
@@ -2067,14 +2106,115 @@
 			class="shadow-base-shadow h-auto w-3/4 self-center rounded-4xl shadow-lg"
 		/>
 	</FramedSlide>
-	<FramedSlide part="bonfire" hideProgressBar>
-		<!-- <div class="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] items-center gap-6"> -->
-		<video
-			class="shadow-base-shadow max-h-full w-2/5 self-center rounded-4xl object-fill shadow-lg"
-			controls
-			src="/teachingengagement/bonfire.mp4"><track default kind="captions" /></video
-		>
-		<!-- </div> -->
+	<FramedSlide part="declaration" title="Declaration of Decolonizing Education">
+		<div class="mb-8 grid h-full min-h-0 grid-cols-3 grid-rows-[minmax(0,1fr)] items-center gap-6">
+			<div class="flex h-full items-center justify-center">
+				<video
+					class="shadow-base-shadow max-h-full w-4/5 self-center rounded-4xl object-fill shadow-lg"
+					controls
+					loop
+					src="/teachingengagement/bonfire.mp4"><track default kind="captions" /></video
+				>
+			</div>
+			<div class="relative flex h-full min-h-0 w-full min-w-0 flex-col">
+				<div class="shrink-0 text-4xl font-semibold">Our Reading of the Declaration:</div>
+				<ul
+					bind:this={selectedDeclarationList}
+					class="ml-0! min-h-0 w-full flex-1 list-none overflow-y-scroll"
+				>
+					<!-- <li class="title mt-5">
+						<div class="text-3xl font-semibold">Our Reading of the Declaration:</div>
+					</li> -->
+					{#each declarationParagraphsSelected as paragraph (paragraph)}
+						<li class="title" animate:flip={{ duration: 600 }}>
+							<button
+								class="w-full"
+								onclick={() => {
+									socketioDeclaration.submitEntity({
+										...paragraph,
+										confidential: ''
+									});
+									declarationParagraphsSelected = declarationParagraphsSelected.filter(
+										(i) => i !== paragraph
+									);
+									declarationParagraphsUnselected.push(paragraph);
+								}}
+								in:receiveCrossfade={{ key: paragraph, duration: 600 }}
+								out:sendCrossfade={{ key: paragraph, duration: 600 }}
+							>
+								<CommentAnswer name={paragraph.confidential || 'Anonymous'} index={2} noVotes>
+									{paragraph.content}
+								</CommentAnswer>
+							</button>
+						</li>
+					{/each}
+				</ul>
+				<NewEntriesIndicator
+					entries={declarationParagraphsSelected}
+					list={selectedDeclarationList}
+				/>
+			</div>
+			<div class="flex h-full min-h-0 w-full min-w-0 flex-col">
+				<div class="shrink-0 text-4xl font-semibold">
+					Which paragraph would you like to read for us?
+					<div class="title shrink-0">(Select by clicking on it)</div>
+				</div>
+				<ul class="ml-0! min-h-0 w-full flex-1 list-none overflow-y-scroll">
+					<!-- <li class="title mt-5">
+						<div class="text-3xl font-semibold">Which paragraph would you like to read for us?</div>
+						<div class="title">(Select by clicking on it)</div>
+					 </li> -->
+					{#each declarationParagraphsUnselected as paragraph (paragraph)}
+						<li class="title" animate:flip={{ duration: 600 }}>
+							<button
+								class="w-full"
+								onclick={() => {
+									socketioDeclaration.submitEntity({
+										...paragraph,
+										confidential: submittedName || 'Anonymous'
+									});
+									declarationParagraphsUnselected = declarationParagraphsUnselected.filter(
+										(i) => i !== paragraph
+									);
+									declarationParagraphsSelected.push(paragraph);
+								}}
+								in:receiveCrossfade={{ key: paragraph, duration: 600 }}
+								out:sendCrossfade={{ key: paragraph, duration: 600 }}
+							>
+								<CommentAnswer index={1} noVotes>
+									{paragraph.content}
+								</CommentAnswer>
+								<!-- {paragraph.content} by {paragraph.confidential} -->
+							</button>
+						</li>
+					{/each}
+					<li class="title mt-5 mb-10">
+						<div class="text-3xl font-semibold">What can you no longer accept?</div>
+						<p>
+							Share your comment and I will add our collected comments and a link to this slide as a
+							gesture of reciprocity to the original declaration.
+						</p>
+						<CommentInput
+							socketio={socketioDeclaration}
+							name={submittedName}
+							declaration
+							label="I can no longer accept a narrative ..."
+						/>
+					</li>
+				</ul>
+			</div>
+		</div>
+		{#snippet footerRight()}
+			<div class="text-right text-xl">
+				Declaration draft for comments: Manish Jain from
+				<a
+					href="https://shikshantar.org/initiatives/walkouts-network/declaration-decolonizing-education-draft-comments"
+					class="link link-animated"
+				>
+					https://shikshantar.org
+				</a>, 🙏 to Maja for reading it to me on a tree trunk.
+			</div>
+		{/snippet}
 	</FramedSlide>
 	<FramedSlide part="comments-and-questions" hideProgressBar>
 		{#if commentsQuestion}

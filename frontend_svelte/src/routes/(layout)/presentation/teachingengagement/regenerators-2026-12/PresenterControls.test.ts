@@ -69,7 +69,8 @@ describe('Presenter controls', () => {
 	test.each([
 		['context-map', 'regenerators-presentation-state-places'],
 		['inspiration-books', 'regenerators-presentation-state-books'],
-		['comments-and-questions', 'regenerators-presentation-state-comments']
+		['comments-and-questions', 'regenerators-presentation-state-comments'],
+		['declaration', 'regenerators-presentation-state-declaration']
 	])('Reset appears after publishing %s from the reset state', async (slideId, nextState) => {
 		const { socketio, showSlide, rerender } = renderControls({
 			stateQuestion: 'regenerators-presentation-state-'
@@ -199,18 +200,27 @@ describe('Presenter controls', () => {
 			expect(socketio.submitEntity).toHaveBeenLastCalledWith(
 				expect.objectContaining({ question: 'regenerators-presentation-state-comments' })
 			);
+			await showSlide('declaration');
+			await showSlide('declaration');
+			expect(socketio.submitEntity).toHaveBeenCalledTimes(4);
+			expect(socketio.submitEntity).toHaveBeenLastCalledWith(
+				expect.objectContaining({ question: 'regenerators-presentation-state-declaration' })
+			);
 			await showSlide('context-courses');
 			await showSlide('inspiration-others');
 			await showSlide('inspiration-change');
 			await showSlide('welcome');
-			expect(socketio.submitEntity).toHaveBeenCalledTimes(3);
+			expect(socketio.submitEntity).toHaveBeenCalledTimes(4);
 		}
 	);
 
-	test('handles opening directly on an interactive slide after Reveal is ready', () => {
-		const { socketio } = renderControls({ slideId: 'context-map' });
+	test.each([
+		['context-map', 'regenerators-presentation-state-places'],
+		['declaration', 'regenerators-presentation-state-declaration']
+	])('handles opening directly on %s after Reveal is ready', (slideId, question) => {
+		const { socketio } = renderControls({ slideId });
 		expect(socketio.submitEntity).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ question: 'regenerators-presentation-state-places' })
+			expect.objectContaining({ question })
 		);
 	});
 

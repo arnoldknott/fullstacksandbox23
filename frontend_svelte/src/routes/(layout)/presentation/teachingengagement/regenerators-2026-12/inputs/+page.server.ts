@@ -19,13 +19,26 @@ export const load: PageServerLoad = async ({ url }) => {
 	const state = stateQuestion
 		? await backendAPI.getEntity<QuestionExtended>(null, `/quiz/question/${stateQuestion.id}`)
 		: undefined;
-	const commentsQuestion = questions.find((question) => question.question.includes('comments'));
-	const commentsSnapshot = commentsQuestion?.id
-		? await backendAPI.getSnapshot<MessageExtended>(
-				null,
-				`/quiz/message/snapshot?parent-id=${encodeURIComponent(commentsQuestion?.id)}&include=creation-date&sort=creation-date&direction=desc`
-			)
-		: { entities: [] as MessageExtended[], cursor: 0 };
+	const declarationQuestion = questions.find(
+		(question) => question.question === 'regenerators-declaration'
+	);
+	const commentsQuestion = questions.find(
+		(question) => question.question === 'regenerators-comments'
+	);
+	const [declarationSnapshot, commentsSnapshot] = await Promise.all([
+		declarationQuestion?.id
+			? backendAPI.getSnapshot<MessageExtended>(
+					null,
+					`/quiz/message/snapshot?parent-id=${encodeURIComponent(declarationQuestion?.id ?? '')}&include=creation-date&include=last-modified-date&sort=last-modified-date&direction=asc`
+				)
+			: { entities: [] as MessageExtended[], cursor: 0 },
+		commentsQuestion?.id
+			? backendAPI.getSnapshot<MessageExtended>(
+					null,
+					`/quiz/message/snapshot?parent-id=${encodeURIComponent(commentsQuestion?.id)}&include=creation-date&sort=creation-date&direction=desc`
+				)
+			: { entities: [] as MessageExtended[], cursor: 0 }
+	]);
 	return {
 		presentationUrl,
 		inputQuestions: Object.fromEntries(
@@ -35,6 +48,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			])
 		),
 		stateSnapshot: { entities: state ? [state.entity] : [], cursor: state?.cursor ?? 0 },
+		declarationSnapshot: declarationSnapshot,
 		commentsSnapshot: commentsSnapshot
 	};
 };

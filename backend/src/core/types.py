@@ -126,6 +126,7 @@ class CollectionSort(str, Enum):
     """Supported sort fields for collection reads."""
 
     creation_date = "creation-date"
+    last_modified_date = "last-modified-date"
 
 
 class SortDirection(str, Enum):

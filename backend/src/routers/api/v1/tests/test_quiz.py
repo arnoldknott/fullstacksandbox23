@@ -1,15 +1,19 @@
 """Tests for Quiz, Question, Message and Numerical API endpoints."""
 
+from datetime import datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
+from sqlmodel import col, delete
 
 from core.databases import get_async_session
 from core.encryption import is_encryption_envelope
+from core.types import Action
 from crud.access import ResourceHierarchyCRUD
 from crud.quiz import MessageCRUD, NumericalCRUD, QuestionCRUD
+from models.access import AccessLog
 from models.presentation import Presentation
 from models.quiz import Message, Numerical, Question
 from routers.api.v1.tests.base import BaseTest
@@ -387,6 +391,108 @@ class TestMessage(BaseTest):
     # Hierarchical routing (Message requires parent Question)
     _hierarchical_router_path = "/api/v1/quiz/question/{parent_id}/message/"
     _parent_model = Question
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("direction", ["asc", "desc"])
+    @pytest.mark.parametrize("include_metadata", [True, False])
+    @pytest.mark.parametrize(
+        "mocked_provide_http_token_payload", [None, token_user1_read], indirect=True
+    )
+    async def test_snapshot_sorts_by_last_modified_date(
+        self,
+        direction,
+        include_metadata,
+        mocked_provide_http_token_payload,
+        access_to_one_parent,
+        add_many_test_resources,
+        add_one_test_access_policy,
+    ):
+        """Sort authorized children by successful writes with stable ties and nulls last."""
+        parent_id = await access_to_one_parent(Question, token_admin_read_write)
+        messages = await add_many_test_resources(
+            MessageCRUD,
+            [{"content": f"Paragraph {index}"} for index in range(5)],
+            token_admin_read_write,
+            parent_id=parent_id,
+        )
+        for message in messages[:4]:
+            await self._add_public_read_policy(message.id, add_one_test_access_policy)
+        other_parent_id = await access_to_one_parent(Question, token_admin_read_write)
+        other_messages = await add_many_test_resources(
+            MessageCRUD,
+            [{"content": "Another declaration"}],
+            token_admin_read_write,
+            parent_id=other_parent_id,
+        )
+        await self._add_public_read_policy(
+            other_messages[0].id, add_one_test_access_policy
+        )
+
+        start = datetime(2026, 9, 1)
+        async with await get_async_session() as session:
+            await session.exec(
+                delete(AccessLog).where(
+                    col(AccessLog.resource_id).in_([message.id for message in messages])
+                )
+            )
+            # The fourth paragraph represents an entity without timestamp logs.
+            session.add_all(
+                [
+                    AccessLog(
+                        resource_id=message.id,
+                        action=Action.own,
+                        status_code=201,
+                        time=start + timedelta(days=index),
+                    )
+                    for index, message in enumerate(messages)
+                    if index != 3
+                ]
+            )
+            session.add_all(
+                [
+                    AccessLog(
+                        resource_id=messages[index].id,
+                        action=action,
+                        status_code=status,
+                        time=start + timedelta(days=day),
+                    )
+                    for index, action, status, day in [
+                        (0, Action.write, 200, 3),
+                        (0, Action.write, 200, 4),
+                        (2, Action.write, 200, 4),
+                        (1, Action.write, 403, 5),
+                        (1, Action.read, 200, 6),
+                    ]
+                ]
+            )
+            await session.commit()
+
+        params = [
+            ("parent-id", str(parent_id)),
+            ("sort", "last-modified-date"),
+            ("direction", direction),
+        ]
+        if include_metadata:
+            params.append(("include", "last-modified-date"))
+        response = await self.async_client.get(
+            f"{self.router_path}snapshot", params=params
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.headers["X-Entity-Cursor"].isdigit()
+        # The fixture returns messages by ascending identifier, including the tie.
+        expected = [messages[1], messages[0], messages[2], messages[3]]
+        if direction == "desc":
+            expected = [messages[0], messages[2], messages[1], messages[3]]
+        items = response.json()
+        assert [item["id"] for item in items] == [
+            str(message.id) for message in expected
+        ]
+        if include_metadata:
+            dates = {item["id"]: item["last_modified_date"] for item in items}
+            assert dates[str(messages[1].id)] == (start + timedelta(days=1)).isoformat()
+            assert dates[str(messages[0].id)] == dates[str(messages[2].id)]
+            assert dates[str(messages[3].id)] is None
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(

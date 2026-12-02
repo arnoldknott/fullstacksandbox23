@@ -132,9 +132,9 @@
 		>
 			{#if thisContent >= 0 || title}
 				<div
-					class="relative mr-[600px] h-[100px] flex-shrink-0 text-7xl {debug
-						? 'border-4 border-blue-800'
-						: ''} p-1"
+					class="relative {hideProgressBar
+						? 'mr-[600px]'
+						: ''} h-[100px] flex-shrink-0 text-7xl {debug ? 'border-4 border-blue-800' : ''} p-1"
 				>
 					<div class="text-{color} text-left font-bold">
 						{title || content.find((item) => item.part === part)?.title}
