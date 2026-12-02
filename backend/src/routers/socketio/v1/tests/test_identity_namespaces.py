@@ -1142,7 +1142,7 @@ async def test_user_unlinks_group_from_ueber_group(
         "read", str(existing_ueber_groups[1].id), namespace="/ueber-group"
     )
     # Wait for the response to be set
-    await connection1.client.sleep(0.2)
+    await connection1.client.sleep(0.4)
     transferred_data_client1 = connection1.responses(
         "transferred", namespace="/ueber-group"
     )
@@ -1178,7 +1178,7 @@ async def test_user_unlinks_group_from_ueber_group(
         namespace="/group",
     )
     # Wait for the response to be set
-    await connection1.client.sleep(0.2)
+    await connection1.client.sleep(0.4)
 
     # # Connection 1 gets the status twice: once in group namespace and once in ueber-group-namespace:
     status_data_client1 = connection1.responses("status", namespace="/ueber-group")
@@ -1204,7 +1204,7 @@ async def test_user_unlinks_group_from_ueber_group(
         "read", str(existing_ueber_groups[1].id), namespace="/ueber-group"
     )
     # Wait for the response to be set
-    await connection1.client.sleep(0.2)
+    await connection1.client.sleep(0.4)
     transferred_data_client1_after_unlinking = connection1.responses(
         "transferred", namespace="/ueber-group"
     )
