@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { goto } from '$app/navigation';
@@ -12,6 +12,12 @@ import type { PageData } from './$types';
 
 const mock = vi.hoisted(() => ({
 	state: undefined as { entities: (QuestionExtended | MessageExtended)[] } | undefined,
+	declaration: undefined as
+		| {
+				entities: (QuestionExtended | MessageExtended)[];
+				client: { disconnect: ReturnType<typeof vi.fn> };
+		  }
+		| undefined,
 	comments: undefined as { entities: (QuestionExtended | MessageExtended)[] } | undefined,
 	configurations: [] as Array<{ submitOnly?: boolean; snapshot?: unknown }>,
 	createSortedSelection: vi.fn(),
@@ -41,6 +47,8 @@ vi.mock('$app/navigation', () => ({
 	})
 }));
 vi.mock('svelte/transition', () => ({
+	crossfade: () => [() => () => ({ duration: 0 }), () => () => ({ duration: 0 })],
+	fade: () => ({ duration: 0 }),
 	fly: () => ({ duration: 0 }),
 	slide: () => ({ duration: 0 })
 }));
@@ -87,6 +95,7 @@ vi.mock('$lib/socketio.svelte', () => ({
 			mock.configurations.push(configuration);
 			this.entities = configuration.snapshot?.entities ?? [];
 			if (connection.namespace === '/question') mock.state = this;
+			if (connection.parentId === 'declaration-question') mock.declaration = this;
 			if (connection.parentId === 'comments-question') mock.comments = this;
 		}
 		createSortedSelection = mock.createSortedSelection;
@@ -106,7 +115,8 @@ vi.mock('$lib/socketio.svelte', () => ({
 
 function renderInputs(
 	stateQuestion = 'regenerators-presentation-state-comments',
-	comments: MessageExtended[] = []
+	comments: MessageExtended[] = [],
+	declaration: MessageExtended[] = []
 ) {
 	const question = {
 		id: 'state-question',
@@ -120,10 +130,12 @@ function renderInputs(
 				'regenerators-names': 'names-question',
 				'regenerators-places': 'map-question',
 				'regenerators-books': 'books-question',
-				'regenerators-comments': 'comments-question'
+				'regenerators-comments': 'comments-question',
+				'regenerators-declaration': 'declaration-question'
 			},
 			stateSnapshot: { entities: [question], cursor: 42 },
-			commentsSnapshot: { entities: comments, cursor: 43 }
+			commentsSnapshot: { entities: comments, cursor: 43 },
+			declarationSnapshot: { entities: declaration, cursor: 44 }
 		} as unknown as PageData
 	});
 }
@@ -131,6 +143,7 @@ function renderInputs(
 beforeEach(() => {
 	mock.state = undefined;
 	mock.comments = undefined;
+	mock.declaration = undefined;
 	mock.configurations = [];
 	mock.createSortedSelection.mockClear();
 	mock.getSelectedEntities.mockClear();
@@ -304,7 +317,7 @@ describe('Mobile inputs page', () => {
 		expect(screen.getByLabelText('Name:')).toHaveValue('Sam');
 	});
 
-	test.each(['names', 'places', 'books', 'comments'])(
+	test.each(['names', 'places', 'books', 'comments', 'declaration'])(
 		'opens comments manually during the %s step and cancels without submitting or navigating',
 		async (step) => {
 			page.url.searchParams.set('input', `regenerators-${step}`);
@@ -448,7 +461,7 @@ describe('Mobile inputs page', () => {
 					snapshot: { entities: [comment], cursor: 43 }
 				})
 			);
-			expect(mock.createSortedSelection).toHaveBeenCalledExactlyOnceWith(
+			expect(mock.createSortedSelection).toHaveBeenCalledWith(
 				'sortedCommentsAnswers',
 				'creation_date',
 				false
@@ -539,6 +552,198 @@ describe('Mobile inputs page', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Next input' }));
 		expect(page.url.searchParams.get('input')).toBe('regenerators-comments');
 	});
+
+	test('follows declaration state changes, supports navigation back, and locks it when the presenter returns to comments', async () => {
+		renderInputs();
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		mock.state!.entities = [
+			{ ...mock.state!.entities[0], question: 'regenerators-presentation-state-declaration' }
+		];
+		await vi.waitFor(() =>
+			expect(page.url.searchParams.get('input')).toBe('regenerators-declaration')
+		);
+		expect(page.url.searchParams.get('debug')).toBe('true');
+		expect(screen.getByText('Our Reading of the Declaration:')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Next input' })).toBeDisabled();
+		await fireEvent.click(screen.getByRole('button', { name: 'Previous input' }));
+		await vi.waitFor(() =>
+			expect(page.url.searchParams.get('input')).toBe('regenerators-comments')
+		);
+		expect(screen.getByRole('button', { name: 'Next input' })).toBeEnabled();
+		await fireEvent.click(screen.getByRole('button', { name: 'Next input' }));
+		await vi.waitFor(() =>
+			expect(page.url.searchParams.get('input')).toBe('regenerators-declaration')
+		);
+		mock.state!.entities = [
+			{ ...mock.state!.entities[0], question: 'regenerators-presentation-state-comments' }
+		];
+		await vi.waitFor(() =>
+			expect(page.url.searchParams.get('input')).toBe('regenerators-comments')
+		);
+		expect(screen.queryByText('Our Reading of the Declaration:')).not.toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Next input' })).toBeDisabled();
+	});
+
+	test.each(['Alex', ''])(
+		'selects and releases declaration paragraphs as participant %j',
+		async (name) => {
+			const paragraph = {
+				id: 'paragraph',
+				content: 'Education belongs to everyone.',
+				confidential: '',
+				language: 'en'
+			} as MessageExtended;
+			page.url.searchParams.set('input', 'regenerators-declaration');
+			renderInputs('regenerators-presentation-state-declaration', [], [paragraph]);
+			await fireEvent.input(screen.getByLabelText('Name:'), { target: { value: name } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+			mock.submitted.mockClear();
+			const [selected, available] = within(screen.getByRole('main')).getAllByRole('list');
+			expect(within(available).getByText(paragraph.content)).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: '+1' })).not.toBeInTheDocument();
+			await fireEvent.click(within(available).getByRole('button', { name: paragraph.content }));
+			expect(mock.submitted).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					id: paragraph.id,
+					content: paragraph.content,
+					confidential: name || 'Anonymous'
+				}),
+				undefined
+			);
+			mock.declaration!.entities = [{ ...paragraph, confidential: name || 'Anonymous' }];
+			await vi.waitFor(() =>
+				expect(within(selected).getByText(`${name || 'Anonymous'}:`)).toBeInTheDocument()
+			);
+			expect(within(selected).getByText(paragraph.content)).toBeInTheDocument();
+			expect(within(available).queryByText(paragraph.content)).not.toBeInTheDocument();
+			await fireEvent.click(
+				within(selected).getByRole('button', { name: new RegExp(paragraph.content) })
+			);
+			expect(mock.submitted).toHaveBeenLastCalledWith(
+				expect.objectContaining({ id: paragraph.id, content: paragraph.content, confidential: '' }),
+				undefined
+			);
+			mock.declaration!.entities = [{ ...paragraph, confidential: '' }];
+			await vi.waitFor(() =>
+				expect(within(available).getByText(paragraph.content)).toBeInTheDocument()
+			);
+			expect(within(selected).queryByText(paragraph.content)).not.toBeInTheDocument();
+		}
+	);
+
+	test('shows new left-column entries until that list is scrolled and lets the arrow scroll down', async () => {
+		const initial = {
+			id: 'initial',
+			content: 'Initial paragraph',
+			confidential: 'Sam'
+		} as MessageExtended;
+		const added = {
+			id: 'added',
+			content: 'New paragraph',
+			confidential: 'Alex'
+		} as MessageExtended;
+		page.url.searchParams.set('input', 'regenerators-declaration');
+		renderInputs('regenerators-presentation-state-declaration', [], [initial]);
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		const [selected, available] = within(screen.getByRole('main')).getAllByRole('list');
+		expect(
+			screen.queryByRole('button', { name: 'Scroll to new declaration entries' })
+		).not.toBeInTheDocument();
+
+		mock.declaration!.entities = [initial, added];
+		const arrow = await screen.findByRole('button', { name: 'Scroll to new declaration entries' });
+		await fireEvent.scroll(available);
+		expect(arrow).toBeInTheDocument();
+		await fireEvent.scroll(selected);
+		await vi.waitFor(() => expect(arrow).not.toBeInTheDocument());
+
+		mock.declaration!.entities = [{ ...initial, confidential: 'Jo' }, added];
+		await vi.waitFor(() => expect(within(selected).getByText('Jo:')).toBeInTheDocument());
+		expect(
+			screen.queryByRole('button', { name: 'Scroll to new declaration entries' })
+		).not.toBeInTheDocument();
+
+		const scrollTo = vi.fn();
+		selected.scrollTo = scrollTo;
+		Object.defineProperty(selected, 'scrollHeight', { configurable: true, value: 800 });
+		mock.declaration!.entities = [
+			initial,
+			added,
+			{ ...added, id: 'latest', content: 'Latest paragraph' }
+		];
+		await fireEvent.click(
+			await screen.findByRole('button', { name: 'Scroll to new declaration entries' })
+		);
+		expect(scrollTo).toHaveBeenCalledWith({ top: 800, behavior: 'smooth' });
+		await vi.waitFor(() =>
+			expect(
+				screen.queryByRole('button', { name: 'Scroll to new declaration entries' })
+			).not.toBeInTheDocument()
+		);
+	});
+
+	test('hydrates declaration paragraphs, receives live selections, and disconnects on unmount', async () => {
+		const paragraph = {
+			id: 'paragraph',
+			content: 'A shared declaration.',
+			language: 'en',
+			confidential: 'Sam'
+		} as MessageExtended;
+		page.url.searchParams.set('input', 'regenerators-declaration');
+		const { unmount } = renderInputs(
+			'regenerators-presentation-state-declaration',
+			[],
+			[paragraph]
+		);
+		await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+		expect(mock.configurations).toContainEqual(
+			expect.objectContaining({ snapshot: { entities: [paragraph], cursor: 44 } })
+		);
+		expect(mock.createSortedSelection).toHaveBeenCalledWith(
+			'sortedDeclarationAnswers',
+			'last_modified_date',
+			true
+		);
+		const [selected, available] = within(screen.getByRole('main')).getAllByRole('list');
+		expect(within(selected).getByText('Sam:')).toBeInTheDocument();
+		mock.declaration!.entities = [{ ...paragraph, confidential: '' }];
+		await vi.waitFor(() =>
+			expect(within(available).getByText(paragraph.content)).toBeInTheDocument()
+		);
+		expect(within(selected).queryByText(paragraph.content)).not.toBeInTheDocument();
+		expect(mock.submitted).not.toHaveBeenCalled();
+		const disconnect = mock.declaration!.client.disconnect;
+		unmount();
+		expect(disconnect).toHaveBeenCalledOnce();
+	});
+
+	test.each(['Alex', ''])(
+		'submits declaration comments as plain text with participant %j',
+		async (name) => {
+			page.url.searchParams.set('input', 'regenerators-declaration');
+			renderInputs('regenerators-presentation-state-declaration');
+			await fireEvent.input(screen.getByLabelText('Name:'), { target: { value: name } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+			mock.submitted.mockClear();
+			const textarea = screen.getByRole('textbox', {
+				name: 'I can no longer accept a narrative ...'
+			});
+			expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+			await fireEvent.input(textarea, { target: { value: '   ' } });
+			expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+			await fireEvent.input(textarea, { target: { value: 'that excludes our voices.' } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+			expect(mock.submitted).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					content: 'I can no longer accept a narrative that excludes our voices.',
+					confidential: name || 'Anonymous'
+				}),
+				'declaration-question'
+			);
+			expect(textarea).toHaveValue('');
+			expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+		}
+	);
 
 	test('replaces an obsolete link selection with the current input and keeps the footer link', async () => {
 		page.url.searchParams.set('input', 'link');

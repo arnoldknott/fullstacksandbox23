@@ -65,7 +65,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		questionsData: {
 			questions: question,
 			questionCursor: questionSnapshot.cursor,
-			identities,
+			identities: [...new Map(identities.map((identity) => [identity.id, identity])).values()],
 			messages: messageSnapshot.entities,
 			messageCursor: messageSnapshot.cursor,
 			numericals: numericalSnapshot.entities,

@@ -20,6 +20,11 @@ describe('Mobile input state', () => {
 			'https://example.org/presentation/deck/inputs?input=regenerators-comments'
 		],
 		[
+			'https://example.org/presentation/deck#declaration',
+			'regenerators-declaration',
+			'https://example.org/presentation/deck/inputs?input=regenerators-declaration'
+		],
+		[
 			'https://example.org/presentation/deck/qrcode/?input=regenerators-books',
 			null,
 			'https://example.org/presentation/deck/inputs'
@@ -33,6 +38,10 @@ describe('Mobile input state', () => {
 		expect(currentInput('regenerators-presentation-state-places')).toBe('regenerators-places');
 		expect(currentInput('regenerators-presentation-state-books')).toBe('regenerators-books');
 		expect(currentInput('regenerators-presentation-state-comments')).toBe('regenerators-comments');
+		expect(currentInput('regenerators-presentation-state-declaration')).toBe(
+			'regenerators-declaration'
+		);
+		expect(currentInput('regenerators-declaration')).toBeUndefined();
 		expect(currentInput('regenerators-books')).toBeUndefined();
 		expect(currentInput('regenerators-presentation-state-unknown')).toBeUndefined();
 	});
@@ -45,6 +54,9 @@ describe('Mobile input state', () => {
 		expect(inputEnabled('regenerators-books', 'regenerators-books')).toBe(true);
 		expect(inputEnabled('regenerators-comments', 'regenerators-books')).toBe(false);
 		expect(inputEnabled('regenerators-books', 'regenerators-places')).toBe(false);
+		expect(inputEnabled('regenerators-declaration', 'regenerators-comments')).toBe(false);
+		expect(inputEnabled('regenerators-declaration', 'regenerators-declaration')).toBe(true);
+		expect(inputEnabled('regenerators-comments', 'regenerators-declaration')).toBe(true);
 		expect(inputEnabled('regenerators-places')).toBe(false);
 		expect(inputEnabled('link')).toBe(false);
 		expect(inputEnabled('link', 'regenerators-comments')).toBe(false);
@@ -61,6 +73,16 @@ describe('Mobile input state', () => {
 		);
 		expect(selectedInput('unknown', 'regenerators-books')).toBe('regenerators-books');
 		expect(selectedInput(null, 'regenerators-books')).toBe('regenerators-books');
+		expect(selectedInput('regenerators-declaration', 'regenerators-declaration')).toBe(
+			'regenerators-declaration'
+		);
+		expect(selectedInput('regenerators-declaration', 'regenerators-comments')).toBe(
+			'regenerators-comments'
+		);
+		expect(selectedInput('regenerators-comments', 'regenerators-declaration')).toBe(
+			'regenerators-comments'
+		);
+		expect(selectedInput(null, 'regenerators-declaration')).toBe('regenerators-declaration');
 		expect(selectedInput(null)).toBeUndefined();
 		expect(selectedInput('link')).toBeUndefined();
 		expect(selectedInput('link', 'regenerators-comments')).toBe('regenerators-comments');

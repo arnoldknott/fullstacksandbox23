@@ -11,18 +11,22 @@
 		socketio,
 		parentId,
 		bookId,
+		declaration,
 		name = $bindable(''),
 		text = $bindable(''),
 		label = '✍️ Type your inputs here...',
+		labelClass = 'text-xl',
 		onsubmit,
 		oncancel
 	}: {
 		socketio?: SocketIO<MessageExtended>;
 		parentId?: string;
 		bookId?: string;
+		declaration?: boolean;
 		name?: string;
 		text?: string;
 		label?: string;
+		labelClass?: string;
 		onsubmit?: () => void;
 		oncancel?: () => void;
 	} = $props();
@@ -34,7 +38,9 @@
 		if (!socketio || !pending || !submissionParentId || !text.trim()) return;
 		pending.content = bookId
 			? JSON.stringify({ bookdid: bookId, comment: text })
-			: JSON.stringify({ votes: 0, comment: text });
+			: declaration
+				? 'I can no longer accept a narrative ' + text
+				: JSON.stringify({ votes: 0, comment: text });
 		pending.confidential = name.trim() || 'Anonymous';
 		socketio.addPendingAccessPolicy(pending.id, { public: true, action: Action.WRITE });
 		socketio.submitEntity(pending, submissionParentId, true);
@@ -54,7 +60,7 @@
 	<NameInput bind:name />
 	<div class="textarea-filled textarea-base-content w-full">
 		<textarea
-			class="textarea min-h-32"
+			class="textarea peer min-h-32"
 			placeholder=""
 			id={inputId}
 			required
@@ -65,7 +71,9 @@
 					submit();
 				}
 			}}></textarea>
-		<label class="textarea-filled-label text-xl" for={inputId}>{label}</label>
+		<label class={['textarea-filled-label peer-focus:opacity-40', labelClass]} for={inputId}
+			>{label}</label
+		>
 	</div>
 	<div class="-mt-3 text-right">
 		{#if oncancel}

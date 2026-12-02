@@ -8,7 +8,8 @@ export const inputOptions = [
 	{ label: 'Name', question: 'regenerators-names' },
 	{ label: 'Map', question: 'regenerators-places' },
 	{ label: 'Book', question: 'regenerators-books' },
-	{ label: 'Comment', question: 'regenerators-comments' }
+	{ label: 'Comment', question: 'regenerators-comments' },
+	{ label: 'Declaration', question: 'regenerators-declaration' }
 ] as const;
 
 export type InputQuestion = (typeof inputOptions)[number]['question'];

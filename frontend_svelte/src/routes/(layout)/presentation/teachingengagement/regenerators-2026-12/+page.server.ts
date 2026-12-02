@@ -19,6 +19,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		namesSnapshot: { entities: [] as MessageExtended[], cursor: 0 },
 		placesSnapshot: { entities: [] as MessageExtended[], cursor: 0 },
 		booksSnapshot: { entities: [] as MessageExtended[], cursor: 0 },
+		declarationSnapshot: { entities: [] as MessageExtended[], cursor: 0 },
 		commentsSnapshot: { entities: [] as MessageExtended[], cursor: 0 },
 		qualitativeFeedbackSnapshot: { entities: [] as MessageExtended[], cursor: 0 }
 	};
@@ -41,6 +42,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		const booksQuestion = payload.questions.find(
 			(question) => question.question === 'regenerators-books'
 		);
+		const declarationQuestion = payload.questions.find(
+			(question) => question.question === 'regenerators-declaration'
+		);
 		const commentsQuestion = payload.questions.find(
 			(question) => question.question === 'regenerators-comments'
 		);
@@ -53,6 +57,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			payload.namesSnapshot,
 			payload.placesSnapshot,
 			payload.booksSnapshot,
+			payload.declarationSnapshot,
 			payload.commentsSnapshot,
 			payload.qualitativeFeedbackSnapshot
 		] = await Promise.all([
@@ -92,6 +97,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 				? backendAPI.getSnapshot<MessageExtended>(
 						null,
 						`/quiz/message/snapshot?parent-id=${encodeURIComponent(booksQuestion?.id)}&include=creation-date&sort=creation-date&direction=desc`
+					)
+				: Promise.resolve({ entities: [] as MessageExtended[], cursor: 0 }),
+			declarationQuestion?.id
+				? backendAPI.getSnapshot<MessageExtended>(
+						null,
+						`/quiz/message/snapshot?parent-id=${encodeURIComponent(declarationQuestion?.id)}&include=creation-date&include=last-modified-date&sort=last-modified-date&direction=asc`
 					)
 				: Promise.resolve({ entities: [] as MessageExtended[], cursor: 0 }),
 			commentsQuestion?.id

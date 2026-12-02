@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { IdentityType } from '$lib/accessHandler';
+
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	getEntity: vi.fn(),
 	getSnapshot: vi.fn(),
-	getAccessPolicies: vi.fn()
+	getAccessPolicies: vi.fn(),
+	getAllIdentities: vi.fn()
 }));
 
-vi.mock('$lib/server/apis/backendApi', () => ({
-	backendAPI: { ...mocks, getAllIdentities: vi.fn().mockResolvedValue([]) }
-}));
+vi.mock('$lib/server/apis/backendApi', () => ({ backendAPI: mocks }));
 vi.mock('$lib/server/apis/msgraph', () => ({
 	microsoftGraph: { getAttachedTeamsAsIdentities: vi.fn().mockResolvedValue([]) }
 }));
@@ -26,6 +27,8 @@ describe('question setup snapshot', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.getEntity.mockResolvedValue({ entity: { id: 'question-1' }, cursor: 10 });
+		const member = { id: 'user-1', name: 'Group member', type: IdentityType.USER };
+		mocks.getAllIdentities.mockResolvedValue([member, { ...member }]);
 		mocks.getAccessPolicies.mockResolvedValue([
 			{ id: 3, resource_id: 'question-1', action: 'own', public: false },
 			{ id: 1, resource_id: 'message-1', action: 'own', public: false },
@@ -74,7 +77,7 @@ describe('question setup snapshot', () => {
 			{ id: 3, resource_id: 'question-1', action: 'own', public: false }
 		]);
 		expect(result.questionsData.questionCursor).toBe(10);
-		expect(result.questionsData.identities.at(-1)).toMatchObject({ id: 'public' });
+		expect(result.questionsData.identities).toMatchObject([{ id: 'user-1' }, { id: 'public' }]);
 		expect(result.questionsData.messages[0]).toMatchObject({
 			id: 'message-1',
 			access_right: 'own',
