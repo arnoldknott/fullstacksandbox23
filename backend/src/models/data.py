@@ -1,4 +1,4 @@
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Optional
 
 from pydantic import AfterValidator, AnyUrl, FiniteFloat
 from pydantic_extra_types.language_code import LanguageAlpha2
@@ -19,37 +19,37 @@ Text = create_model(
             name="presentations",
             related_entity=ResourceType.presentation,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates=f"texts",
+            back_populates="texts",
         ),
         Relationship(
             name="text_parents",
             related_entity=ResourceType.text,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates=f"texts",
+            back_populates="texts",
         ),
         Relationship(
             name="number_parents",
             related_entity=ResourceType.number,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates=f"texts",
+            back_populates="texts",
         ),
         Relationship(
             name="texts",
             related_entity=ResourceType.text,
             hierarchy_type=RelationshipHierarchyType.parent,
-            back_populates=f"text_parents",
+            back_populates="text_parents",
         ),
         Relationship(
             name="links",
             related_entity=ResourceType.link,
             hierarchy_type=RelationshipHierarchyType.parent,
-            back_populates=f"text_parents",
+            back_populates="text_parents",
         ),
         Relationship(
             name="numbers",
             related_entity=ResourceType.number,
             hierarchy_type=RelationshipHierarchyType.parent,
-            back_populates=f"text_parents",
+            back_populates="text_parents",
         ),
     ],
 )
@@ -70,7 +70,7 @@ Link = create_model(
             name="text_parents",
             related_entity=ResourceType.text,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates=f"links",
+            back_populates="links",
         ),
     ],
 )
@@ -86,31 +86,31 @@ Number = create_model(
             name="presentations",
             related_entity=ResourceType.presentation,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates=f"numbers",
+            back_populates="numbers",
         ),
         Relationship(
             name="text_parents",
             related_entity=ResourceType.text,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates=f"numbers",
+            back_populates="numbers",
         ),
         Relationship(
             name="number_parents",
             related_entity=ResourceType.number,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates=f"numbers",
+            back_populates="numbers",
         ),
         Relationship(
             name="texts",
             related_entity=ResourceType.text,
             hierarchy_type=RelationshipHierarchyType.parent,
-            back_populates=f"number_parents",
+            back_populates="number_parents",
         ),
         Relationship(
             name="numbers",
             related_entity=ResourceType.number,
             hierarchy_type=RelationshipHierarchyType.parent,
-            back_populates=f"number_parents",
+            back_populates="number_parents",
         ),
     ],
 )
