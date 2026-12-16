@@ -12,9 +12,9 @@ from models.demo_resource import DemoResource, DemoResourceExtended, DemoResourc
 from models.identity import Group
 from routers.socketio.v1.base import BaseNamespace, SocketAuthorizationFailedError
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
-from routers.socketio.v1.data import NumberNamespace, TextNamespace
-from crud.data import NumberCRUD, TextCRUD
-from models.data import Number, Text
+from routers.socketio.v1.data import LinkNamespace, NumberNamespace, TextNamespace
+from crud.data import LinkCRUD, NumberCRUD, TextCRUD
+from models.data import Link, Number, Text
 from routers.socketio.v1.identities import GroupNamespace
 from routers.socketio.v1.presentation_namespace import PresentationNamespace
 from routers.socketio.v1.quiz_namespace import MessageNamespace, QuestionNamespace
@@ -32,6 +32,13 @@ from routers.socketio.v1.quiz_namespace import MessageNamespace, QuestionNamespa
             {"content": "updated"},
         ),
         (NumberNamespace, NumberCRUD, Number, {"value": 2}, {"value": 3.5}),
+        (
+            LinkNamespace,
+            LinkCRUD,
+            Link,
+            {"url": "https://example.com/original"},
+            {"url": "https://example.com/updated"},
+        ),
     ],
 )
 async def test_data_socket_mutations_and_parent_scoped_transfers(
@@ -126,7 +133,11 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
     assert len(transferred["hierarchies"]) == 1
     assert transferred["hierarchies"][0]["label"] == "renamed"
     assert transferred["hierarchies"][0]["parent_id"] == str(parent.id)
-    children = transferred["texts"] if model is Text else transferred["numbers"]
+    children = (
+        transferred["texts"]
+        if model is Text
+        else transferred["links"] if model is Link else transferred["numbers"]
+    )
     assert children[0]["id"] == child_id
     if model is Text:
         assert children[0]["confidential"] == "secret"
@@ -205,12 +216,74 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("namespace_type", [TextNamespace, NumberNamespace])
+async def test_link_relationship_change_replays_to_parent_scoped_link_namespace(
+    register_current_user,
+):
+    user = await register_current_user()
+    async with TextCRUD() as crud:
+        parent = await crud.create(Text.Create(content="parent"), user)
+    async with LinkCRUD() as crud:
+        child = await crud.create(Link.Create(url="https://example.com"), user)
+        cursor = await crud.logging_crud.read_cursor()
+
+    async with TextCRUD() as crud:
+        await crud.hierarchy_CRUD(session=crud.session).create(
+            user, parent.id, child.id, inherit=True, label="source"
+        )
+
+    server = SimpleNamespace(
+        emit=AsyncMock(),
+        enter_room=AsyncMock(),
+        leave_room=AsyncMock(),
+        get_session=AsyncMock(return_value={}),
+        save_session=AsyncMock(),
+    )
+    namespace = LinkNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+    namespace._get_session_query_string = AsyncMock(
+        side_effect=lambda _sid, key: str(parent.id) if key == "parent_id" else None
+    )
+
+    result = await namespace.on_subscribe(
+        "sid", {"entity_ids": [str(child.id)], "cursor": cursor}
+    )
+
+    assert result == {"subscribed": [str(child.id)], "rejected": []}
+    replayed = [
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[0] == "transferred"
+    ]
+    assert len(replayed) == 1
+    assert replayed[0]["id"] == str(child.id)
+    assert replayed[0]["hierarchies"] == [
+        {
+            "parent_id": str(parent.id),
+            "child_id": str(child.id),
+            "label": "source",
+            "inherit": True,
+            "order": 1,
+        }
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "namespace_type", [TextNamespace, LinkNamespace, NumberNamespace]
+)
 async def test_anonymous_data_socket_cannot_create_standalone(namespace_type):
     server = SimpleNamespace(emit=AsyncMock())
     namespace = namespace_type(server=server)
     namespace._get_current_user_and_check_guard = AsyncMock(return_value=None)
-    content = {"content": "text"} if namespace_type is TextNamespace else {"value": 2}
+    content = (
+        {"content": "text"}
+        if namespace_type is TextNamespace
+        else (
+            {"url": "https://example.com"}
+            if namespace_type is LinkNamespace
+            else {"value": 2}
+        )
+    )
     await namespace.on_submit("sid", {"payload": content})
     assert server.emit.await_count == 1
     assert server.emit.await_args.args[1]["error"]

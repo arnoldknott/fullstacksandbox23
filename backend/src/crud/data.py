@@ -5,9 +5,9 @@ from fastapi import HTTPException
 from sqlmodel import col
 
 from core.types import CurrentUserData
-from crud.base import BaseCRUD
 from crud.access import ResourceHierarchyCRUD
-from models.data import Number, Text
+from crud.base import BaseCRUD
+from models.data import Link, Number, Text
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ class DataCRUD(BaseCRUD):
             raise HTTPException(
                 status_code=422, detail="Resource identifiers cannot be changed."
             )
-        required = "content" if self.model is Text else "value"
+        required = {Text: "content", Link: "url", Number: "value"}[self.model]
         if required in changes and changes[required] is None:
             logger.warning("Required resource content cannot be null.")
             raise HTTPException(status_code=422, detail=f"{required} cannot be null.")
@@ -52,6 +52,11 @@ class DataCRUD(BaseCRUD):
 class TextCRUD(DataCRUD):
     def __init__(self):
         super().__init__(Text, allow_standalone=True, allow_public_create=True)
+
+
+class LinkCRUD(DataCRUD):
+    def __init__(self):
+        super().__init__(Link, allow_standalone=True, allow_public_create=True)
 
 
 class NumberCRUD(DataCRUD):

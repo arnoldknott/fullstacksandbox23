@@ -255,7 +255,7 @@ class ResourceHierarchy(BaseHierarchyCreate, BaseHierarchy, table=True):
             ResourceType.text,
             ResourceType.number,
         ],
-        ResourceType.text: [ResourceType.text, ResourceType.number],
+        ResourceType.text: [ResourceType.text, ResourceType.link, ResourceType.number],
         ResourceType.number: [ResourceType.text, ResourceType.number],
         # ResourceType.quiz: [ResourceType.question],
         ResourceType.question: [ResourceType.message, ResourceType.numerical],

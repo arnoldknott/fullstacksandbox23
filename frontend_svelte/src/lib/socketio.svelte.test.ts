@@ -85,7 +85,7 @@ beforeAll(async () => {
 		});
 	});
 
-	for (const namespace of ['/demo-resource', '/text', '/number']) {
+	for (const namespace of ['/demo-resource', '/text', '/link', '/number']) {
 		socketioServer.of(namespace).on('connection', async (socket) => {
 			// console.log('✅ Client connected'); // your "life sign"
 			serverSocket = await new Promise<ServerSocket>((resolve) => {
@@ -629,12 +629,32 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
+	const recursiveRelationships = {
+		presentations: [],
+		text_parents: [],
+		number_parents: [],
+		texts: [],
+		numbers: []
+	};
+
 	test.each([
-		['/text', { content: 'Example', confidential: 'private' }],
-		['/number', { value: 42 }]
+		{
+			namespace: '/text',
+			fields: { content: 'Example', confidential: 'private' },
+			relationships: {
+				...recursiveRelationships,
+				links: [{ id: 'link-1', url: 'https://example.com' }]
+			}
+		},
+		{
+			namespace: '/link',
+			fields: { url: 'https://example.com' },
+			relationships: { text_parents: [{ id: 'text-1', content: 'Example' }] }
+		},
+		{ namespace: '/number', fields: { value: 42 }, relationships: recursiveRelationships }
 	])(
-		'submits editable %s fields without read-only metadata or relationships',
-		async (namespace, fields) => {
+		'submits editable $namespace fields without read-only metadata or relationships',
+		async ({ namespace, fields, relationships }) => {
 			const handler = await SocketioClientHandler.create({ namespace });
 			try {
 				const client = handler.socketioClient;
@@ -647,13 +667,9 @@ describe('SocketIO for DemoResources', () => {
 						hierarchies: [],
 						creation_date: new Date(),
 						last_modified_date: new Date(),
-						presentations: [],
-						text_parents: [],
-						number_parents: [],
-						texts: [],
-						numbers: []
+						...relationships
 					};
-					client.submitEntity(entity as AnyEntityExtended);
+					client.submitEntity(entity);
 					await vi.waitFor(() =>
 						expect(serverMessages).toContainEqual({
 							event: 'submit',
@@ -661,7 +677,7 @@ describe('SocketIO for DemoResources', () => {
 						})
 					);
 					expect(entity.access_right).toBe(Action.OWN);
-					expect(entity.texts).toEqual([]);
+					expect(entity).toMatchObject(relationships);
 				}
 			} finally {
 				handler.disconnect();

@@ -11,7 +11,8 @@ export enum EntityType {
 }
 
 export const namespaceReadOnlyFields: Record<string, readonly string[]> = {
-	'/text': ['presentations', 'text_parents', 'number_parents', 'texts', 'numbers'],
+	'/text': ['presentations', 'text_parents', 'number_parents', 'texts', 'numbers', 'links'],
+	'/link': ['text_parents'],
 	'/number': ['presentations', 'text_parents', 'number_parents', 'texts', 'numbers']
 };
 

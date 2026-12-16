@@ -205,6 +205,13 @@ export interface Text {
 	texts?: Text[];
 	number_parents?: Number[];
 	numbers?: Number[];
+	links?: Link[];
+}
+
+export interface Link {
+	id: string;
+	url: string;
+	text_parents?: Text[];
 }
 
 export interface Number {
@@ -244,6 +251,7 @@ export interface Numerical {
 export type DemoResourceExtended = ExtendEntity<DemoResource>;
 export type PresentationExtended = ExtendEntity<Presentation>;
 export type TextExtended = ExtendEntity<Text>;
+export type LinkExtended = ExtendEntity<Link>;
 export type NumberExtended = ExtendEntity<Number>;
 export type QuestionExtended = ExtendEntity<Question>;
 export type MessageExtended = ExtendEntity<Message>;
@@ -349,6 +357,7 @@ export type AnyEntityExtended =
 	| DemoResourceExtended
 	| PresentationExtended
 	| TextExtended
+	| LinkExtended
 	| NumberExtended
 	| NumericalExtended
 	| UserExtended
