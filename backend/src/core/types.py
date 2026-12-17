@@ -170,6 +170,7 @@ class ResourceType(EntityType):
     # a method __str__(self) that returns the name of the model?
     presentation = "Presentation"
     text = "Text"
+    link = "Link"
     number = "Number"
     # quiz = "Quiz"
     question = "Question"

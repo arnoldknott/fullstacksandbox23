@@ -5,11 +5,132 @@ import pytest
 from sqlmodel import select
 
 from core.encryption import is_encryption_envelope
+from core.security import provide_http_token_payload
 from core.types import Action
 from models.access import AccessPolicy, ResourceHierarchy
 from models.data import Number, Text
 from models.presentation import Presentation
 from tests.utils import token_admin_read_write, token_user1_read_write
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+async def test_link_rest_routes(async_client, app_override_provide_http_token_payload):
+    parent = await async_client.post("/api/v1/text", json={"content": "parent"})
+    assert parent.status_code == 201, parent.text
+    parent_id = parent.json()["id"]
+    created = await async_client.post(
+        f"/api/v1/link?parent-id={parent_id}&label=source&inherit=true",
+        json={"url": "https://example.com/original"},
+    )
+    assert created.status_code == 201, created.text
+    link_id = created.json()["id"]
+    assert created.json()["url"] == "https://example.com/original"
+
+    lookup = await async_client.get(f"/api/v1/link?parent-id={parent_id}&label=source")
+    assert lookup.status_code == 200, lookup.text
+    assert [item["id"] for item in lookup.json()] == [link_id]
+    assert "X-Entity-Cursor" in lookup.headers
+    assert (await async_client.get("/api/v1/link?label=source")).status_code == 422
+    snapshot = await async_client.get(f"/api/v1/link/snapshot?parent-id={parent_id}")
+    assert snapshot.status_code == 200, snapshot.text
+    assert [item["id"] for item in snapshot.json()] == [link_id]
+    assert "X-Entity-Cursor" in snapshot.headers
+    entity = await async_client.get(f"/api/v1/link/{link_id}?hierarchies=true")
+    assert entity.status_code == 200, entity.text
+    assert entity.json()["hierarchies"] == []
+    assert "X-Entity-Cursor" in entity.headers
+    parent_read = await async_client.get(f"/api/v1/text/{parent_id}")
+    assert [item["id"] for item in parent_read.json()["links"]] == [link_id]
+
+    for payload in ({"url": "invalid"}, {"url": None}, {"unexpected": True}):
+        response = await async_client.put(f"/api/v1/link/{link_id}", json=payload)
+        assert response.status_code == 422, response.text
+    updated = await async_client.put(
+        f"/api/v1/link/{link_id}", json={"url": "https://example.com/updated"}
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["url"] == "https://example.com/updated"
+    deleted = await async_client.delete(f"/api/v1/link/{link_id}")
+    assert deleted.status_code == 200, deleted.text
+    assert (await async_client.get(f"/api/v1/link/{link_id}")).status_code != 200
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+async def test_link_rest_authorization_and_invalid_create(
+    async_client, app_override_provide_http_token_payload
+):
+    invalid = await async_client.post("/api/v1/link", json={"url": "not-a-url"})
+    assert invalid.status_code == 422, invalid.text
+    created = await async_client.post(
+        "/api/v1/link", json={"url": "https://example.com"}
+    )
+    assert created.status_code == 201, created.text
+    link_id = created.json()["id"]
+    app_override_provide_http_token_payload.dependency_overrides[
+        provide_http_token_payload
+    ] = lambda: token_user1_read_write
+    assert (await async_client.get(f"/api/v1/link/{link_id}")).status_code != 200
+    assert (await async_client.get("/api/v1/link")).json() == []
+    assert (await async_client.get("/api/v1/link/snapshot")).json() == []
+    assert (
+        await async_client.put(
+            f"/api/v1/link/{link_id}", json={"url": "https://example.org"}
+        )
+    ).status_code != 200
+    assert (await async_client.delete(f"/api/v1/link/{link_id}")).status_code != 200
+    app_override_provide_http_token_payload.dependency_overrides[
+        provide_http_token_payload
+    ] = lambda: None
+    assert (
+        await async_client.post(
+            "/api/v1/link?public=true", json={"url": "https://example.com"}
+        )
+    ).status_code == 201
+    anonymous_link = (await async_client.get("/api/v1/link")).json()[0]
+    assert anonymous_link["url"] == "https://example.com"
+    assert (
+        await async_client.put(
+            f"/api/v1/link/{anonymous_link['id']}",
+            json={"url": "https://example.org"},
+        )
+    ).status_code != 200
+    assert (await async_client.get(f"/api/v1/link/{link_id}")).status_code != 200
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+async def test_public_link_rest_reads_and_updates(
+    async_client, app_override_provide_http_token_payload
+):
+    created = await async_client.post(
+        "/api/v1/link?public=true&public-action=write",
+        json={"url": "https://example.com"},
+    )
+    assert created.status_code == 201, created.text
+    link_id = created.json()["id"]
+    app_override_provide_http_token_payload.dependency_overrides[
+        provide_http_token_payload
+    ] = lambda: None
+    assert (await async_client.get(f"/api/v1/link/{link_id}")).status_code == 200
+    assert link_id in [
+        item["id"] for item in (await async_client.get("/api/v1/link")).json()
+    ]
+    assert link_id in [
+        item["id"] for item in (await async_client.get("/api/v1/link/snapshot")).json()
+    ]
+    updated = await async_client.put(
+        f"/api/v1/link/{link_id}", json={"url": "https://example.org"}
+    )
+    assert updated.status_code == 200, updated.text
+    assert (await async_client.delete(f"/api/v1/link/{link_id}")).status_code != 200
 
 
 @pytest.mark.anyio

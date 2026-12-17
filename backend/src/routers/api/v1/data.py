@@ -19,8 +19,12 @@ from core.types import (
     KebabCase,
     SortDirection,
 )
-from crud.data import NumberCRUD, TextCRUD
+from crud.data import LinkCRUD, NumberCRUD, TextCRUD
 from models.data import (
+    LinkCreate,
+    LinkExtended,
+    LinkRead,
+    LinkUpdate,
     NumberCreate,
     NumberExtended,
     NumberRead,
@@ -34,6 +38,7 @@ from routers.api.v1.base import BaseView
 
 router = APIRouter()
 text_view = BaseView(TextCRUD)
+link_view = BaseView(LinkCRUD)
 number_view = BaseView(NumberCRUD)
 
 read_guards = Guards(
@@ -85,6 +90,19 @@ async def get_numbers(
     )
 
 
+@router.get("/link", response_model=list[LinkRead])
+async def get_links(
+    response: Response,
+    parent_id: Parent = None,
+    label: Label = None,
+    token_payload: Token = None,
+    guards: GuardTypes = Depends(read_guards),
+):
+    return await _collection(
+        link_view, response, token_payload, guards, parent_id, label
+    )
+
+
 @router.get("/text/snapshot", response_model=list[TextExtended])
 async def get_text_snapshot(
     response: Response,
@@ -117,6 +135,22 @@ async def get_number_snapshot(
     return snapshot.items
 
 
+@router.get("/link/snapshot", response_model=list[LinkExtended])
+async def get_link_snapshot(
+    response: Response,
+    parent_id: Parent = None,
+    include: Includes = None,
+    sort: CollectionSort | None = None,
+    direction: SortDirection = SortDirection.ascending,
+    token_payload: Token = None,
+    guards: GuardTypes = Depends(read_guards),
+):
+    snapshot = await link_view.get_entity_snapshot(
+        token_payload, guards, include, sort, direction, parent_id, response=response
+    )
+    return snapshot.items
+
+
 @router.get("/text/{resource_id}", response_model=TextRead)
 async def get_text(
     resource_id: UUID,
@@ -139,6 +173,19 @@ async def get_number(
     guards: GuardTypes = Depends(read_guards),
 ):
     return await number_view.get_by_id(
+        resource_id, token_payload, guards, response=response, hierarchies=hierarchies
+    )
+
+
+@router.get("/link/{resource_id}", response_model=LinkRead)
+async def get_link(
+    resource_id: UUID,
+    response: Response,
+    hierarchies: bool = False,
+    token_payload: Token = None,
+    guards: GuardTypes = Depends(read_guards),
+):
+    return await link_view.get_by_id(
         resource_id, token_payload, guards, response=response, hierarchies=hierarchies
     )
 
@@ -189,6 +236,29 @@ async def post_number(
     )
 
 
+@router.post("/link", status_code=201, response_model=LinkRead)
+async def post_link(
+    content: LinkCreate,
+    parent_id: Parent = None,
+    label: Label = None,
+    inherit: bool = False,
+    public: bool = False,
+    public_action: Annotated[Action | None, Query(alias="public-action")] = None,
+    token_payload: Token = None,
+    guards: GuardTypes = Depends(write_guards),
+):
+    return await link_view.post(
+        content,
+        token_payload,
+        guards,
+        parent_id,
+        inherit,
+        public,
+        public_action,
+        label,
+    )
+
+
 @router.put("/text/{resource_id}", response_model=TextRead)
 async def put_text(
     resource_id: UUID,
@@ -209,6 +279,16 @@ async def put_number(
     return await number_view.put(resource_id, content, token_payload, guards)
 
 
+@router.put("/link/{resource_id}", response_model=LinkRead)
+async def put_link(
+    resource_id: UUID,
+    content: LinkUpdate,
+    token_payload: Token = None,
+    guards: GuardTypes = Depends(write_guards),
+):
+    return await link_view.put(resource_id, content, token_payload, guards)
+
+
 @router.delete("/text/{resource_id}")
 async def delete_text(
     resource_id: UUID,
@@ -225,3 +305,12 @@ async def delete_number(
     guards: GuardTypes = Depends(owner_guards),
 ):
     return await number_view.delete(resource_id, token_payload, guards)
+
+
+@router.delete("/link/{resource_id}")
+async def delete_link(
+    resource_id: UUID,
+    token_payload: Token = None,
+    guards: GuardTypes = Depends(owner_guards),
+):
+    return await link_view.delete(resource_id, token_payload, guards)

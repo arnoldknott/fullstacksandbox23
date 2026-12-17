@@ -1204,6 +1204,7 @@ class BaseHierarchyCRUD(
                         [
                             ResourceType.presentation.value,
                             ResourceType.text.value,
+                            ResourceType.link.value,
                             ResourceType.number.value,
                         ]
                     ),

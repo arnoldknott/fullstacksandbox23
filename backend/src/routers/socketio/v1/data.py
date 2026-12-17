@@ -1,7 +1,7 @@
 from core.security import AllowAnonymous, Guards, LinkedInGuard, MicrosoftGuard
 from core.types import EventGuard
-from crud.data import NumberCRUD, TextCRUD
-from models.data import Number, Text
+from crud.data import LinkCRUD, NumberCRUD, TextCRUD
+from models.data import Link, Number, Text
 from routers.socketio.v1.base import BaseNamespace
 
 
@@ -37,6 +37,21 @@ class TextNamespace(BaseNamespace):
             read_model=Text.Read,
             read_extended_model=Text.Extended,
             update_model=Text.Update,
+            *args,
+            **kwargs,
+        )
+
+
+class LinkNamespace(BaseNamespace):
+    def __init__(self, *args, **kwargs):
+        super().__init__(
+            namespace="/link",
+            event_guards=_guards(),
+            crud=LinkCRUD,
+            create_model=Link.Create,
+            read_model=Link.Read,
+            read_extended_model=Link.Extended,
+            update_model=Link.Update,
             *args,
             **kwargs,
         )
