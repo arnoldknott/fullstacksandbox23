@@ -9,7 +9,7 @@ Entity = Resource | Identity
 ```
 
 - A **Resource** represents application content or another managed object, such
-  as a Presentation, Text, Number, Question, Message, or Numerical.
+  as a Presentation, Text, Link, Number, Question, Message, or Numerical.
 - An **Identity** represents an application user, group, or related identity
   record. Users and groups receive access grants.
 
@@ -80,6 +80,7 @@ Resource hierarchy:
 Presentation → Question → Message | Numerical
 Presentation → Text | Number
 Text | Number → Text | Number
+Text → Link
 ProtectedResource → ProtectedChild → ProtectedGrandChild
 
 Identity hierarchy:
@@ -123,7 +124,7 @@ See [inner access control](../security/inner-access-control.md) and
 [collection child loading](../security/collection-child-loading.md) for the
 authoritative permission and loading contracts.
 
-## Recursive resources: Text and Number
+## Generic resources: Text, Number, and Link
 
 Generic resources are defined in [`models/data.py`](../../../backend/src/models/data.py),
 with matching [`crud/data.py`](../../../backend/src/crud/data.py),
@@ -135,30 +136,38 @@ Application-specific resources such as Presentation retain their own modules.
 | --- | --- |
 | `Text` | Required `content`; optional `category`, `language`, and encrypted-at-rest `confidential` |
 | `Number` | Required finite floating-point `value`; optional `category`; no language or tolerance |
+| `Link` | Required `url`, validated as a URL and stored as the original string; no category |
 
-Both belong to the Resource family and reuse `ResourceHierarchy`:
+All three belong to the Resource family and reuse `ResourceHierarchy`:
 
 ```text
 Presentation → Text | Number
-Text         → Text | Number
+Text         → Text | Number | Link
 Number       → Text | Number
 ```
 
-A presentation can have collections of texts and numbers. Both resources can
-have multiple parents, without stored generation numbers. Optional labels belong
-to `ResourceHierarchy` relationships, not resource rows; standalone resources
-have no label, and different parents can label the same child differently.
+A presentation can have collections of texts and numbers. Links can stand alone
+or have one or more Text parents, but cannot have children. Text reads expose
+readable Link children in `links`, with the same one-level loading rules as
+other relationships. Resources can have multiple parents without stored
+generation numbers. Optional labels belong to `ResourceHierarchy` relationships,
+not resource rows; standalone resources have no label, and different parents
+can label the same child differently.
 Labels use lowercase ASCII letters, digits, and hyphens only. They bind coded
 interactive elements to resources; live response relationships can remain
-unlabeled. Labels must be unique within each parent and resource type; a Text
-and a Number under the same parent, or relationships under different parents,
+unlabeled. Labels must be unique within each parent and child type. Children of
+different types under the same parent, or children under different parents,
 can reuse the same label.
 
-The `/api/v1/text` and `/api/v1/number` collection endpoints support lookup by `parent-id` and
-`label`. Ordinary entity responses do not include relationship labels. Extended
-Socket.IO reads requested with `request-access-data=true` return accessible labels
-alongside `order` in the existing `hierarchies` field. Labels remain parent-scoped
-relationship metadata, not attributes of the child resource.
+The `/api/v1/text`, `/api/v1/number`, and `/api/v1/link` collection endpoints
+support lookup by `parent-id` and `label`. Default entity responses omit
+relationship labels. Text and Number identifier reads can request outgoing edge metadata
+with `hierarchies=true`; for a Link, that option returns an empty array because
+it has no children. A parent-scoped Link snapshot can include its incoming
+edges. Extended Socket.IO reads requested with `request-access-data=true`
+return accessible labels alongside `order` in `hierarchies`. See
+[REST snapshots and incremental Socket.IO](../data-transfer/internal/rest-snapshot-incremental-socketio.md)
+for the transfer and replay contract.
 
 Update relationship metadata with
 `PUT /api/v1/access/hierarchy/{parent_id}/child/{child_id}` and a JSON object
@@ -172,15 +181,19 @@ commit. Types remain in `IdentifierTypeLink`; no copied type or resource-row
 label is needed. Ordinary reads and content-only updates do not acquire these
 locks. See the [concurrency design](recursive-text-number-plan.md#concurrent-hierarchy-mutations).
 
-Optional categories use the same lowercase ASCII letters, digits, and hyphens
-constraint. Frontends can use freely chosen categories to select components and
-handling; categories may repeat and do not control access. They belong to the
+Optional Text and Number categories use the same lowercase ASCII letters,
+digits, and hyphens constraint. Frontends can use freely chosen categories to
+select components and handling; categories may repeat and do not control access. They belong to the
 resource, so a shared child has the same category under every parent.
 
 Text language defaults to null and accepts alpha-2 language codes. Content is
 required, including when only `confidential` is meaningful (use an empty string).
 Confidential content is encrypted at rest but returned decrypted to authorized
 readers; it is not a separate permission boundary.
+
+Link content is submitted separately from its Text parent. To create a Link
+under an existing Text, submit it to `/link` over Socket.IO with `parent_id`
+beside the payload. To attach an existing Link, use the `link` event.
 
 The Text and Number setup forms validate categories and parent-specific labels
 using the shared frontend [`isKebabCase`](../../../frontend_svelte/src/lib/entities.ts)
@@ -215,10 +228,13 @@ Both namespaces support incremental reads,
 subscriptions, submissions, linking, unlinking, relationship changes, sharing,
 and deletion without a connect-time full collection transfer.
 
-Authenticated callers can create standalone resources. Anonymous submissions
-require a parent with direct public `connect` access and an explicit resulting
-public policy. Anonymous updates require direct public `write` or `own`.
-Delete and policy management retain authenticated admission.
+Authenticated callers can create standalone resources. Anonymous REST creation
+requires `public=true`; an omitted `public-action` grants public `read` for
+Text, Number, and Link. Socket.IO submissions require a public access policy;
+its omitted action also defaults to `read`. A parent is optional, but if
+supplied it must grant public `connect` access. Anonymous updates require direct
+public `write` or `own`. Delete and policy management retain authenticated
+admission.
 
 Existing resources and interfaces remain available. The next presentation will
 evaluate the new models before any legacy presentation migration. Generate and
@@ -264,5 +280,5 @@ models.
 ## Implementation plans
 
 The [recursive Text/Number and Group plan](recursive-text-number-plan.md) owns
-the resource contracts, ordering and labels, public admission rules,
+the resource contracts (including Link), ordering and labels, public admission rules,
 cycle-prevention scope, validation, evaluation, and migration boundaries.

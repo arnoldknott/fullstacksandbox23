@@ -271,7 +271,7 @@ async def test_link_relationship_change_replays_to_parent_scoped_link_namespace(
 @pytest.mark.parametrize(
     "namespace_type", [TextNamespace, LinkNamespace, NumberNamespace]
 )
-async def test_anonymous_data_socket_cannot_create_standalone(namespace_type):
+async def test_anonymous_data_socket_requires_public_policy(namespace_type):
     server = SimpleNamespace(emit=AsyncMock())
     namespace = namespace_type(server=server)
     namespace._get_current_user_and_check_guard = AsyncMock(return_value=None)
@@ -287,6 +287,38 @@ async def test_anonymous_data_socket_cannot_create_standalone(namespace_type):
     await namespace.on_submit("sid", {"payload": content})
     assert server.emit.await_count == 1
     assert server.emit.await_args.args[1]["error"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "namespace_type, content",
+    [
+        (TextNamespace, {"content": "public standalone text"}),
+        (NumberNamespace, {"value": 2}),
+        (LinkNamespace, {"url": "https://example.com"}),
+    ],
+)
+async def test_anonymous_data_socket_defaults_public_action_to_read(
+    namespace_type, content
+):
+    server = SimpleNamespace(emit=AsyncMock(), enter_room=AsyncMock())
+    namespace = namespace_type(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=None)
+    namespace._get_session_query_string = AsyncMock(return_value=None)
+
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": content,
+            "access_policies": [{"public": True}],
+        },
+    )
+
+    statuses = [
+        call.args[1] for call in server.emit.await_args_list if call.args[0] == "status"
+    ]
+    assert any(status.get("success") == "created" for status in statuses), statuses
+    assert not any("error" in status for status in statuses), statuses
 
 
 class FakeResult:
