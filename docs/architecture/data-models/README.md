@@ -85,6 +85,7 @@ ProtectedResource → ProtectedChild → ProtectedGrandChild
 
 Identity hierarchy:
 UeberGroup → Group → SubGroup → SubSubGroup → User
+Group → Group | User
 AzureGroup → User
 ```
 
@@ -241,29 +242,33 @@ evaluate the new models before any legacy presentation migration. Generate and
 apply the development database migration using the existing workflow before
 using the new tables and relationship label column.
 
-## Proposed recursive application Group
+## Recursive application Group
 
-The later identity-side simplification is:
+Group supports recursive application-managed hierarchies:
 
 ```text
 Group → Group | User
 ```
 
-Replace generation-specific application groups with one recursive Group model
-and interface family, using `IdentityHierarchy` and preserving upward permission
-inheritance and multiple parents. Keep provider-backed AzureGroup distinct.
+It uses `IdentityHierarchy`, upward permission inheritance, and multiple
+parents. Provider-backed AzureGroup remains distinct. Generation-specific
+application groups and their interfaces also remain available while their
+consumers are converted.
 
-Group's proposed `category` uses lowercase ASCII letters, digits, and hyphens,
-allowing the frontend to select icons or other presentation behavior for values such as
-`ueber-group` and `sub-group` without separate interfaces. These categories do not
-control permissions or hierarchy depth and can be shared by multiple groups,
-including siblings. Category optionality remains a decision for step 5.
+Group reads expose direct recursive relationships as `parent_groups` and
+`child_groups`, subject to the same bounded loading and access filtering as
+other relationships. These relationship arrays and `users` are read-only in
+Group submissions.
+
+The planned optional Group `category` can allow the frontend to select icons
+or other presentation behavior for values such as `ueber-group` and
+`sub-group` without separate interfaces. Categories do not control permissions
+or hierarchy depth and can be shared by multiple groups, including siblings.
 The per-parent relationship-label uniqueness rule does not apply to categories.
 Identity hierarchies support labels using the same rules as resource hierarchies.
 
-Shared cycle prevention is part of the initial work; application-group
-consolidation is a later step. Existing memberships, policies, identifiers, and
-frontend consumers must be migrated before old group interfaces are removed.
+Shared cycle prevention applies to Group relationships. Existing group data is
+disposable and does not require data migration.
 
 ## Future Code and File resources
 

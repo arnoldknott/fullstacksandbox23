@@ -221,7 +221,7 @@ class Relationship(BaseModel):
     name: Optional[str] = None  # Name of the relationship; auto-generated if None
     related_entity: ResourceType | IdentityType
     hierarchy_type: RelationshipHierarchyType
-    back_populates: str
+    back_populates: Optional[str]
     exclude: Set[ModelTypes] = (
         set()
     )  # Set of schema types to exclude fromProtectedChildReadNoParents")

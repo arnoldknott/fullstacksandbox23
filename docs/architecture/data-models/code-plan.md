@@ -1,7 +1,7 @@
 # Code resource plan
 
 This is a future design plan, not an implemented model or an expansion of
-[Text/Number steps 1–4](recursive-text-number-plan.md).
+[Text/Number and presentation steps](recursive-text-number-plan.md).
 
 Use the generic `data.py` modules at each backend layer described in
 [source organization](recursive-text-number-plan.md#source-organization).

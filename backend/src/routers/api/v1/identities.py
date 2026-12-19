@@ -35,6 +35,7 @@ from models.identity import (
     GroupCreate,
     GroupExtended,
     GroupRead,
+    GroupUpdate,
     Me,
     MeUpdate,
     SubGroup,
@@ -410,17 +411,21 @@ group_view = BaseView(GroupCRUD)
 @group_router.post("/", status_code=201)
 async def post_group(
     group: GroupCreate,
+    parent_id: Annotated[UUID | None, Query(alias="parent-id")] = None,
+    inherit: bool = False,
     token_payload=Depends(get_http_access_token_payload),
     guards: GuardTypes = Depends(
         Guards(MicrosoftGuard(scopes=["api.write"], roles=["Admin"]))
     ),
 ) -> Group:  # type: ignore[valid-type]
-    """Creates a new group without a parent ueber-group."""
+    """Creates a standalone group or a child of another group."""
     logger.info("POST group")
     return await group_view.post(
         group,
         token_payload,
         guards,
+        parent_id=parent_id,
+        inherit=inherit,
     )
 
 
@@ -454,6 +459,7 @@ async def get_all_groups(
 @group_router.get("/snapshot", status_code=200)
 async def get_group_entity_snapshot(
     response: Response,
+    parent_id: Annotated[UUID | None, Query(alias="parent-id")] = None,
     include: Annotated[list[CollectionInclude] | None, Query()] = None,
     sort: Annotated[CollectionSort | None, Query()] = None,
     direction: Annotated[SortDirection, Query()] = SortDirection.ascending,
@@ -462,7 +468,7 @@ async def get_group_entity_snapshot(
 ) -> list[GroupExtended]:  # type: ignore[valid-type]
     """Returns an optionally enriched group snapshot."""
     snapshot = await group_view.get_entity_snapshot(
-        token_payload, guards, include, sort, direction, response=response
+        token_payload, guards, include, sort, direction, parent_id, response=response
     )
     return cast(list[GroupExtended], snapshot.items)
 
@@ -483,7 +489,7 @@ async def get_group_by_id(
 @group_router.put("/{group_id}", status_code=200)
 async def put_group(
     group_id: UUID,
-    group: UeberGroupUpdate,
+    group: GroupUpdate,
     token_payload=Depends(get_http_access_token_payload),
     guards=Depends(Guards(MicrosoftGuard(scopes=["api.write"], roles=["User"]))),
 ) -> Group:  # type: ignore[valid-type]

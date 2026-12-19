@@ -62,6 +62,102 @@ from tests.utils import (
     token_user2_read_write,
 )
 
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+async def test_recursive_group_relationship_names(
+    async_client, app_override_provide_http_token_payload
+):
+    parent = await async_client.post("/api/v1/group/", json={"name": "Parent"})
+    assert parent.status_code == 201, parent.text
+    parent_id = parent.json()["id"]
+    child = await async_client.post(
+        f"/api/v1/group/?parent-id={parent_id}", json={"name": "Child"}
+    )
+    assert child.status_code == 201, child.text
+    child_id = child.json()["id"]
+
+    parent_read = await async_client.get(f"/api/v1/group/{parent_id}")
+    assert parent_read.status_code == 200, parent_read.text
+    assert [group["id"] for group in parent_read.json()["child_groups"]] == [child_id]
+    assert "groups" not in parent_read.json()
+    assert "ueber_groups" not in parent_read.json()
+    assert "sub_groups" not in parent_read.json()
+
+    child_read = await async_client.get(f"/api/v1/group/{child_id}")
+    assert child_read.status_code == 200, child_read.text
+    assert [group["id"] for group in child_read.json()["parent_groups"]] == [parent_id]
+    assert "group_parents" not in child_read.json()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+async def test_recursive_groups_and_categories(
+    async_client, app_override_provide_http_token_payload
+):
+    root = await async_client.post(
+        "/api/v1/group/", json={"name": "Root", "category": "ueber-group"}
+    )
+    assert root.status_code == 201, root.text
+    root_id = root.json()["id"]
+    child = await async_client.post(
+        f"/api/v1/group/?parent-id={root_id}&inherit=true",
+        json={"name": "Child", "category": "group"},
+    )
+    assert child.status_code == 201, child.text
+    child_id = child.json()["id"]
+    grandchild = await async_client.post(
+        f"/api/v1/group/?parent-id={child_id}&inherit=true",
+        json={"name": "Grandchild", "category": "group"},
+    )
+    assert grandchild.status_code == 201, grandchild.text
+    other_parent = await async_client.post("/api/v1/group/", json={"name": "Other"})
+    assert other_parent.status_code == 201, other_parent.text
+    assert other_parent.json()["category"] is None
+    invalid_create = await async_client.post(
+        "/api/v1/group/", json={"name": "Invalid", "category": ""}
+    )
+    assert invalid_create.status_code == 422, invalid_create.text
+    linked = await async_client.post(
+        f"/api/v1/access/hierarchy/{other_parent.json()['id']}/child/{child_id}"
+    )
+    assert linked.status_code == 201, linked.text
+
+    read = await async_client.get(f"/api/v1/group/{root_id}")
+    assert read.status_code == 200, read.text
+    assert [group["id"] for group in read.json()["child_groups"]] == [child_id]
+    assert not read.json()["child_groups"][0].get("child_groups")
+    snapshot = await async_client.get(f"/api/v1/group/snapshot?parent-id={root_id}")
+    assert snapshot.status_code == 200, snapshot.text
+    assert {group["id"] for group in snapshot.json()} == {
+        child_id,
+        grandchild.json()["id"],
+    }
+
+    invalid = await async_client.put(
+        f"/api/v1/group/{child_id}", json={"category": "Invalid Category"}
+    )
+    assert invalid.status_code == 422, invalid.text
+    updated = await async_client.put(
+        f"/api/v1/group/{child_id}", json={"category": "sub-group"}
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["category"] == "sub-group"
+    cleared = await async_client.put(
+        f"/api/v1/group/{child_id}", json={"category": None}
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["category"] is None
+    cycle = await async_client.post(
+        f"/api/v1/access/hierarchy/{child_id}/child/{root_id}"
+    )
+    assert cycle.status_code == 409, cycle.text
+
+
 # Passing tests:
 # ✔︎ admin user creates a user
 # ✔︎ admin user reads all users

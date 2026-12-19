@@ -8,7 +8,7 @@ from sqlalchemy import Column, String
 from sqlmodel import Field, Relationship, SQLModel
 
 from core.config import config
-from core.types import IdentityType
+from core.types import IdentityType, KebabCase
 from models.access import IdentityHierarchy
 
 from .base import (
@@ -578,7 +578,7 @@ UeberGroup = create_model(
             name="groups",
             related_entity=IdentityType.group,
             hierarchy_type=RelationshipHierarchyType.parent,
-            back_populates="ueber_groups",
+            back_populates=None,
         ),
     ],
 )
@@ -677,6 +677,7 @@ Group = create_model(
             type=Optional[str],
             field_value=Field(None, max_length=500),
         ),
+        Attribute(name="category", type=Optional[KebabCase]),
     ],
     relationships=[
         AppRelationship(
@@ -686,16 +687,16 @@ Group = create_model(
             back_populates="groups",
         ),
         AppRelationship(
-            name="ueber_groups",
-            related_entity=IdentityType.ueber_group,
+            name="parent_groups",
+            related_entity=IdentityType.group,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates="groups",
+            back_populates="child_groups",
         ),
         AppRelationship(
-            name="sub_groups",
-            related_entity=IdentityType.sub_group,
+            name="child_groups",
+            related_entity=IdentityType.group,
             hierarchy_type=RelationshipHierarchyType.parent,
-            back_populates="groups",
+            back_populates="parent_groups",
         ),
     ],
 )
@@ -807,7 +808,7 @@ SubGroup = create_model(
             name="groups",
             related_entity=IdentityType.group,
             hierarchy_type=RelationshipHierarchyType.child,
-            back_populates="sub_groups",
+            back_populates=None,
         ),
         AppRelationship(
             name="sub_sub_groups",

@@ -328,7 +328,8 @@ export type Group = {
 	name: string;
 	description?: string;
 	users?: User[];
-	sub_groups?: SubGroup[];
+	parent_groups?: Group[];
+	child_groups?: Group[];
 };
 
 export type SubGroup = {

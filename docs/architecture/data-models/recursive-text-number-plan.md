@@ -473,19 +473,71 @@ Leave models ready for the developer to generate the development migration using
 the [existing migration workflow](../../postgres/README.md#schema-migration-workflow);
 do not hand-author or pre-generate ordinary schema revisions.
 
-## Step 3: build the next presentation
+## Step 3: application-group consolidation
+
+Consolidate application-managed UeberGroup, Group, SubGroup, and SubSubGroup into:
+
+```text
+Group → Group | User
+```
+
+Use `IdentityHierarchy` and the same shared cycle-prevention mechanism. Preserve
+upward identity permission inheritance, multiple parents, group attributes,
+access-policy semantics, and administrator exceptions. Resource and
+identity hierarchies remain separate tables with different inheritance directions;
+their shared structure does not mean merging them.
+
+Keep provider-backed AzureGroup distinct. Its provider identity and integration
+semantics are not merely another application-group nesting level.
+
+### Group categories
+
+Add an optional Group `category`. When present, it is a non-empty value
+containing only lowercase ASCII letters, digits, and hyphens (`^[a-z0-9-]+$`).
+Reject invalid values rather than silently normalizing them.
+
+The frontend can use category values such as `ueber-group`, `sub-group`, or other
+development-defined categories to choose icons and presentation behavior.
+These categories replace separate generation-specific interface families; they
+do not introduce new models, endpoints, or namespaces per category. Categories do not
+determine hierarchy depth, membership, or authorization.
+
+Group categories are reusable classifications. Multiple groups, including
+siblings, can share a category.
+
+Implementation order:
+
+1. Extend Group to accept Group children and User members, add the category and its
+   validation, and preserve existing inheritance semantics.
+2. Update playground frontend consumers to the single Group REST interface and
+   namespace, including category-based icon selection and
+   snapshot/subscription/replay behavior.
+3. Retire legacy group models, endpoints, and namespaces after their consumers
+   and tests have been converted.
+
+Existing application-group data is disposable; do not write data-migration
+scripts for it. Apply the required schema changes through the existing
+development migration workflow before using the updated model.
+
+Existing test names can retain “über”, “sub”, and “sub-sub” as descriptions of
+positions in the graph. Update their fixtures and interface calls to exercise
+recursive Group rather than retaining separate models solely for test naming.
+Preserve existing identity-inheritance regression scenarios and add the new
+self-type/multiple-parent cases.
+
+## Step 4: build the next presentation
 
 The developer builds the next presentation using the parallel Text/Number
 interfaces, labeled interactive elements, optional categories, and live
 submissions. Leave existing presentations on their current interfaces.
 
-## Step 4: evaluate the new presentation
+## Step 5: evaluate the new presentation
 
 Evaluate the new models' behavior and usability in that presentation, including
 labels, category-driven components, nested responses, access policies, ordering,
 and real-time updates.
 Use the results to decide whether adjustments are needed before migrating old
-presentations. Steps 3 and 4 are separate from implementing steps 1 and 2.
+presentations.
 
 ## Later resource migration
 
@@ -499,59 +551,3 @@ Confidential ciphertext must be decrypted and re-encrypted for its new row
 location; copying Message ciphertext directly to Text violates associated-data
 binding. Retain Numerical tolerance in the legacy model until that model is
 retired; do not add it to Number.
-
-## Step 5: application-group consolidation plan
-
-Consolidate application-managed UeberGroup, Group, SubGroup, and SubSubGroup into:
-
-```text
-Group → Group | User
-```
-
-Use `IdentityHierarchy` and the same shared cycle-prevention mechanism. Preserve
-upward identity permission inheritance, multiple parents, existing group
-attributes, memberships, policies, and administrator exceptions. Resource and
-identity hierarchies remain separate tables with different inheritance directions;
-their shared structure does not mean merging them.
-
-Keep provider-backed AzureGroup distinct. Its provider identity and integration
-semantics are not merely another application-group nesting level.
-
-### Group categories
-
-Add a Group `category` as a non-empty value containing only lowercase ASCII
-letters, digits, and hyphens (`^[a-z0-9-]+$`). Reject invalid values rather
-than silently normalizing them.
-
-The frontend can use category values such as `ueber-group`, `sub-group`, or other
-development-defined categories to choose icons and presentation behavior.
-These categories replace separate generation-specific interface families; they
-do not introduce new models, endpoints, or namespaces per category. Categories do not
-determine hierarchy depth, membership, or authorization.
-
-Group categories are reusable classifications. Multiple groups, including
-siblings, can share a category.
-Confirm category optionality before implementing step 5; this decision does not
-block steps 1 and 2.
-
-Before changing the existing Group interface:
-
-1. Review model/schema differences and frontend consumers; define bounded
-   self-related Group representations.
-2. Extend Group to accept Group children and User members, add the category and its
-   validation, and preserve existing inheritance semantics.
-3. Migrate legacy application-group rows and identifier types, retaining
-   identifiers where feasible and all memberships and access policies.
-4. Update playground frontend consumers to the single Group REST interface and
-   namespace, including category-based icon selection and
-   snapshot/subscription/replay behavior.
-5. Retire legacy group endpoints and namespaces only after their consumers and
-   data are migrated.
-
-Existing test names can retain “über”, “sub”, and “sub-sub” as descriptions of
-positions in the graph. Update their fixtures and interface calls to exercise
-recursive Group rather than retaining separate models solely for test naming.
-Preserve existing identity-inheritance regression scenarios and add the new
-self-type/multiple-parent cases.
-
-This consolidation does not gate evaluation of the next presentation.
