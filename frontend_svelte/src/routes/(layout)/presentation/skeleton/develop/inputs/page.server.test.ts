@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { IdentityProvider } from '$lib/identityProvider';
 
-import { actions } from './+page.server';
+import { actions, load } from './+page.server';
 
 const backend = vi.hoisted(() => ({ get: vi.fn(), getSnapshot: vi.fn(), post: vi.fn() }));
 vi.mock('$lib/server/apis/backendApi', () => ({ backendAPI: backend }));
@@ -29,12 +29,13 @@ const existingEntry = (
 	id: string,
 	metadata: object,
 	parentId = 'literature',
-	category = 'book'
+	category = 'book',
+	order?: number
 ) => ({
 	id,
 	category,
 	content: JSON.stringify(metadata),
-	hierarchies: [{ parent_id: parentId, child_id: id }]
+	hierarchies: [{ parent_id: parentId, child_id: id, order }]
 });
 
 function submit(
@@ -57,6 +58,44 @@ beforeEach(() => {
 	backend.get.mockImplementation(async () => Response.json(presentation));
 	backend.getSnapshot.mockResolvedValue({ entities: [], cursor: 0 });
 	backend.post.mockImplementation(async () => new Response(null, { status: 201 }));
+});
+
+describe('existing literature entries', () => {
+	test('loads direct children in link order and returns arrays ready to import', async () => {
+		const first = book('First "book"', 'https://example.org/first');
+		const second = book('Second book', 'https://example.org/second');
+		const spotify = 'https://open.spotify.com/embed/episode/example?si=share';
+		backend.getSnapshot.mockResolvedValue({
+			entities: [
+				existingEntry('second', second, 'literature', 'book', 2),
+				existingEntry('spotify', { link: spotify }, 'literature', 'spotify'),
+				existingEntry('elsewhere', second, 'other'),
+				existingEntry('first', { ...first, id: 'legacy' }, 'literature', 'book', 1),
+				existingEntry('broken', { title: 'Missing fields' })
+			],
+			cursor: 0
+		});
+
+		const data = await load({
+			url,
+			locals: { sessionData: microsoftSession }
+		} as Parameters<typeof load>[0]);
+
+		expect(backend.getSnapshot).toHaveBeenCalledExactlyOnceWith(
+			'session',
+			'/text/snapshot?parent-id=literature'
+		);
+		expect(data).toMatchObject({ invalid: { book: 1, spotify: 0 } });
+		expect(data).toHaveProperty('existing', { book: [first, second], spotify: [spotify] });
+	});
+
+	test('does not fetch saved entries without a Microsoft session', async () => {
+		const data = await load({ url, locals: {} } as Parameters<typeof load>[0]);
+
+		expect(data).toMatchObject({ microsoftSession: false });
+		expect(data).not.toHaveProperty('existing');
+		expect(backend.getSnapshot).not.toHaveBeenCalled();
+	});
 });
 
 describe('literature import', () => {
