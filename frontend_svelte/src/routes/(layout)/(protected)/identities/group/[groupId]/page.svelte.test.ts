@@ -287,13 +287,8 @@ test('creates single and multiple group-category children with their parent and 
 	await fireEvent.click(screen.getByRole('checkbox', { name: 'Add multiple groups with suffix' }));
 	await fireEvent.click(document.getElementById('existing_group-inherit')!);
 	await fireEvent.input(label, { target: { value: 'batch-member' } });
-	await fireEvent.click(send);
-	expect(
-		screen.getByText('Create one group at a time when assigning a parent-specific label.')
-	).toHaveAttribute('role', 'alert');
-	expect(clients[1].emit).toHaveBeenCalledTimes(1);
-	await fireEvent.input(label, { target: { value: '' } });
 	await fireEvent.input(name, { target: { value: 'Batch' } });
+	expect(screen.getByText('Labels get the suffix -[1:2].')).toBeInTheDocument();
 	await fireEvent.click(send);
 	for (const [index, suffix] of [1, 2].entries()) {
 		expect(clients[1].emit).toHaveBeenNthCalledWith(
@@ -301,11 +296,13 @@ test('creates single and multiple group-category children with their parent and 
 			'submit',
 			expect.objectContaining({
 				payload: expect.objectContaining({ name: `Batch_${suffix}`, category: 'group' }),
-				parent_id: 'selected'
+				parent_id: 'selected',
+				label: `batch-member-${suffix}`
 			})
 		);
 		expect(clients[1].emit.mock.calls[index + 1][1]).not.toHaveProperty('inherit');
 	}
+	expect(clients[1].emit).toHaveBeenCalledTimes(3);
 });
 
 test('edits and deletes an ordinary categorized Group through the Group connection', async () => {

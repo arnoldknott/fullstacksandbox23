@@ -78,6 +78,11 @@
 			? '_[' + multipleGroupsSuffixes.start + ':' + multipleGroupsSuffixes.end + ']'
 			: null
 	);
+	let newLabelSuffix = $derived(
+		newMultipleGroups && labelPending
+			? '-[' + multipleGroupsSuffixes.start + ':' + multipleGroupsSuffixes.end + ']'
+			: null
+	);
 	$effect(() => {
 		if (multipleGroupsSuffixes.end <= multipleGroupsSuffixes.start) {
 			multipleGroupsSuffixes.end = multipleGroupsSuffixes.start + 1;
@@ -146,21 +151,21 @@
 			creationError = 'Label must contain only lowercase letters, digits and hyphens.';
 			return;
 		}
-		if (newMultipleGroups && labelPending) {
-			creationError = 'Create one group at a time when assigning a parent-specific label.';
-			return;
-		}
-
-		const submitGroup = (overrides: Partial<GroupExtended>, inherit: boolean) => {
+		const submitGroup = (
+			overrides: Partial<GroupExtended>,
+			inherit: boolean,
+			label: string | undefined
+		) => {
 			const pendingGroup = socketioGroup.createPending(overrides);
-			socketioGroup.submitEntity(pendingGroup, parentId, inherit, labelPending || undefined);
+			socketioGroup.submitEntity(pendingGroup, parentId, inherit, label);
 		};
 
 		if (newMultipleGroups) {
 			for (let s = multipleGroupsSuffixes.start; s <= multipleGroupsSuffixes.end; s++) {
 				submitGroup(
 					{ ...basePendingGroup, name: `${basePendingGroup.name}_${s}` },
-					newGroupInherit
+					newGroupInherit,
+					labelPending ? `${labelPending}-${s}` : undefined
 				);
 			}
 			socketioGroup.createPending();
@@ -432,6 +437,9 @@
 							aria-invalid={Boolean(labelPending) && !isKebabCase(labelPending)}
 						/>
 						<label class="input-filled-label" for="new-group-label">Label</label>
+						{#if newLabelSuffix}
+							<p class="label-text">Labels get the suffix {newLabelSuffix}.</p>
+						{/if}
 						<p class="label-text">
 							Optional; unique among this parent's groups. Use lowercase letters, digits and
 							hyphens.
