@@ -260,12 +260,24 @@ Group reads expose direct recursive relationships as `parent_groups` and
 other relationships. These relationship arrays and `users` are read-only in
 Group submissions.
 
-The planned optional Group `category` can allow the frontend to select icons
+The optional Group `category` allows the frontend to select icons
 or other presentation behavior for values such as `ueber-group` and
 `sub-group` without separate interfaces. Categories do not control permissions
 or hierarchy depth and can be shared by multiple groups, including siblings.
 The per-parent relationship-label uniqueness rule does not apply to categories.
 Identity hierarchies support labels using the same rules as resource hierarchies.
+
+Frontend identity pages use only the Group REST interface and Socket.IO namespace.
+The `/identities/all` page displays groups categorized as `ueber-group` and creates
+new groups with that category. `/identities/group/[groupId]` is the shared detail
+route; it creates children with category `group` and uses direct `child_groups`
+relationships to distinguish linked from available groups. Complete authorized
+Group snapshots remain in memory, with category filtering applied to the live
+display, so category changes and linking or unlinking update the existing views.
+The available-group subscription is unscoped to retain standalone and unlinked
+groups. Existing administrator-only creation and deletion controls on the
+identity listing, and administrator-only parent deletion on the detail page,
+remain unchanged.
 
 Shared cycle prevention applies to Group relationships. Existing group data is
 disposable and does not require data migration.

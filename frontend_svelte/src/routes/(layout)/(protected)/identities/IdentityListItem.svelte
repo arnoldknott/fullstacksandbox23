@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { AccessHandler, IdentityType } from '$lib/accessHandler';
 	import type { AnyIdentity } from '$lib/types';
 
@@ -50,7 +51,9 @@
 		<div class="flex flex-row gap-3">
 			<a
 				id="info-about-{identity.id}"
-				href="/dashboard/identities/group/{identity.id}"
+				href={resolve('/(layout)/(protected)/identities/group/[groupId]', {
+					groupId: identity.id
+				})}
 				aria-label="Info about {identity.name}"
 			>
 				<button

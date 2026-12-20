@@ -327,6 +327,7 @@ export type Group = {
 	id: string;
 	name: string;
 	description?: string;
+	category?: string | null;
 	users?: User[];
 	parent_groups?: Group[];
 	child_groups?: Group[];

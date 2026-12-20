@@ -9,7 +9,7 @@
 	import JsonData from '$components/JsonData.svelte';
 	import { AccessHandler, IdentityType } from '$lib/accessHandler';
 	import { SocketIO, type SocketioConnection } from '$lib/socketio.svelte';
-	import type { UeberGroupExtended } from '$lib/types';
+	import type { GroupExtended } from '$lib/types';
 	import { initAccordion, initOverlay } from '$lib/userInterface';
 
 	import IdentityAccordion from '../IdentityAccordion.svelte';
@@ -27,10 +27,16 @@
 		azure_token_groups: data.session?.currentUser?.azure_token_groups
 	});
 	let memberships = $derived({
-		ueber_groups: data.session?.currentUser?.ueber_groups,
-		groups: data.session?.currentUser?.groups,
-		sub_groups: data.session?.currentUser?.sub_groups,
-		sub_sub_groups: data.session?.currentUser?.sub_sub_groups
+		ueber_groups: data.session?.currentUser?.groups?.filter(
+			(group) => group.category === 'ueber-group'
+		),
+		groups: data.session?.currentUser?.groups?.filter((group) => group.category === 'group'),
+		sub_groups: data.session?.currentUser?.groups?.filter(
+			(group) => group.category === 'sub-group'
+		),
+		sub_sub_groups: data.session?.currentUser?.groups?.filter(
+			(group) => group.category === 'sub-sub-group'
+		)
 	});
 	let userAccount = $derived(data.session?.currentUser?.user_account);
 	let userProfile = $derived(data.session?.currentUser?.user_profile);
@@ -43,23 +49,39 @@
 	});
 
 	const connection: SocketioConnection = {
-		namespace: '/ueber-group',
+		namespace: '/group',
 		sessionId: page.data.session.sessionId
 	};
 
-	let socketio: SocketIO<UeberGroupExtended> = $state()!;
+	let socketio: SocketIO<GroupExtended> = $state()!;
 	onMount(() => {
-		socketio = new SocketIO<UeberGroupExtended>(connection, {
+		socketio = new SocketIO<GroupExtended>(connection, {
 			snapshot: {
-				entities: data.ueberGroups,
-				cursor: data.ueberGroupCursor
+				entities: data.groups,
+				cursor: data.groupCursor
 			},
-			template: { name: '', description: '' }
+			template: { name: '', description: '', category: 'ueber-group' },
+			status: (status) => {
+				socketio.handleStatus(status);
+				if (
+					'success' in status &&
+					(status.success === 'linked' ||
+						status.success === 'unlinked' ||
+						status.success === 'link-updated')
+				) {
+					socketio.client.emit('read', status.parent_id);
+				}
+			}
 		});
 		socketio.createPending();
 	});
 
-	let ueberGroups = $derived(socketio?.entities ?? []);
+	let groupsById = $derived(
+		new Map((socketio?.entities ?? data.groups).map((group) => [group.id, group]))
+	);
+	let ueberGroups = $derived(
+		(socketio?.entities ?? data.groups).filter((group) => group.category === 'ueber-group')
+	);
 	onDestroy(() => {
 		socketio?.client.disconnect();
 	});
@@ -290,11 +312,15 @@
 	{/if}
 
 	{#each ueberGroups as ueberGroup (ueberGroup.id)}
+		{@const childGroups = (ueberGroup.child_groups ?? []).flatMap((child) => {
+			const group = groupsById.get(child.id);
+			return group?.category === 'group' ? [group] : [];
+		})}
 		{#snippet ueberGroupsActions()}
 			<div class="flex gap-2">
 				<a
-					href={resolve(`/(layout)/(protected)/identities/ueber-group/[ueberGroupId]`, {
-						ueberGroupId: ueberGroup.id
+					href={resolve(`/(layout)/(protected)/identities/group/[groupId]`, {
+						groupId: ueberGroup.id
 					})}
 					aria-label="More information about {ueberGroup.name}"
 					><button
@@ -325,12 +351,12 @@
 			<div class="flex gap-2">
 				<div class="flex grow flex-col">
 					<p class="body">{ueberGroup.description}</p>
-					{#if ueberGroup.groups && ueberGroup.groups.length > 0}
+					{#if childGroups.length > 0}
 						<p class="title-small md:title lg:title-large text-base-content pt-5 pl-5">
 							Linked Groups
 						</p>
 						<dl class="divider-outline divide-y">
-							{#each ueberGroup.groups as group (group.id)}
+							{#each childGroups as group (group.id)}
 								<!-- TBD: debug crossfade in connection with empty lists -->
 								<IdentityListItem identity={group} />
 							{/each}

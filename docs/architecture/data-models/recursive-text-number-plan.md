@@ -526,6 +526,13 @@ Identity-inheritance regression scenarios retain their original hierarchy
 levels through recursive Group edges. Categories neither prohibit links across
 levels nor make Group children dependent on a parent for existence.
 
+Frontend identity pages use `/group` snapshots and the `/group` Socket.IO
+namespace. The all-identities view selects category `ueber-group`, and the shared
+`/identities/group/[groupId]` detail view creates and offers children with category
+`group`. Linked children follow `child_groups`; the full authorized Group snapshot
+keeps standalone and unlinked groups available for linking. Category filtering is
+a live presentation projection, not a snapshot or subscription boundary.
+
 ## Step 4: build the next presentation
 
 The developer builds the next presentation using the parallel Text/Number
