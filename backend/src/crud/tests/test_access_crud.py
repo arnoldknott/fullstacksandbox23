@@ -29,7 +29,7 @@ from models.access import (
     ResourceHierarchy,
 )
 from models.demo_resource import DemoResource
-from models.identity import SubGroup, SubSubGroup, User
+from models.identity import AzureGroup, Group, User
 from models.protected_resource import ProtectedResource
 from tests.utils import (
     child_identity_id1,
@@ -1566,7 +1566,7 @@ async def test_read_access_rights_uses_highest_allowed_action():
 @pytest.fixture(
     params=[
         (ResourceHierarchyCRUD, ProtectedResource, ResourceType.protected_resource),
-        (IdentityHierarchyCRUD, SubGroup, IdentityType.sub_group),
+        (IdentityHierarchyCRUD, Group, IdentityType.group),
     ],
     ids=["resource", "identity"],
 )
@@ -1585,6 +1585,7 @@ async def recursive_hierarchy_graph(
     # Exercise recursive structures without changing the production type allowlists.
     monkeypatch.setitem(hierarchy.relations, entity_type, [entity_type])
     current_user = await register_current_user(current_user_data_user1)
+    await register_current_user(current_user_data_admin)
     node_ids = [uuid.uuid4() for _ in range(4)]
     for index, node_id in enumerate(node_ids):
         await register_one_resource(node_id, model)
@@ -2919,7 +2920,7 @@ async def test_admin_create_identity_hierarchy_with_not_allowed_child_type(
     identities = register_many_entities[10:]
     parent_id = identities[1].id
     new_child_id = uuid.uuid4()
-    await register_one_resource(resource_id=new_child_id, model=SubSubGroup)
+    await register_one_resource(resource_id=new_child_id, model=AzureGroup)
 
     async with IdentityHierarchyCRUD() as hierarchy_crud:
         try:
@@ -2953,8 +2954,10 @@ async def test_admin_create_identity_hierarchy_parent_is_child_to_itself(
                 child_id=parent_id,
             )
         except Exception as err:
-            assert err.status_code == 403  # type: ignore[attr-defined]
-            assert err.detail == "Forbidden."  # type: ignore[attr-defined]
+            assert err.status_code == 409  # type: ignore[attr-defined]
+            assert err.detail == "Hierarchy cycle detected."  # type: ignore[attr-defined]
+        else:
+            pytest.fail("No HTTPexception raised!")
 
 
 @pytest.mark.anyio
@@ -3285,7 +3288,7 @@ async def test_user_reads_identity_hierarchy_all_allowed_parents_of_a_child(
                 "resource_id": parent_id,
                 "action": Action.read,
             },
-            model=SubGroup,
+            model=Group,
         )
 
     await add_one_test_access_policy(
@@ -3335,7 +3338,7 @@ async def test_user_reads_identity_hierarchy_all_allowed_parents_without_access_
                 "resource_id": parent_id,
                 "action": Action.read,
             },
-            model=SubGroup,
+            model=Group,
         )
     for parent in access_to_parent_ids:
         await add_one_parent_child_identity_relationship(
@@ -3367,7 +3370,7 @@ async def test_user_reads_identity_hierarchy_all_allowed_parents_without_access_
             "resource_id": str(child_id),
             "action": Action.read,
         },
-        model=SubGroup,
+        model=Group,
     )
     for parent in parent_ids:
         await add_one_parent_child_identity_relationship(

@@ -3,12 +3,13 @@ from uuid import UUID, uuid4
 import pytest
 
 from core.types import IdentityType
-from models.identity import Group, UeberGroup
+from models.identity import Group
 from tests.utils import (
     many_test_azure_users,
     many_test_groups,
     session_id_admin_read_write_socketio,
     session_id_user1_read_write_socketio,
+    session_id_user1_read_socketio,
     session_id_user2_read_write_socketio,
     session_id_user3_read_write_socketio,
     token_user1_read_write_socketio,
@@ -477,10 +478,10 @@ async def test_deletes_user_where_being_owner_fails(
     "session_ids", [[session_id_admin_read_write_socketio]], indirect=True
 )
 async def test_admin_access_ueber_group_connect_create_update_delete(
-    socketio_test_client_ueber_group_namespace,
+    socketio_test_client_group_namespace,
 ):
     """Test admin access to connect, create, update, and delete events in the ueber group namespace."""
-    connection = await socketio_test_client_ueber_group_namespace()
+    connection = await socketio_test_client_group_namespace()
     # Connect to the ueber group namespace:
     await connection.connect()
     assert connection.responses("transferred") == []
@@ -489,10 +490,9 @@ async def test_admin_access_ueber_group_connect_create_update_delete(
     test_group = {
         "name": "Dummy Ueber Group",
         "description": "A dummy group added via SocketIO.",
+        "category": "ueber-group",
     }
-    await connection.client.emit(
-        "submit", {"payload": test_group}, namespace="/ueber-group"
-    )
+    await connection.client.emit("submit", {"payload": test_group}, namespace="/group")
     await connection.client.sleep(0.3)
     assert len(connection.responses("status")) == 2
     assert connection.responses("status")[0]["success"] == "created"
@@ -510,7 +510,7 @@ async def test_admin_access_ueber_group_connect_create_update_delete(
         "id": created_uber_group_id,
     }
     await connection.client.emit(
-        "submit", {"payload": updated_group}, namespace="/ueber-group"
+        "submit", {"payload": updated_group}, namespace="/group"
     )
     await connection.client.sleep(0.3)
     assert connection.responses("status")[2]["success"] == "updated"
@@ -521,11 +521,10 @@ async def test_admin_access_ueber_group_connect_create_update_delete(
         connection.responses("transferred")[0]["description"] == "Updated description"
     )
     assert connection.responses("transferred")[0]["name"] == "Dummy Ueber Group"
+    assert connection.responses("transferred")[0]["category"] == "ueber-group"
 
     # Delete ueber group event:
-    await connection.client.emit(
-        "delete", created_uber_group_id, namespace="/ueber-group"
-    )
+    await connection.client.emit("delete", created_uber_group_id, namespace="/group")
     await connection.client.sleep(0.3)
     assert connection.responses("status")[3]["success"] == "deleted"
     assert connection.responses("status")[3]["id"] == created_uber_group_id
@@ -537,10 +536,10 @@ async def test_admin_access_ueber_group_connect_create_update_delete(
     "session_ids", [[session_id_admin_read_write_socketio]], indirect=True
 )
 async def test_admin_access_ueber_group_connect_create_update_delete_joining_admin_room(
-    socketio_test_client_ueber_group_namespace,
+    socketio_test_client_group_namespace,
 ):
     """Test admin access to connect, create, update, and delete events in the ueber group namespace."""
-    connection = await socketio_test_client_ueber_group_namespace()
+    connection = await socketio_test_client_group_namespace()
     # Connect to the ueber group namespace:
     await connection.connect(query_parameters={"join-admin-room": "true"})
     assert connection.responses("transferred") == []
@@ -549,10 +548,9 @@ async def test_admin_access_ueber_group_connect_create_update_delete_joining_adm
     test_group = {
         "name": "Dummy Ueber Group",
         "description": "A dummy group added via SocketIO.",
+        "category": "ueber-group",
     }
-    await connection.client.emit(
-        "submit", {"payload": test_group}, namespace="/ueber-group"
-    )
+    await connection.client.emit("submit", {"payload": test_group}, namespace="/group")
     await connection.client.sleep(0.3)
     assert connection.responses("status")[0]["success"] == "created"
     assert "id" in connection.responses("status")[0]
@@ -569,7 +567,7 @@ async def test_admin_access_ueber_group_connect_create_update_delete_joining_adm
         "id": created_uber_group_id,
     }
     await connection.client.emit(
-        "submit", {"payload": updated_group}, namespace="/ueber-group"
+        "submit", {"payload": updated_group}, namespace="/group"
     )
     await connection.client.sleep(0.3)
     assert connection.responses("status")[2]["success"] == "updated"
@@ -580,11 +578,10 @@ async def test_admin_access_ueber_group_connect_create_update_delete_joining_adm
         connection.responses("transferred")[0]["description"] == "Updated description"
     )
     assert connection.responses("transferred")[0]["name"] == "Dummy Ueber Group"
+    assert connection.responses("transferred")[0]["category"] == "ueber-group"
 
     # Delete ueber group event:
-    await connection.client.emit(
-        "delete", created_uber_group_id, namespace="/ueber-group"
-    )
+    await connection.client.emit("delete", created_uber_group_id, namespace="/group")
     await connection.client.sleep(0.3)
     assert connection.responses("status")[3]["success"] == "deleted"
     assert connection.responses("status")[3]["id"] == created_uber_group_id
@@ -595,27 +592,33 @@ async def test_admin_access_ueber_group_connect_create_update_delete_joining_adm
 @pytest.mark.parametrize(
     "session_ids", [[session_id_admin_read_write_socketio]], indirect=True
 )
-async def test_admin_gets_all_existing_ueber_groups_on_connect(
-    socketio_test_client_ueber_group_namespace,
+async def test_admin_gets_requested_ueber_groups_on_connect(
+    socketio_test_client_group_namespace,
     add_many_test_ueber_groups,
 ):
     """Test admin access to connect, create, update, and delete events in the ueber group namespace."""
-    connection = await socketio_test_client_ueber_group_namespace()
-    await add_many_test_ueber_groups()
+    connection = await socketio_test_client_group_namespace()
+    groups = await add_many_test_ueber_groups()
     # Connect to the ueber group namespace:
-    await connection.connect()
+    await connection.connect(
+        query_parameters={"resource-ids": ",".join(str(group.id) for group in groups)}
+    )
     assert len(connection.responses("transferred")) == 3
+    assert all(
+        group["category"] == "ueber-group"
+        for group in connection.responses("transferred")
+    )
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "session_ids", [[session_id_user1_read_write_socketio]], indirect=True
+    "session_ids", [[session_id_user1_read_socketio]], indirect=True
 )
-async def test_user_creates_ueber_group_fails(
-    socketio_test_client_ueber_group_namespace,
+async def test_user_creates_ueber_group_without_write_scope_fails(
+    socketio_test_client_group_namespace,
 ):
     """Test user access to connect, create, update, and delete events in the ueber group namespace."""
-    connection = await socketio_test_client_ueber_group_namespace()
+    connection = await socketio_test_client_group_namespace()
     # Connect to the ueber group namespace:
     await connection.connect()
     assert connection.responses("transferred") == []
@@ -624,10 +627,9 @@ async def test_user_creates_ueber_group_fails(
     test_group = {
         "name": "Dummy Ueber Group",
         "description": "A dummy group added via SocketIO.",
+        "category": "ueber-group",
     }
-    await connection.client.emit(
-        "submit", {"payload": test_group}, namespace="/ueber-group"
-    )
+    await connection.client.emit("submit", {"payload": test_group}, namespace="/group")
     await connection.client.sleep(0.3)
     assert connection.responses("status")[0] == {
         "error": "access",
@@ -644,14 +646,14 @@ async def test_user_creates_ueber_group_fails(
     indirect=True,
 )
 async def test_updates_ueber_group_where_being_owner(
-    socketio_test_client_ueber_group_namespace,
+    socketio_test_client_group_namespace,
     add_many_test_ueber_groups,
     session_ids,
     add_one_test_access_policy,
 ):
     """Test user access to connect, create, update, and delete events in the ueber group namespace."""
-    connection_admin = await socketio_test_client_ueber_group_namespace()
-    connection_user = await socketio_test_client_ueber_group_namespace(session_ids[1])
+    connection_admin = await socketio_test_client_group_namespace()
+    connection_user = await socketio_test_client_group_namespace(session_ids[1])
     many_test_ueber_groups = await add_many_test_ueber_groups()
     current_user = await connection_user.current_user()
     await add_one_test_access_policy(
@@ -662,8 +664,11 @@ async def test_updates_ueber_group_where_being_owner(
         }
     )
     # Connect to the ueber group namespace:
-    await connection_admin.connect()
-    await connection_user.connect()
+    requested_ids = ",".join(str(group.id) for group in many_test_ueber_groups)
+    await connection_admin.connect(query_parameters={"resource-ids": requested_ids})
+    await connection_user.connect(
+        query_parameters={"resource-ids": str(many_test_ueber_groups[1].id)}
+    )
 
     assert len(connection_admin.responses("transferred")) == 3
     assert len(connection_user.responses("transferred")) == 1
@@ -675,7 +680,7 @@ async def test_updates_ueber_group_where_being_owner(
         "description": "An updated dummy group added via SocketIO.",
     }
     await connection_user.client.emit(
-        "submit", {"payload": updated_test_group}, namespace="/ueber-group"
+        "submit", {"payload": updated_test_group}, namespace="/group"
     )
     await connection_user.client.sleep(0.3)
     assert connection_user.responses("status")[0]["success"] == "updated"
@@ -699,16 +704,17 @@ async def test_updates_ueber_group_where_being_owner(
     indirect=True,
 )
 async def test_updates_ueber_group_fails_due_to_missing_ownership(
-    socketio_test_client_ueber_group_namespace,
+    socketio_test_client_group_namespace,
     add_many_test_ueber_groups,
     session_ids,
 ):
     """Test user access to connect, create, update, and delete events in the ueber group namespace."""
-    connection_admin = await socketio_test_client_ueber_group_namespace()
-    connection_user = await socketio_test_client_ueber_group_namespace(session_ids[1])
+    connection_admin = await socketio_test_client_group_namespace()
+    connection_user = await socketio_test_client_group_namespace(session_ids[1])
     many_test_ueber_groups = await add_many_test_ueber_groups()
     # Connect to the ueber group namespace:
-    await connection_admin.connect()
+    requested_ids = ",".join(str(group.id) for group in many_test_ueber_groups)
+    await connection_admin.connect(query_parameters={"resource-ids": requested_ids})
     await connection_user.connect()
 
     assert len(connection_admin.responses("transferred")) == 3
@@ -721,13 +727,10 @@ async def test_updates_ueber_group_fails_due_to_missing_ownership(
         "description": "An updated dummy group added via SocketIO.",
     }
     await connection_user.client.emit(
-        "submit", {"payload": updated_test_group}, namespace="/ueber-group"
+        "submit", {"payload": updated_test_group}, namespace="/group"
     )
     await connection_user.client.sleep(0.3)
-    assert (
-        connection_user.responses("status")[0]["detail"]
-        == "404: UeberGroup not updated."
-    )
+    assert connection_user.responses("status")[0]["detail"] == "404: Group not updated."
     assert connection_user.responses("transferred") == []
 
 
@@ -737,15 +740,15 @@ async def test_updates_ueber_group_fails_due_to_missing_ownership(
     [[session_id_admin_read_write_socketio, session_id_user1_read_write_socketio]],
     indirect=True,
 )
-async def test_deletes_ueber_group_where_being_owner_fails(
-    socketio_test_client_ueber_group_namespace,
+async def test_deletes_ueber_group_where_being_owner(
+    socketio_test_client_group_namespace,
     add_many_test_ueber_groups,
     session_ids,
     add_one_test_access_policy,
 ):
     """Test user access to connect, create, update, and delete events in the ueber group namespace."""
-    connection_admin = await socketio_test_client_ueber_group_namespace()
-    connection_user = await socketio_test_client_ueber_group_namespace(session_ids[1])
+    connection_admin = await socketio_test_client_group_namespace()
+    connection_user = await socketio_test_client_group_namespace(session_ids[1])
     many_test_ueber_groups = await add_many_test_ueber_groups()
     current_user = await connection_user.current_user()
     await add_one_test_access_policy(
@@ -756,21 +759,22 @@ async def test_deletes_ueber_group_where_being_owner_fails(
         }
     )
     # Connect to the ueber group namespace:
-    await connection_admin.connect()
-    await connection_user.connect()
+    requested_ids = ",".join(str(group.id) for group in many_test_ueber_groups)
+    await connection_admin.connect(query_parameters={"resource-ids": requested_ids})
+    await connection_user.connect(
+        query_parameters={"resource-ids": str(many_test_ueber_groups[1].id)}
+    )
 
     assert len(connection_admin.responses("transferred")) == 3
     assert len(connection_user.responses("transferred")) == 1
 
     # User deletes ueber group:
     await connection_user.client.emit(
-        "delete", str(many_test_ueber_groups[1].id), namespace="/ueber-group"
+        "delete", str(many_test_ueber_groups[1].id), namespace="/group"
     )
     await connection_user.client.sleep(0.3)
-    assert connection_user.responses("status")[0] == {
-        "error": "access",
-        "code": "authorization-failed",
-    }
+    assert connection_user.responses("status")[0]["success"] == "deleted"
+    assert connection_user.responses("deleted") == [str(many_test_ueber_groups[1].id)]
     assert len(connection_user.responses("transferred")) == 1
 
 
@@ -958,24 +962,7 @@ async def test_user_reads_one_group(
     assert transferred_data_client[0]["description"] == group["description"]
 
 
-group_and_ueber_group_client_config = [
-    {
-        "namespace": "/group",
-        "events": [
-            "transferred",
-            "deleted",
-            "status",
-        ],
-    },
-    {
-        "namespace": "/ueber-group",
-        "events": [
-            "transferred",
-            "deleted",
-            "status",
-        ],
-    },
-]
+group_and_ueber_group_client_config = group_client_config
 
 
 @pytest.mark.anyio
@@ -993,8 +980,8 @@ group_and_ueber_group_client_config = [
 async def test_user_links_group_to_ueber_group(
     session_ids,
     socketio_test_client,
-    socketio_test_client_ueber_group_namespace,
-    add_many_test_ueber_groups: list[UeberGroup],  # type: ignore[valid-type]
+    socketio_test_client_group_namespace,
+    add_many_test_ueber_groups: list[Group],  # type: ignore[valid-type]
     add_many_test_groups: list[Group],  # type: ignore[valid-type]
     add_one_test_access_policy,
 ):
@@ -1004,7 +991,7 @@ async def test_user_links_group_to_ueber_group(
         connection1.token_payload()
     )
     existing_groups = await add_many_test_groups(connection1.token_payload())  # type: ignore[call-arg]
-    connection2 = await socketio_test_client_ueber_group_namespace(session_ids[1])
+    connection2 = await socketio_test_client_group_namespace(session_ids[1])
     current_user2 = await connection2.current_user()
     connection3 = await socketio_test_client(group_client_config, session_ids[2])
     current_user3 = await connection3.current_user()
@@ -1025,8 +1012,10 @@ async def test_user_links_group_to_ueber_group(
     )
 
     await connection1.connect()
-    # User 2 gets automatically all ueber groups on connect, therefore added to room with resource_id
-    await connection2.connect()
+    # Request the parent group to join its authorized room.
+    await connection2.connect(
+        query_parameters={"resource-ids": str(existing_ueber_groups[1].id)}
+    )
     # User 3 specifically requests group 2 on connect, therefore added to room with resource_id
     await connection3.connect(
         query_parameters={"resource-ids": str(existing_groups[2].id)}
@@ -1046,11 +1035,11 @@ async def test_user_links_group_to_ueber_group(
 
     # Read the ueber group with attached group:
     await connection1.client.emit(
-        "read", str(existing_ueber_groups[1].id), namespace="/ueber-group"
+        "read", str(existing_ueber_groups[1].id), namespace="/group"
     )
     # Wait for the response to be set
     await connection1.client.sleep(0.2)
-    status_data_client1 = connection1.responses("status", namespace="/ueber-group")
+    status_data_client1 = connection1.responses("status", namespace="/group")
     assert len(status_data_client1) == 2
     # Connection 1 gets the status twice: once in group namespace and once in ueber-group-namespace:
     assert status_data_client1[0]["success"] == "linked"
@@ -1090,8 +1079,8 @@ async def test_user_links_group_to_ueber_group(
 async def test_user_unlinks_group_from_ueber_group(
     session_ids,
     socketio_test_client,
-    socketio_test_client_ueber_group_namespace,
-    add_many_test_ueber_groups: list[UeberGroup],  # type: ignore[valid-type]
+    socketio_test_client_group_namespace,
+    add_many_test_ueber_groups: list[Group],  # type: ignore[valid-type]
     add_many_test_groups: list[Group],  # type: ignore[valid-type]
     add_one_parent_child_identity_relationship,
     add_one_test_access_policy,
@@ -1108,7 +1097,7 @@ async def test_user_unlinks_group_from_ueber_group(
         child_type=IdentityType.group,
         inherit=True,
     )
-    connection2 = await socketio_test_client_ueber_group_namespace(session_ids[1])
+    connection2 = await socketio_test_client_group_namespace(session_ids[1])
     current_user2 = await connection2.current_user()
     connection3 = await socketio_test_client(group_client_config, session_ids[2])
     current_user3 = await connection3.current_user()
@@ -1129,8 +1118,10 @@ async def test_user_unlinks_group_from_ueber_group(
     )
 
     await connection1.connect()
-    # User 2 gets automatically all ueber groups on connect, therefore added to room with resource_id
-    await connection2.connect()
+    # Request the parent group to join its authorized room.
+    await connection2.connect(
+        query_parameters={"resource-ids": str(existing_ueber_groups[1].id)}
+    )
     # User 3 specifically requests group 2 on connect, therefore added to room with resource_id
     await connection3.connect(
         query_parameters={"resource-ids": str(existing_groups[2].id)}
@@ -1139,32 +1130,30 @@ async def test_user_unlinks_group_from_ueber_group(
 
     # Read the ueber group with attached group:
     await connection1.client.emit(
-        "read", str(existing_ueber_groups[1].id), namespace="/ueber-group"
+        "read", str(existing_ueber_groups[1].id), namespace="/group"
     )
     # Wait for the response to be set
     await connection1.client.sleep(0.4)
-    transferred_data_client1 = connection1.responses(
-        "transferred", namespace="/ueber-group"
-    )
-    assert len(transferred_data_client1) == 4
-    # Connection 1 gets the status twice: once in group namespace and once in ueber-group-namespace:
-    assert UUID(transferred_data_client1[3]["id"]) == existing_ueber_groups[1].id
-    assert transferred_data_client1[3]["name"] == existing_ueber_groups[1].name
+    transferred_data_client1 = connection1.responses("transferred", namespace="/group")
+    assert len(transferred_data_client1) == 1
+    assert UUID(transferred_data_client1[0]["id"]) == existing_ueber_groups[1].id
+    assert transferred_data_client1[0]["name"] == existing_ueber_groups[1].name
     assert (
-        transferred_data_client1[3]["description"]
+        transferred_data_client1[0]["description"]
         == existing_ueber_groups[1].description
     )
-    # The connect snapshot orders parents by their own id, so locate the linked
-    # ueber-group by id rather than by position.
     ueber_group_with_child = next(
         payload
         for payload in transferred_data_client1
-        if UUID(payload["id"]) == existing_ueber_groups[1].id and payload["groups"]
+        if UUID(payload["id"]) == existing_ueber_groups[1].id
+        and payload["child_groups"]
     )
-    assert UUID(ueber_group_with_child["groups"][0]["id"]) == existing_groups[2].id
-    assert ueber_group_with_child["groups"][0]["name"] == existing_groups[2].name
     assert (
-        ueber_group_with_child["groups"][0]["description"]
+        UUID(ueber_group_with_child["child_groups"][0]["id"]) == existing_groups[2].id
+    )
+    assert ueber_group_with_child["child_groups"][0]["name"] == existing_groups[2].name
+    assert (
+        ueber_group_with_child["child_groups"][0]["description"]
         == existing_groups[2].description
     )
 
@@ -1181,7 +1170,7 @@ async def test_user_unlinks_group_from_ueber_group(
     await connection1.client.sleep(0.4)
 
     # # Connection 1 gets the status twice: once in group namespace and once in ueber-group-namespace:
-    status_data_client1 = connection1.responses("status", namespace="/ueber-group")
+    status_data_client1 = connection1.responses("status", namespace="/group")
     assert status_data_client1[0]["success"] == "unlinked"
     assert UUID(status_data_client1[0]["id"]) == existing_groups[2].id
     assert UUID(status_data_client1[0]["parent_id"]) == existing_ueber_groups[1].id
@@ -1201,28 +1190,28 @@ async def test_user_unlinks_group_from_ueber_group(
 
     # Read the ueber group that has no longer the group attached:
     await connection1.client.emit(
-        "read", str(existing_ueber_groups[1].id), namespace="/ueber-group"
+        "read", str(existing_ueber_groups[1].id), namespace="/group"
     )
     # Wait for the response to be set
     await connection1.client.sleep(0.4)
     transferred_data_client1_after_unlinking = connection1.responses(
-        "transferred", namespace="/ueber-group"
+        "transferred", namespace="/group"
     )
-    assert len(transferred_data_client1) == 5
+    assert len(transferred_data_client1_after_unlinking) == 2
     # Connection 1 gets the status twice: once in group namespace and once in ueber-group-namespace:
     assert (
-        UUID(transferred_data_client1_after_unlinking[4]["id"])
+        UUID(transferred_data_client1_after_unlinking[1]["id"])
         == existing_ueber_groups[1].id
     )
     assert (
-        transferred_data_client1_after_unlinking[4]["name"]
+        transferred_data_client1_after_unlinking[1]["name"]
         == existing_ueber_groups[1].name
     )
     assert (
-        transferred_data_client1_after_unlinking[4]["description"]
+        transferred_data_client1_after_unlinking[1]["description"]
         == existing_ueber_groups[1].description
     )
-    assert len(transferred_data_client1_after_unlinking[4]["groups"]) == 0
+    assert len(transferred_data_client1_after_unlinking[1]["child_groups"]) == 0
 
 
 # Sub Group Namespace Tests:
@@ -1230,7 +1219,7 @@ async def test_user_unlinks_group_from_ueber_group(
 
 sub_group_client_config = [
     {
-        "namespace": "/sub-group",
+        "namespace": "/group",
         "events": [
             "transferred",
             "deleted",
@@ -1292,6 +1281,7 @@ async def test_connect_create_read_update_delete_sub_group(
     test_sub_group = {
         "name": "Dummy Sub Group",
         "description": "A dummy sub group added via SocketIO.",
+        "category": "sub-group",
     }
     await connection_user2.client.emit(
         "submit",
@@ -1300,7 +1290,7 @@ async def test_connect_create_read_update_delete_sub_group(
             "parent_id": str(added_test_groups[3].id),
             # "inherit": True,
         },
-        namespace="/sub-group",
+        namespace="/group",
     )
     await connection_user2.client.sleep(0.3)
     # Check if the sub group was created successfully:
@@ -1313,16 +1303,18 @@ async def test_connect_create_read_update_delete_sub_group(
         added_test_groups[3].id
     )
     assert not connection_user2.responses("status")[1]["inherit"]
-    assert connection_user2.responses("status")[2]["success"] == "shared"
-    assert UUID(connection_user2.responses("status")[2]["id"]) == UUID(
+    assert (
+        connection_user2.responses("status")[2]
+        == connection_user2.responses("status")[1]
+    )
+    assert connection_user2.responses("status")[3]["success"] == "shared"
+    assert UUID(connection_user2.responses("status")[3]["id"]) == UUID(
         created_sub_group_id
     )
     assert len(connection_user2.responses("transferred")) == 0
 
     # Read:
-    await connection_user2.client.emit(
-        "read", created_sub_group_id, namespace="/sub-group"
-    )
+    await connection_user2.client.emit("read", created_sub_group_id, namespace="/group")
     await connection_user2.client.sleep(0.5)
     assert len(connection_user2.responses("transferred")) == 1
     assert connection_user2.responses("transferred")[0]["id"] == created_sub_group_id
@@ -1343,7 +1335,7 @@ async def test_connect_create_read_update_delete_sub_group(
             "identity_id": str(current_user2.user_id),
             "action": "own",
         },
-        namespace="/sub-group",
+        namespace="/group",
     )
     await connection_user1.client.sleep(0.3)
     # Both shares are announced namespace-wide: user 2's create, then this one.
@@ -1351,7 +1343,7 @@ async def test_connect_create_read_update_delete_sub_group(
         {"success": "shared", "id": created_sub_group_id},
         {"success": "shared", "id": shared_sub_group_id},
     ]
-    assert connection_user2.responses("status")[3] == {
+    assert connection_user2.responses("status")[4] == {
         "success": "shared",
         "id": shared_sub_group_id,
     }
@@ -1363,11 +1355,11 @@ async def test_connect_create_read_update_delete_sub_group(
         "description": "Updated description",
     }
     await connection_user2.client.emit(
-        "submit", {"payload": updated_sub_group}, namespace="/sub-group"
+        "submit", {"payload": updated_sub_group}, namespace="/group"
     )
     await connection_user2.client.sleep(0.3)
-    assert connection_user2.responses("status")[4]["success"] == "updated"
-    assert connection_user2.responses("status")[4]["id"] == shared_sub_group_id
+    assert connection_user2.responses("status")[5]["success"] == "updated"
+    assert connection_user2.responses("status")[5]["id"] == shared_sub_group_id
     assert len(connection_user1.responses("transferred")) == 4
     assert connection_user1.responses("transferred")[3]["id"] == shared_sub_group_id
     assert connection_user1.responses("transferred")[3]["name"] == str(
@@ -1389,23 +1381,21 @@ async def test_connect_create_read_update_delete_sub_group(
 
     # Delete sub group:
     await connection_user2.client.emit(
-        "delete", shared_sub_group_id, namespace="/sub-group"
+        "delete", shared_sub_group_id, namespace="/group"
     )
     await connection_user2.client.sleep(0.3)
-    assert connection_user2.responses("status")[5]["success"] == "deleted"
-    assert connection_user2.responses("status")[5]["id"] == shared_sub_group_id
+    assert connection_user2.responses("status")[6]["success"] == "deleted"
+    assert connection_user2.responses("status")[6]["id"] == shared_sub_group_id
     assert connection_user2.responses("deleted")[0] == shared_sub_group_id
 
     # Read deleted sub group fails:
-    await connection_user2.client.emit(
-        "read", shared_sub_group_id, namespace="/sub-group"
-    )
+    await connection_user2.client.emit("read", shared_sub_group_id, namespace="/group")
     await connection_user2.client.sleep(0.3)
     assert len(connection_user2.responses("transferred")) == 2
-    assert connection_user2.responses("status")[6]["success"] == "deleted"
-    assert connection_user2.responses("status")[6]["id"] == shared_sub_group_id
+    assert connection_user2.responses("status")[7]["success"] == "deleted"
+    assert connection_user2.responses("status")[7]["id"] == shared_sub_group_id
     assert (
-        connection_user2.responses("status")[7]["detail"]
+        connection_user2.responses("status")[8]["detail"]
         == f"Resource {shared_sub_group_id} not found."
     )
 

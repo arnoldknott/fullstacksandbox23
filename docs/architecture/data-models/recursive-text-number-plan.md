@@ -520,10 +520,11 @@ scripts for it. Apply the required schema changes through the existing
 development migration workflow before using the updated model.
 
 Existing test names can retain “über”, “sub”, and “sub-sub” as descriptions of
-positions in the graph. Update their fixtures and interface calls to exercise
-recursive Group rather than retaining separate models solely for test naming.
-Preserve existing identity-inheritance regression scenarios and add the new
-self-type/multiple-parent cases.
+positions in the graph. Their fixtures use Group with `ueber-group`, `group`,
+`sub-group`, and `sub-sub-group` categories; all interface calls use `/group`.
+Identity-inheritance regression scenarios retain their original hierarchy
+levels through recursive Group edges. Categories neither prohibit links across
+levels nor make Group children dependent on a parent for existence.
 
 ## Step 4: build the next presentation
 

@@ -18,13 +18,7 @@ from models.identity import (
     Group,
     GroupRead,
     Me,
-    SubGroup,
-    SubGroupRead,
-    SubSubGroup,
-    SubSubGroupRead,
     ThemeVariants,
-    UeberGroup,
-    UeberGroupRead,
     User,
     UserAccount,
     UserProfile,
@@ -753,11 +747,13 @@ async def test_user_gets_own_user_through_me_endpoint_with_ueber_groups(
     assert modelled_user.user_profile.theme_color == "#353c6e"
     assert modelled_user.user_profile.theme_variant == ThemeVariants.tonal_spot
     assert modelled_user.user_profile.contrast == 0.0
-    assert len(modelled_user.ueber_groups) == 1  # type: ignore[arg-type]
-    assert modelled_user.ueber_groups[0].id == mocked_ueber_groups[1].id  # type: ignore[attr-defined,index]
-    assert modelled_user.ueber_groups[0].name == mocked_ueber_groups[1].name  # type: ignore[attr-defined,index]
+    assert modelled_user.groups is not None
+    assert len(modelled_user.groups) == 1
+    assert user["groups"][0]["category"] == "ueber-group"
+    assert modelled_user.groups[0].id == mocked_ueber_groups[1].id  # type: ignore[attr-defined,index]
+    assert modelled_user.groups[0].name == mocked_ueber_groups[1].name  # type: ignore[attr-defined,index]
     assert (
-        modelled_user.ueber_groups[0].description == mocked_ueber_groups[1].description  # type: ignore[attr-defined,index]
+        modelled_user.groups[0].description == mocked_ueber_groups[1].description  # type: ignore[attr-defined,index]
     )
 
 
@@ -2597,13 +2593,14 @@ async def test_all_ueber_group_endpoints(
 
     # Make a POST request to create the ueber-group
     response = await async_client.post(
-        "/api/v1/uebergroup/",
+        "/api/v1/group/",
         json=many_test_ueber_groups[0],
     )
 
     assert response.status_code == 201
-    created_ueber_group = UeberGroup(**response.json())
+    created_ueber_group = Group(**response.json())
     assert created_ueber_group.id is not None
+    assert response.json()["category"] == "ueber-group"
     assert created_ueber_group.name == many_test_ueber_groups[0]["name"]  # type: ignore[attr-defined]
     assert created_ueber_group.description == many_test_ueber_groups[0]["description"]  # type: ignore[attr-defined]
 
@@ -2618,18 +2615,19 @@ async def test_all_ueber_group_endpoints(
 
     # Make a GET request to get all ueber-groups
     response = await async_client.get(
-        "/api/v1/uebergroup/",
+        "/api/v1/group/",
     )
     assert response.status_code == 200
     read_ueber_groups = response.json()
     assert len(read_ueber_groups) == len(expected_ueber_groups)
     for read_child, expected_child in zip(read_ueber_groups, expected_ueber_groups):
-        modelled_ueber_group = UeberGroupRead(**read_child)
+        modelled_ueber_group = GroupRead(**read_child)
+        assert read_child["category"] == "ueber-group"
         assert modelled_ueber_group.id == expected_child.id  # type: ignore[attr-defined]
         assert modelled_ueber_group.name == expected_child.name  # type: ignore[attr-defined]
         assert modelled_ueber_group.description == expected_child.description  # type: ignore[attr-defined]
 
-    snapshot_response = await async_client.get("/api/v1/uebergroup/snapshot")
+    snapshot_response = await async_client.get("/api/v1/group/snapshot")
     assert snapshot_response.status_code == 200
     assert snapshot_response.headers["X-Entity-Cursor"].isdigit()
     assert {item["id"] for item in snapshot_response.json()} == {
@@ -2638,11 +2636,11 @@ async def test_all_ueber_group_endpoints(
 
     # Make a GET request to get one ueber-group by id
     response = await async_client.get(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[2].id)}",
+        f"/api/v1/group/{str(mocked_ueber_groups[2].id)}",
     )
     assert response.status_code == 200
     read_ueber_group = response.json()
-    modelled_ueber_group = UeberGroupRead(**read_ueber_group)
+    modelled_ueber_group = GroupRead(**read_ueber_group)
     assert modelled_ueber_group.id == mocked_ueber_groups[2].id  # type: ignore[attr-defined]
     assert modelled_ueber_group.name == mocked_ueber_groups[2].name  # type: ignore[attr-defined]
     assert modelled_ueber_group.description == mocked_ueber_groups[2].description  # type: ignore[attr-defined]
@@ -2651,28 +2649,28 @@ async def test_all_ueber_group_endpoints(
     new_data = {"name": "The updated title of a child."}
 
     response = await async_client.put(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[1].id)}",
+        f"/api/v1/group/{str(mocked_ueber_groups[1].id)}",
         json=new_data,
     )
     assert response.status_code == 200
     read_ueber_group = response.json()
-    modelled_ueber_group = UeberGroupRead(**read_ueber_group)
+    modelled_ueber_group = GroupRead(**read_ueber_group)
     assert modelled_ueber_group.id == mocked_ueber_groups[1].id  # type: ignore[attr-defined]
     assert modelled_ueber_group.name == new_data["name"]  # type: ignore[attr-defined]
     assert modelled_ueber_group.description == mocked_ueber_groups[1].description  # type: ignore[attr-defined]
 
     # Make a DELETE request to delete one ueber-group
     response = await async_client.delete(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[0].id)}",
+        f"/api/v1/group/{str(mocked_ueber_groups[0].id)}",
     )
     assert response.status_code == 200
 
     # Make a GET request to get deleted ueber-group by id fails
     response = await async_client.get(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[0].id)}",
+        f"/api/v1/group/{str(mocked_ueber_groups[0].id)}",
     )
     assert response.status_code == 404
-    assert response.json() == {"detail": "UeberGroup not found."}
+    assert response.json() == {"detail": "Group not found."}
 
 
 # endregion: Ueber Group tests
@@ -2703,23 +2701,25 @@ async def test_all_group_endpoints(
         json=many_test_groups[0],
     )
 
-    parent_identity_id = await access_to_one_parent(UeberGroup)
+    parent_identity_id = await access_to_one_parent(Group)
 
     assert response.status_code == 201
     created_group = Group(**response.json())
     assert created_group.id is not None
+    assert response.json()["category"] == "group"
     assert created_group.name == many_test_groups[0]["name"]  # type: ignore[attr-defined]
     assert created_group.description == many_test_groups[0]["description"]  # type: ignore[attr-defined]
 
     # Make a POST request to create a group as child of existing ueber-group
     response = await async_client.post(
-        f"/api/v1/uebergroup/{parent_identity_id}/group",
+        f"/api/v1/group/?parent-id={parent_identity_id}&inherit=true",
         json=many_test_groups[0],
     )
 
     assert response.status_code == 201
     created_group_as_child = Group(**response.json())
     assert created_group_as_child.id is not None
+    assert response.json()["category"] == "group"
     assert created_group_as_child.name == many_test_groups[0]["name"]  # type: ignore[attr-defined]
     assert created_group_as_child.description == many_test_groups[0]["description"]  # type: ignore[attr-defined]
 
@@ -2740,6 +2740,7 @@ async def test_all_group_endpoints(
     assert len(read_groups) == len(expected_groups)
     for read_child, expected_child in zip(read_groups, expected_groups):
         modelled_group = GroupRead(**read_child)
+        assert read_child["category"] == "group"
         assert modelled_group.id == expected_child.id  # type: ignore[attr-defined]
         assert modelled_group.name == expected_child.name  # type: ignore[attr-defined]
         assert modelled_group.description == expected_child.description  # type: ignore[attr-defined]
@@ -2815,18 +2816,19 @@ async def test_all_sub_group_endpoints(
 
     # Make a POST request to create the sub-group
     response = await async_client.post(
-        f"/api/v1/group/{parent_identity_id}/subgroup",
+        f"/api/v1/group/?parent-id={parent_identity_id}&inherit=true",
         json=many_test_sub_groups[0],
     )
     # Addition for standalone sub-groups:
     # response = await async_client.post(
-    #     "/api/v1/subgroup/",
+    #     "/api/v1/group/",
     #     json=many_test_sub_groups[0],
     # )
 
     assert response.status_code == 201
-    created_sub_group = SubGroup(**response.json())
+    created_sub_group = Group(**response.json())
     assert created_sub_group.id is not None
+    assert response.json()["category"] == "sub-group"
     assert created_sub_group.name == many_test_sub_groups[0]["name"]  # type: ignore[attr-defined]
     assert created_sub_group.description == many_test_sub_groups[0]["description"]  # type: ignore[attr-defined]
 
@@ -2841,18 +2843,19 @@ async def test_all_sub_group_endpoints(
 
     # Make a GET request to get all sub-groups
     response = await async_client.get(
-        "/api/v1/subgroup/",
+        "/api/v1/group/",
     )
     assert response.status_code == 200
     read_sub_groups = response.json()
     assert len(read_sub_groups) == len(expected_sub_groups)
     for read_child, expected_child in zip(read_sub_groups, expected_sub_groups):
-        modelled_sub_group = SubGroupRead(**read_child)
+        modelled_sub_group = GroupRead(**read_child)
+        assert read_child["category"] == "sub-group"
         assert modelled_sub_group.id == expected_child.id  # type: ignore[attr-defined]
         assert modelled_sub_group.name == expected_child.name  # type: ignore[attr-defined]
         assert modelled_sub_group.description == expected_child.description  # type: ignore[attr-defined]
 
-    snapshot_response = await async_client.get("/api/v1/subgroup/snapshot")
+    snapshot_response = await async_client.get("/api/v1/group/snapshot")
     assert snapshot_response.status_code == 200
     assert snapshot_response.headers["X-Entity-Cursor"].isdigit()
     assert {item["id"] for item in snapshot_response.json()} == {
@@ -2861,11 +2864,11 @@ async def test_all_sub_group_endpoints(
 
     # Make a GET request to get one sub-group by id
     response = await async_client.get(
-        f"/api/v1/subgroup/{str(mocked_sub_groups[2].id)}",
+        f"/api/v1/group/{str(mocked_sub_groups[2].id)}",
     )
     assert response.status_code == 200
     read_sub_group = response.json()
-    modelled_sub_group = SubGroupRead(**read_sub_group)
+    modelled_sub_group = GroupRead(**read_sub_group)
     assert modelled_sub_group.id == mocked_sub_groups[2].id  # type: ignore[attr-defined]
     assert modelled_sub_group.name == mocked_sub_groups[2].name  # type: ignore[attr-defined]
     assert modelled_sub_group.description == mocked_sub_groups[2].description  # type: ignore[attr-defined]
@@ -2874,28 +2877,28 @@ async def test_all_sub_group_endpoints(
     new_data = {"name": "The updated title of a child."}
 
     response = await async_client.put(
-        f"/api/v1/subgroup/{str(mocked_sub_groups[1].id)}",
+        f"/api/v1/group/{str(mocked_sub_groups[1].id)}",
         json=new_data,
     )
     assert response.status_code == 200
     read_sub_group = response.json()
-    modelled_sub_group = SubGroupRead(**read_sub_group)
+    modelled_sub_group = GroupRead(**read_sub_group)
     assert modelled_sub_group.id == mocked_sub_groups[1].id  # type: ignore[attr-defined]
     assert modelled_sub_group.name == new_data["name"]  # type: ignore[attr-defined]
     assert modelled_sub_group.description == mocked_sub_groups[1].description  # type: ignore[attr-defined]
 
     # Make a DELETE request to delete one sub-group
     response = await async_client.delete(
-        f"/api/v1/subgroup/{str(mocked_sub_groups[0].id)}",
+        f"/api/v1/group/{str(mocked_sub_groups[0].id)}",
     )
     assert response.status_code == 200
 
     # Make a GET request to get deleted sub-group by id fails
     response = await async_client.get(
-        f"/api/v1/subgroup/{str(mocked_sub_groups[0].id)}",
+        f"/api/v1/group/{str(mocked_sub_groups[0].id)}",
     )
     assert response.status_code == 404
-    assert response.json() == {"detail": "SubGroup not found."}
+    assert response.json() == {"detail": "Group not found."}
 
 
 # endregion: Sub Group tests
@@ -2920,22 +2923,23 @@ async def test_all_sub_sub_group_endpoints(
     """Tests the sub_sub_group endpoints of the API."""
     _ = app_override_provide_http_token_payload
 
-    subgroup_id = await access_to_one_parent(SubGroup)
+    subgroup_id = await access_to_one_parent(Group)
 
     # Make a POST request to create the sub-sub-group
     response = await async_client.post(
-        f"/api/v1/subgroup/{subgroup_id}/subsubgroup",
+        f"/api/v1/group/?parent-id={subgroup_id}&inherit=true",
         json=many_test_sub_sub_groups[0],
     )
     # Addition for stand-alone sub-sub-groups:
     # response = await async_client.post(
-    #     "/api/v1/subsubgroup/",
+    #     "/api/v1/group/",
     #     json=many_test_sub_sub_groups[0],
     # )
 
     assert response.status_code == 201
-    created_sub_sub_group = SubSubGroup(**response.json())
+    created_sub_sub_group = Group(**response.json())
     assert created_sub_sub_group.id is not None
+    assert response.json()["category"] == "sub-sub-group"
     assert created_sub_sub_group.name == many_test_sub_sub_groups[0]["name"]  # type: ignore[attr-defined]
     assert (
         created_sub_sub_group.description == many_test_sub_sub_groups[0]["description"]  # type: ignore[attr-defined]
@@ -2952,18 +2956,19 @@ async def test_all_sub_sub_group_endpoints(
 
     # Make a GET request to get all sub-sub-groups
     response = await async_client.get(
-        "/api/v1/subsubgroup/",
+        "/api/v1/group/",
     )
     assert response.status_code == 200
     read_sub_sub_groups = response.json()
     assert len(read_sub_sub_groups) == len(expected_sub_sub_groups)
     for read_child, expected_child in zip(read_sub_sub_groups, expected_sub_sub_groups):
-        modelled_sub_sub_group = SubSubGroupRead(**read_child)
+        modelled_sub_sub_group = GroupRead(**read_child)
+        assert read_child["category"] == "sub-sub-group"
         assert modelled_sub_sub_group.id == expected_child.id  # type: ignore[attr-defined]
         assert modelled_sub_sub_group.name == expected_child.name  # type: ignore[attr-defined]
         assert modelled_sub_sub_group.description == expected_child.description  # type: ignore[attr-defined]
 
-    snapshot_response = await async_client.get("/api/v1/subsubgroup/snapshot")
+    snapshot_response = await async_client.get("/api/v1/group/snapshot")
     assert snapshot_response.status_code == 200
     assert snapshot_response.headers["X-Entity-Cursor"].isdigit()
     assert {item["id"] for item in snapshot_response.json()} == {
@@ -2972,11 +2977,11 @@ async def test_all_sub_sub_group_endpoints(
 
     # Make a GET request to get one sub-sub-group by id
     response = await async_client.get(
-        f"/api/v1/subsubgroup/{str(mocked_sub_sub_groups[2].id)}",
+        f"/api/v1/group/{str(mocked_sub_sub_groups[2].id)}",
     )
     assert response.status_code == 200
     read_sub_sub_group = response.json()
-    modelled_sub_sub_group = SubSubGroupRead(**read_sub_sub_group)
+    modelled_sub_sub_group = GroupRead(**read_sub_sub_group)
     assert modelled_sub_sub_group.id == mocked_sub_sub_groups[2].id  # type: ignore[attr-defined]
     assert modelled_sub_sub_group.name == mocked_sub_sub_groups[2].name  # type: ignore[attr-defined]
     assert modelled_sub_sub_group.description == mocked_sub_sub_groups[2].description  # type: ignore[attr-defined]
@@ -2985,28 +2990,28 @@ async def test_all_sub_sub_group_endpoints(
     new_data = {"name": "The updated title of a child."}
 
     response = await async_client.put(
-        f"/api/v1/subsubgroup/{str(mocked_sub_sub_groups[1].id)}",
+        f"/api/v1/group/{str(mocked_sub_sub_groups[1].id)}",
         json=new_data,
     )
     assert response.status_code == 200
     read_sub_sub_group = response.json()
-    modelled_sub_sub_group = SubSubGroupRead(**read_sub_sub_group)
+    modelled_sub_sub_group = GroupRead(**read_sub_sub_group)
     assert modelled_sub_sub_group.id == mocked_sub_sub_groups[1].id  # type: ignore[attr-defined]
     assert modelled_sub_sub_group.name == new_data["name"]  # type: ignore[attr-defined]
     assert modelled_sub_sub_group.description == mocked_sub_sub_groups[1].description  # type: ignore[attr-defined]
 
     # Make a DELETE request to delete one sub-sub-group
     response = await async_client.delete(
-        f"/api/v1/subsubgroup/{str(mocked_sub_sub_groups[0].id)}",
+        f"/api/v1/group/{str(mocked_sub_sub_groups[0].id)}",
     )
     assert response.status_code == 200
 
     # Make a GET request to get deleted sub-sub-group by id fails
     response = await async_client.get(
-        f"/api/v1/subsubgroup/{str(mocked_sub_sub_groups[0].id)}",
+        f"/api/v1/group/{str(mocked_sub_sub_groups[0].id)}",
     )
     assert response.status_code == 404
-    assert response.json() == {"detail": "SubSubGroup not found."}
+    assert response.json() == {"detail": "Group not found."}
 
 
 # endregion: Sub-sub_sub Group tests
@@ -3385,7 +3390,7 @@ async def test_user_access_prohibited_after_deleting_group_with_direct_group_mem
     [token_admin_read_write],
     indirect=True,
 )
-async def test_admin_deletes_parent_and_all_nonstandalone_children_without_other_parent_get_deleted(
+async def test_admin_deletes_parent_and_recursive_group_children_stay(
     async_client: AsyncClient,
     app_override_provide_http_token_payload: FastAPI,
     add_one_test_group,
@@ -3413,7 +3418,7 @@ async def test_admin_deletes_parent_and_all_nonstandalone_children_without_other
     assert uuid.UUID(read_group["id"]) == parent_group.id
     assert read_group["name"] == parent_group.name
     assert read_group["description"] == parent_group.description
-    for existing, read in zip(children_sub_groups, read_group["sub_groups"]):
+    for existing, read in zip(children_sub_groups, read_group["child_groups"]):
         assert existing.id == uuid.UUID(read["id"])
         assert existing.name == read["name"]
         assert existing.description == read["description"]
@@ -3424,13 +3429,15 @@ async def test_admin_deletes_parent_and_all_nonstandalone_children_without_other
     )
     assert delete_response.status_code == 200
 
-    # Check for deleted subgroups
+    # Group children support standalone existence even without another parent.
     for child in children_sub_groups:
         response = await async_client.get(
-            f"/api/v1/subgroup/{str(child.id)}",
+            f"/api/v1/group/{str(child.id)}",
         )
-        assert response.status_code == 404
-        assert response.text == '{"detail":"SubGroup not found."}'
+        assert response.status_code == 200, response.text
+        assert response.json()["id"] == str(child.id)
+        assert response.json()["category"] == "sub-group"
+        assert response.json()["parent_groups"] == []
 
 
 @pytest.mark.anyio
@@ -3460,20 +3467,20 @@ async def test_admin_deletes_parent_and_standalone_child_stays(
 
     # Check for existance of group in ueber-group
     get_ueber_group_response = await async_client.get(
-        f"/api/v1/uebergroup/{str(parent_ueber_group.id)}",
+        f"/api/v1/group/{str(parent_ueber_group.id)}",
     )
     read_ueber_group = get_ueber_group_response.json()
     assert get_ueber_group_response.status_code == 200
     assert uuid.UUID(read_ueber_group["id"]) == parent_ueber_group.id
     assert read_ueber_group["name"] == parent_ueber_group.name
     assert read_ueber_group["description"] == parent_ueber_group.description
-    assert read_ueber_group["groups"][0]["id"] == str(added_group.id)
-    assert read_ueber_group["groups"][0]["name"] == added_group.name
-    assert read_ueber_group["groups"][0]["description"] == added_group.description
+    assert read_ueber_group["child_groups"][0]["id"] == str(added_group.id)
+    assert read_ueber_group["child_groups"][0]["name"] == added_group.name
+    assert read_ueber_group["child_groups"][0]["description"] == added_group.description
 
     # Make a DELETE request to delete ueber-group
     delete_response = await async_client.delete(
-        f"/api/v1/uebergroup/{str(parent_ueber_group.id)}",
+        f"/api/v1/group/{str(parent_ueber_group.id)}",
     )
     assert delete_response.status_code == 200
 
@@ -3494,7 +3501,7 @@ async def test_admin_deletes_parent_and_standalone_child_stays(
     [token_admin_read_write],
     indirect=True,
 )
-async def test_admin_deletes_parent_and_nonstandalone_child_with_other_parent_stays(
+async def test_admin_deletes_parent_and_recursive_group_child_with_other_parent_stays(
     async_client: AsyncClient,
     app_override_provide_http_token_payload: FastAPI,
     add_one_test_group,
@@ -3521,7 +3528,7 @@ async def test_admin_deletes_parent_and_nonstandalone_child_with_other_parent_st
     read_group0 = get_group0_response.json()
     assert get_group0_response.status_code == 200
     assert uuid.UUID(read_group0["id"]) == parent_group0.id
-    assert uuid.UUID(read_group0["sub_groups"][0]["id"]) == added_sub_group.id
+    assert uuid.UUID(read_group0["child_groups"][0]["id"]) == added_sub_group.id
 
     get_group1_response = await async_client.get(
         f"/api/v1/group/{str(parent_group1.id)}",
@@ -3529,7 +3536,7 @@ async def test_admin_deletes_parent_and_nonstandalone_child_with_other_parent_st
     read_group1 = get_group1_response.json()
     assert get_group1_response.status_code == 200
     assert uuid.UUID(read_group1["id"]) == parent_group1.id
-    assert uuid.UUID(read_group1["sub_groups"][0]["id"]) == added_sub_group.id
+    assert uuid.UUID(read_group1["child_groups"][0]["id"]) == added_sub_group.id
 
     # Make a DELETE request to delete group
     delete_response = await async_client.delete(
@@ -3539,7 +3546,7 @@ async def test_admin_deletes_parent_and_nonstandalone_child_with_other_parent_st
 
     # Check that subgroup stayed:
     response = await async_client.get(
-        f"/api/v1/subgroup/{str(added_sub_group.id)}",
+        f"/api/v1/group/{str(added_sub_group.id)}",
     )
     assert response.status_code == 200
     subgroup_read = response.json()
@@ -3555,11 +3562,12 @@ async def test_admin_deletes_parent_and_nonstandalone_child_with_other_parent_st
     assert get_group1_response_after_delete.status_code == 200
     assert uuid.UUID(read_group1_after_delete["id"]) == parent_group1.id
     assert (
-        uuid.UUID(read_group1_after_delete["sub_groups"][0]["id"]) == added_sub_group.id
+        uuid.UUID(read_group1_after_delete["child_groups"][0]["id"])
+        == added_sub_group.id
     )
-    assert read_group1_after_delete["sub_groups"][0]["name"] == added_sub_group.name
+    assert read_group1_after_delete["child_groups"][0]["name"] == added_sub_group.name
     assert (
-        read_group1_after_delete["sub_groups"][0]["description"]
+        read_group1_after_delete["child_groups"][0]["description"]
         == added_sub_group.description
     )
 
