@@ -42,7 +42,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	]);
 	// all linked teams identities:
 	payload.identities.push(...myTeamsIdentities);
-	// all app internal identities (users, ueber-groups, groups, sub-groups, sub-sub-groups):
+	// Application groups and their linked users:
 	payload.identities.push(...allIdentities);
 	// one public identity:
 	payload.identities.push({

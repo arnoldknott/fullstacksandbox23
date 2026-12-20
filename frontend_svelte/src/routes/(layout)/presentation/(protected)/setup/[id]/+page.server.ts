@@ -84,7 +84,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		backendAPI.getAllIdentities(sessionId)
 	]);
 	payload.identities.push(...myTeamsIdentities);
-	// add all app internal identities (users, ueber-groups, groups, sub-groups, sub-sub-groups):
+	// Add application groups and their linked users:
 	payload.identities.push(...allIdentities);
 	// add one public identity:
 	payload.identities.push({

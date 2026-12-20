@@ -31,13 +31,13 @@ Supported first-party collection values are:
 
 Modification-date sorting uses the latest successful write, falling back to the creation date for an entity without updates. Both date sorts place missing dates last and break ties by entity identifier in ascending order. Sorting does not require the corresponding `include` parameter.
 
-Snapshot endpoints currently exist for Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, UeberGroup, Group, SubGroup, and SubSubGroup.
+Snapshot endpoints currently exist for Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, and Group.
 
 The SvelteKit server uses [backendAPI.getSnapshot<T>()](../../../../frontend_svelte/src/lib/server/apis/backendApi.ts) to return `{ entities, cursor }` to pages. [SocketIO](../../../../frontend_svelte/src/lib/socketio.svelte.ts) seeds `EntityContainer` state from that object, including available access rights, policies, and hierarchies.
 
 ## Entity read cursors
 
-Replay-capable entity collection and by-identifier reads expose `X-Entity-Cursor` without changing their response bodies. This covers Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, User, UeberGroup, Group, SubGroup, and SubSubGroup, including presentation path and user Azure-identifier lookups.
+Replay-capable entity collection and by-identifier reads expose `X-Entity-Cursor` without changing their response bodies. This covers Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, User, and Group, including presentation path and user Azure-identifier lookups.
 
 The view layer captures the cursor before reading entities. Each response requires one access-log maximum query; snapshot views reuse the cursor already captured by `read_entity_snapshot()` and do not query it again. Socket.IO and other direct create/read/update/delete (CRUD) callers do not incur this header query. Failed reads do not advertise a cursor.
 

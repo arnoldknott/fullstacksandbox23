@@ -750,6 +750,7 @@ async def test_user_gets_own_user_through_me_endpoint_with_ueber_groups(
     assert modelled_user.groups is not None
     assert len(modelled_user.groups) == 1
     assert user["groups"][0]["category"] == "ueber-group"
+    assert {"ueber_groups", "sub_groups", "sub_sub_groups"}.isdisjoint(user)
     assert modelled_user.groups[0].id == mocked_ueber_groups[1].id  # type: ignore[attr-defined,index]
     assert modelled_user.groups[0].name == mocked_ueber_groups[1].name  # type: ignore[attr-defined,index]
     assert (

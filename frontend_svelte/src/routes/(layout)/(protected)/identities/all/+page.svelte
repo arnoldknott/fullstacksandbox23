@@ -26,18 +26,7 @@
 		azure_token_roles: data.session?.currentUser?.azure_token_roles,
 		azure_token_groups: data.session?.currentUser?.azure_token_groups
 	});
-	let memberships = $derived({
-		ueber_groups: data.session?.currentUser?.groups?.filter(
-			(group) => group.category === 'ueber-group'
-		),
-		groups: data.session?.currentUser?.groups?.filter((group) => group.category === 'group'),
-		sub_groups: data.session?.currentUser?.groups?.filter(
-			(group) => group.category === 'sub-group'
-		),
-		sub_sub_groups: data.session?.currentUser?.groups?.filter(
-			(group) => group.category === 'sub-sub-group'
-		)
-	});
+	let memberships = $derived(data.session?.currentUser?.groups);
 	let userAccount = $derived(data.session?.currentUser?.user_account);
 	let userProfile = $derived(data.session?.currentUser?.user_profile);
 	$effect(() => {
@@ -341,7 +330,7 @@
 			</div>
 		{/snippet}
 		<IdentityAccordion
-			icon={AccessHandler.identityIcon(IdentityType.UEBER_GROUP)}
+			icon={AccessHandler.identityIcon(IdentityType.GROUP, ueberGroup.category)}
 			title={ueberGroup.name || 'Unknown Group'}
 			id={ueberGroup.id}
 			actions={ueberGroupsActions}

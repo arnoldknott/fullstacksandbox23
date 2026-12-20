@@ -84,7 +84,6 @@ Text → Link
 ProtectedResource → ProtectedChild → ProtectedGrandChild
 
 Identity hierarchy:
-UeberGroup → Group → SubGroup → SubSubGroup → User
 Group → Group | User
 AzureGroup → User
 ```
@@ -251,9 +250,8 @@ Group → Group | User
 ```
 
 It uses `IdentityHierarchy`, upward permission inheritance, and multiple
-parents. Provider-backed AzureGroup remains distinct. Generation-specific
-application groups and their interfaces also remain available while their
-consumers are converted.
+parents. Provider-backed AzureGroup remains distinct. Current application groups
+use the `/api/v1/group` REST endpoints and `/group` Socket.IO namespace.
 
 Group reads expose direct recursive relationships as `parent_groups` and
 `child_groups`, subject to the same bounded loading and access filtering as
@@ -281,8 +279,13 @@ The available-group subscription is unscoped to retain standalone and unlinked
 groups. Any user can create a top-level `ueber-group`; deletion controls on the
 identity listing and detail page remain administrator-only.
 
-Shared cycle prevention applies to Group relationships. Existing group data is
-disposable and does not require data migration.
+Shared cycle prevention applies to Group relationships.
+
+The retired `uebergroup`, `subgroup`, and `subsubgroup` tables no longer have
+models. Generate the schema revision that drops them through the
+[PostgreSQL workflow](../../postgres/README.md#schema-migration-workflow) and
+confirm its destructive changes are limited to those three tables and their
+indexes.
 
 ## Future Code and File resources
 

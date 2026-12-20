@@ -345,7 +345,7 @@
 			{#each data.payload.identities as identity (identity.id)}
 				<div>
 					<IdentityAccordion
-						icon={AccessHandler.identityIcon(identity.type)}
+						icon={AccessHandler.identityIcon(identity.type, identity.category)}
 						title={identity.name}
 						id={identity.id || Math.random().toString(36).substring(2, 9)}
 						active={false}

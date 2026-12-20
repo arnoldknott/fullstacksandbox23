@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { AccessHandler, IdentityType } from '$lib/accessHandler';
-	import type { AnyIdentity } from '$lib/types';
+	import type { Group } from '$lib/types';
 
 	// import type { User as AzureUser } from '@microsoft/microsoft-graph-types';
 	import IdBadge from '../IdBadge.svelte';
@@ -18,7 +18,7 @@
 		unlink,
 		remove
 	}: {
-		identity: AnyIdentity | LocalAzureUser;
+		identity: Group | LocalAzureUser;
 		type?: IdentityType;
 		link?: (id: string) => void;
 		unlink?: (id: string) => void;

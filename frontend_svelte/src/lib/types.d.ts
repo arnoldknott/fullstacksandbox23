@@ -108,6 +108,7 @@ export interface AccessShareOption {
 	identity_id?: string;
 	identity_name: string;
 	identity_type: IdentityType;
+	identity_category?: Group['category'];
 	action?: Action; // for existing AccessPolicy for this identity: it's an Action, otherwise undefined
 	public?: boolean;
 }
@@ -272,6 +273,7 @@ export type Identity = {
 	id: string;
 	name: string;
 	type: IdentityType;
+	category?: Group['category'];
 };
 
 export type User = {
@@ -281,10 +283,7 @@ export type User = {
 	linkedin_user_id: string | null;
 	is_active: boolean;
 	azure_groups: AzureGroup[];
-	ueber_groups?: UeberGroup[]; // TBD: fix
 	groups?: Group[]; // TBD: fix
-	sub_groups?: SubGroup[]; // TBD: fix
-	sub_sub_groups?: SubSubGroup[]; // TBD: fix
 };
 
 type UserProfile = {
@@ -315,14 +314,6 @@ type AzureGroup = {
 	azure_users: User[];
 };
 
-export type UeberGroup = {
-	id: string;
-	name: string;
-	description?: string;
-	users?: User[];
-	groups?: Group[];
-};
-
 export type Group = {
 	id: string;
 	name: string;
@@ -333,26 +324,8 @@ export type Group = {
 	child_groups?: Group[];
 };
 
-export type SubGroup = {
-	id: string;
-	name: string;
-	description?: string;
-	users?: User[];
-	sub_sub_groups?: SubSubGroup[];
-};
-
-export type SubSubGroup = {
-	id: string;
-	name: string;
-	description?: string;
-	users?: User[];
-};
-
 export type UserExtended = ExtendEntity<User>;
-export type UeberGroupExtended = ExtendEntity<UeberGroup>;
 export type GroupExtended = ExtendEntity<Group>;
-export type SubGroupExtended = ExtendEntity<SubGroup>;
-export type SubSubGroupExtended = ExtendEntity<SubSubGroup>;
 export type MicrosoftTeamExtended = MicrosoftTeam & Partial<WithAccessRights & WithAccessPolicies>;
 
 export type AnyEntityExtended =
@@ -365,11 +338,4 @@ export type AnyEntityExtended =
 	| UserExtended
 	| MessageExtended
 	| QuestionExtended
-	| UeberGroupExtended
-	| GroupExtended
-	| SubGroupExtended
-	| SubSubGroupExtended;
-
-export type AnyIdentity = UeberGroup | Group | SubGroup | SubSubGroup;
-export type AnyIdentityExtended =
-	UeberGroupExtended | GroupExtended | SubGroupExtended | SubSubGroupExtended;
+	| GroupExtended;

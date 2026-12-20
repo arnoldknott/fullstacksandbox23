@@ -10,10 +10,7 @@ export enum Action {
 // numerical here to allow sorting by type
 export enum IdentityType {
 	USER,
-	UEBER_GROUP,
 	GROUP,
-	SUB_GROUP,
-	SUB_SUB_GROUP,
 	MICROSOFT_TEAM,
 	PUBLIC
 }
@@ -91,6 +88,7 @@ export class AccessHandler {
 					identity_id: isPublic ? undefined : identity.id,
 					identity_name: identity.name,
 					identity_type: identity.type,
+					...(identity.category ? { identity_category: identity.category } : {}),
 					action: AccessHandler.getRights(identity.id, accessPolicies),
 					public: isPublic
 				};
@@ -146,18 +144,21 @@ export class AccessHandler {
 		}
 	};
 
-	static identityIcon = (identityType: IdentityType) => {
+	static identityIcon = (identityType: IdentityType, category?: Identity['category']) => {
 		switch (identityType) {
 			case IdentityType.USER:
 				return 'icon-[fa6-solid--user]';
-			case IdentityType.UEBER_GROUP:
-				return 'icon-[fa--institution]';
 			case IdentityType.GROUP:
-				return 'icon-[ph--users-four-fill]';
-			case IdentityType.SUB_GROUP:
-				return 'icon-[fa--users]';
-			case IdentityType.SUB_SUB_GROUP:
-				return 'icon-[fa6-solid--user-group]';
+				switch (category) {
+					case 'ueber-group':
+						return 'icon-[fa--institution]';
+					case 'sub-group':
+						return 'icon-[fa--users]';
+					case 'sub-sub-group':
+						return 'icon-[fa6-solid--user-group]';
+					default:
+						return 'icon-[ph--users-four-fill]';
+				}
 			case IdentityType.MICROSOFT_TEAM:
 				return 'icon-[fluent--people-team-16-filled]';
 			case IdentityType.PUBLIC:

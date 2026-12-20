@@ -203,7 +203,7 @@ New resource CRUD implementations must inherit from and preserve the established
 The inner layer already has substantial regression coverage:
 
 - [protected-resource tests](../../../backend/src/routers/api/v1/tests/test_protected_resource.py) cover direct, child, and grandchild resource access; multi-level resource inheritance; missing policies; broken `inherit` paths; administrator access; relationship filtering; and hierarchy removal;
-- [identity tests](../../../backend/src/routers/api/v1/tests/test_identities.py) cover direct group inheritance, indirect über-group/group/sub-group inheritance, missing membership, and an `inherit=false` boundary;
+- [identity tests](../../../backend/src/routers/api/v1/tests/test_identities.py) cover direct and indirect inheritance through recursive Group relationships, missing membership, and an `inherit=false` boundary;
 - [access CRUD tests](../../../backend/src/crud/tests/test_access_crud.py) cover policy validation and mutation, action selection, administrator behavior, hierarchy authorization, and owner/non-owner cases; and
 - [access endpoint tests](../../../backend/src/routers/api/v1/tests/test_access.py) and Socket.IO tests cover the exposed policy, hierarchy, and real-time interfaces.
 

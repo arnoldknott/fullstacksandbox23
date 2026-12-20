@@ -3,7 +3,7 @@
 ## Scope and decisions
 
 This plan defines the Text, Number, and Link resource contracts and the subsequent
-presentation evaluation and identity consolidation. Current interface behavior is
+presentation evaluation. Current interface and recursive Group behavior is
 documented in the [data-model overview](README.md).
 
 The initial work is limited to:
@@ -15,8 +15,8 @@ The initial work is limited to:
 
 The next presentation will use the new resources to evaluate them. Existing
 presentations and frontend endpoints will not be migrated as part of this work.
-Question, Message, Numerical, the protected-resource family, and the existing
-group interfaces remain available. Remove legacy interfaces and models only
+Question, Message, Numerical, and the protected-resource family remain
+available. Remove legacy resource interfaces and models only
 after their existing data and all consuming presentations and frontend endpoints
 have been migrated.
 
@@ -25,11 +25,6 @@ type-defined maximum depth. Concurrent hierarchy mutations use one
 transaction-scoped advisory lock per hierarchy to protect cycle prevention and
 relationship-label uniqueness. Audio, video, pictures, a generic media framework,
 and an `internalText` interface are out of scope.
-
-Application-group consolidation is planned below, but is not part of the initial
-implementation. Its frontend is currently a developer playground rather than an
-end-user dependency; its existing data and authorization behavior still need to
-be preserved.
 
 ### Source organization
 
@@ -475,65 +470,9 @@ do not hand-author or pre-generate ordinary schema revisions.
 
 ## Step 3: application-group consolidation
 
-Consolidate application-managed UeberGroup, Group, SubGroup, and SubSubGroup into:
-
-```text
-Group → Group | User
-```
-
-Use `IdentityHierarchy` and the same shared cycle-prevention mechanism. Preserve
-upward identity permission inheritance, multiple parents, group attributes,
-access-policy semantics, and administrator exceptions. Resource and
-identity hierarchies remain separate tables with different inheritance directions;
-their shared structure does not mean merging them.
-
-Keep provider-backed AzureGroup distinct. Its provider identity and integration
-semantics are not merely another application-group nesting level.
-
-### Group categories
-
-Add an optional Group `category`. When present, it is a non-empty value
-containing only lowercase ASCII letters, digits, and hyphens (`^[a-z0-9-]+$`).
-Reject invalid values rather than silently normalizing them.
-
-The frontend can use category values such as `ueber-group`, `sub-group`, or other
-development-defined categories to choose icons and presentation behavior.
-These categories replace separate generation-specific interface families; they
-do not introduce new models, endpoints, or namespaces per category. Categories do not
-determine hierarchy depth, membership, or authorization.
-
-Group categories are reusable classifications. Multiple groups, including
-siblings, can share a category.
-
-Implementation order:
-
-1. Extend Group to accept Group children and User members, add the category and its
-   validation, and preserve existing inheritance semantics.
-2. Update playground frontend consumers to the single Group REST interface and
-   namespace, including category-based icon selection and
-   snapshot/subscription/replay behavior.
-3. Retire legacy group models, endpoints, and namespaces after their consumers
-   and tests have been converted.
-
-Existing application-group data is disposable; do not write data-migration
-scripts for it. Apply the required schema changes through the existing
-development migration workflow before using the updated model.
-
-Existing test names can retain “über”, “sub”, and “sub-sub” as descriptions of
-positions in the graph. Their fixtures use Group with `ueber-group`, `group`,
-`sub-group`, and `sub-sub-group` categories; all interface calls use `/group`.
-Identity-inheritance regression scenarios retain their original hierarchy
-levels through recursive Group edges. Categories neither prohibit links across
-levels nor make Group children dependent on a parent for existence.
-
-Frontend identity pages use `/group` snapshots and the `/group` Socket.IO
-namespace. The all-identities view selects category `ueber-group`, and the shared
-`/identities/group/[groupId]` detail view creates children with the fixed category
-`group` and accepts optional parent-specific labels. Group labels follow lowercase
-kebab-case and must be unique among a parent's Groups. Linked children follow
-`child_groups`; the full authorized Group snapshot keeps standalone and unlinked
-groups available for linking. Category filtering is a live presentation
-projection, not a snapshot or subscription boundary.
+Application-managed identities use recursive `Group → Group | User`
+relationships. See the [Group contract](README.md#recursive-application-group)
+for the current interfaces, categories, and schema workflow.
 
 ## Step 4: build the next presentation
 

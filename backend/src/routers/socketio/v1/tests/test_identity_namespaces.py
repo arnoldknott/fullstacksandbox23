@@ -2,6 +2,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from core.socketio import socketio_server
 from core.types import IdentityType
 from models.identity import Group
 from tests.utils import (
@@ -14,6 +15,14 @@ from tests.utils import (
     session_id_user3_read_write_socketio,
     token_user1_read_write_socketio,
 )
+
+
+@pytest.mark.anyio
+async def test_only_unified_application_group_namespace_is_registered():
+    namespaces = socketio_server.namespace_handlers
+    assert "/group" in namespaces
+    assert {"/ueber-group", "/sub-group", "/sub-sub-group"}.isdisjoint(namespaces)
+
 
 # Nomenclature:
 # ✔︎ implemented

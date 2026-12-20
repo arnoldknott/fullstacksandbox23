@@ -23,18 +23,6 @@ from models.identity import (  # AzureGroupUserLink,
     GroupUpdate,
     Me,
     MeUpdate,
-    SubGroup,
-    SubGroupCreate,
-    SubGroupRead,
-    SubGroupUpdate,
-    SubSubGroup,
-    SubSubGroupCreate,
-    SubSubGroupRead,
-    SubSubGroupUpdate,
-    UeberGroup,
-    UeberGroupCreate,
-    UeberGroupRead,
-    UeberGroupUpdate,
     User,
     UserAccount,
     UserCreate,
@@ -540,25 +528,6 @@ class UserCRUD(BaseCRUD[User, UserCreate, UserRead, UserUpdate]):
         await finish_write(self.session)
 
 
-class UeberGroupCRUD(
-    BaseCRUD[UeberGroup, UeberGroupCreate, UeberGroupRead, UeberGroupUpdate]
-):
-    def __init__(self):
-        super().__init__(UeberGroup, allow_standalone=True)
-
-
 class GroupCRUD(BaseCRUD[Group, GroupCreate, GroupRead, GroupUpdate]):
     def __init__(self):
         super().__init__(Group, allow_standalone=True)
-
-
-class SubGroupCRUD(BaseCRUD[SubGroup, SubGroupCreate, SubGroupRead, SubGroupUpdate]):
-    def __init__(self):
-        super().__init__(SubGroup)
-
-
-class SubSubGroupCRUD(
-    BaseCRUD[SubSubGroup, SubSubGroupCreate, SubSubGroupRead, SubSubGroupUpdate]
-):
-    def __init__(self):
-        super().__init__(SubSubGroup)
