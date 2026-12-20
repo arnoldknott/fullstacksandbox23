@@ -5,6 +5,7 @@
 	import { crossfade } from 'svelte/transition';
 
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Card from '$components/Card.svelte';
 	import Display from '$components/Display.svelte';
@@ -12,8 +13,9 @@
 	import JsonData from '$components/JsonData.svelte';
 	import Title from '$components/Title.svelte';
 	import { IdentityType } from '$lib/accessHandler';
+	import { isKebabCase } from '$lib/entities';
 	import { SocketIO, type SocketioConnection } from '$lib/socketio.svelte';
-	import type { GroupExtended, UeberGroupExtended } from '$lib/types';
+	import type { GroupExtended } from '$lib/types';
 
 	import IdBadge from '../../../IdBadge.svelte';
 	import IdentityListItem from '../../IdentityListItem.svelte';
@@ -42,25 +44,43 @@
 	// 	return shortName;
 	// };
 
-	let socketioUeberGroup: SocketIO<UeberGroupExtended> = $state()!;
+	let socketioUeberGroup: SocketIO<GroupExtended> = $state()!;
 	let socketioGroup: SocketIO<GroupExtended> = $state()!;
-	let ueberGroup = $derived(socketioUeberGroup?.entities[0] ?? data.thisUeberGroup);
+	let ueberGroup = $derived(
+		socketioUeberGroup?.entities.find((group) => group.id === data.thisUeberGroup.id) ??
+			data.thisUeberGroup
+	);
+	let groupKind = $derived(ueberGroup.category === 'ueber-group' ? 'Ueber-Group' : 'Group');
 	// let groupsRelation: Relation = $state()!;
+	let linkedGroupIds = $derived(new Set(ueberGroup.child_groups?.map((group) => group.id) ?? []));
 	let linkedGroups = $derived<GroupExtended[]>(
-		socketioGroup?.getSelectedEntities('linkedToUeberGroup') || []
+		(socketioGroup?.entities ?? data.allGroups).filter(
+			(group) =>
+				group.category === 'group' && group.id !== ueberGroup.id && linkedGroupIds.has(group.id)
+		)
 	);
 	let unlinkedGroups = $derived<GroupExtended[]>(
-		socketioGroup?.getSelectedEntities('notLinkedToUeberGroup') || []
+		(socketioGroup?.entities ?? data.allGroups).filter(
+			(group) =>
+				group.category === 'group' && group.id !== ueberGroup.id && !linkedGroupIds.has(group.id)
+		)
 	);
 	const [sendGroupCrossfade, receiveGroupCrossfade] = crossfade({ duration: 400 });
 	// const [sendIdentityCrossfade, receiveIdentityCrossfade] = crossfade({ duration: 400 });
 	let newGroupInherit = $state(true);
 	let existingGroupInherit = $state(true);
 	let newMultipleGroups = $state(false);
+	let labelPending = $state('');
+	let creationError = $state('');
 	let multipleGroupsSuffixes = $state({ start: 1, end: 2 });
 	let newGroupSuffix = $derived(
 		newMultipleGroups
 			? '_[' + multipleGroupsSuffixes.start + ':' + multipleGroupsSuffixes.end + ']'
+			: null
+	);
+	let newLabelSuffix = $derived(
+		newMultipleGroups && labelPending
+			? '-[' + multipleGroupsSuffixes.start + ':' + multipleGroupsSuffixes.end + ']'
 			: null
 	);
 	$effect(() => {
@@ -71,32 +91,39 @@
 
 	// SocketIO for Ueber-Groups and Groups:
 	const ueberGroupConnection: SocketioConnection = {
-		namespace: '/ueber-group',
+		namespace: '/group',
 		sessionId: page.data.session.sessionId
 	};
-
-	// TBD: when porting to group,
-	// remember to request the data of this group
-	// via resource-ids,
-	// as there is only read(id) callback-on-connect!
 
 	// Group related stuff:
 	const groupConnection: SocketioConnection = {
 		namespace: '/group',
 		sessionId: page.data.session.sessionId,
-		parentId: page.params.ueberGroupId,
 		queryParams: {
 			'request-access-data': true
 		}
 	};
 	onMount(() => {
-		socketioUeberGroup = new SocketIO<UeberGroupExtended>(ueberGroupConnection, {
+		socketioUeberGroup = new SocketIO<GroupExtended>(ueberGroupConnection, {
 			snapshot: {
 				entities: [data.thisUeberGroup],
 				cursor: data.ueberGroupCursor
 			},
 			deleted: (resourceId) => {
-				if (resourceId === data.thisUeberGroup.id) goto('../');
+				if (resourceId === data.thisUeberGroup.id)
+					goto(resolve('/(layout)/(protected)/identities/all'));
+			},
+			status: (status) => {
+				socketioUeberGroup.handleStatus(status);
+				if (
+					'success' in status &&
+					(status.success === 'linked' ||
+						status.success === 'unlinked' ||
+						status.success === 'link-updated') &&
+					status.parent_id === data.thisUeberGroup.id
+				) {
+					socketioUeberGroup.client.emit('read', data.thisUeberGroup.id);
+				}
 			}
 		});
 
@@ -105,20 +132,9 @@
 				entities: data.allGroups,
 				cursor: data.groupCursor
 			},
-			template: { name: '', description: '' }
+			template: { name: '', description: '', category: 'group' }
 		});
 		// socketioGroup.createPending();
-
-		socketioGroup.createLinkedSelection('linkedToUeberGroup');
-		socketioGroup.createLinkedSelection('notLinkedToUeberGroup', true);
-
-		// const ueberGroupRelations = new RelationHandler<UeberGroup>(() => ueberGroup);
-		// groupsRelation = ueberGroupRelations.addChild(
-		// 	'groups',
-		// 	socketioGroup,
-		// 	() => data.thisUeberGroup?.groups,
-		// 	true
-		// );
 	});
 	onDestroy(() => {
 		socketioUeberGroup?.client.disconnect();
@@ -130,23 +146,33 @@
 		const parentId = ueberGroup?.id;
 		const basePendingGroup = socketioGroup?.pendingEntities[0];
 		if (!parentId || !basePendingGroup) return;
-
-		const submitGroup = (overrides: Partial<GroupExtended>, inherit: boolean) => {
+		creationError = '';
+		if (labelPending && !isKebabCase(labelPending)) {
+			creationError = 'Label must contain only lowercase letters, digits and hyphens.';
+			return;
+		}
+		const submitGroup = (
+			overrides: Partial<GroupExtended>,
+			inherit: boolean,
+			label: string | undefined
+		) => {
 			const pendingGroup = socketioGroup.createPending(overrides);
-			socketioGroup.submitEntity(pendingGroup, parentId, inherit);
+			socketioGroup.submitEntity(pendingGroup, parentId, inherit, label);
 		};
 
 		if (newMultipleGroups) {
 			for (let s = multipleGroupsSuffixes.start; s <= multipleGroupsSuffixes.end; s++) {
 				submitGroup(
 					{ ...basePendingGroup, name: `${basePendingGroup.name}_${s}` },
-					newGroupInherit
+					newGroupInherit,
+					labelPending ? `${labelPending}-${s}` : undefined
 				);
 			}
 			socketioGroup.createPending();
 		} else {
-			socketioGroup.submitEntity(undefined, parentId, newGroupInherit);
+			socketioGroup.submitEntity(undefined, parentId, newGroupInherit, labelPending || undefined);
 		}
+		labelPending = '';
 	};
 
 	// const linkGroup = (groupId: string) => groupsRelation.link(groupId, existingGroupInherit);
@@ -193,7 +219,7 @@
 </script>
 
 <div class="flex flex-row gap-2 pb-4">
-	<a href="../">
+	<a href={resolve('/(layout)/(protected)/identities/all')}>
 		<button class="btn btn-accent-container btn-gradient shadow-outline rounded-full shadow-sm">
 			<span class="icon-[tabler--chevron-left]"></span>
 			Back to all identities
@@ -207,7 +233,7 @@
 
 {#snippet linkedGroupsHeader()}
 	<h5 class="title-small md:title lg:title-large text-base-content card-title">
-		Groups and Users in {ueberGroup?.name || 'this UeberGroup'}
+		Groups and Users in {ueberGroup?.name || `this ${groupKind}`}
 	</h5>
 {/snippet}
 
@@ -219,7 +245,7 @@
 			<div class="input-filled input-base-content mb-2">
 				<input
 					type="text"
-					placeholder="Name the Ueber-Group"
+					placeholder={`Name the ${groupKind}`}
 					class="input input-lg shadow-shadow heading-small md:heading lg:heading-large text-center shadow-inner"
 					id="name-ueber-group"
 					name="name"
@@ -238,7 +264,7 @@
 				<div class="textarea-filled textarea-base-content w-full">
 					<textarea
 						class="textarea shadow-shadow shadow-inner"
-						placeholder="Describe the Ueber-Group here."
+						placeholder={`Describe the ${groupKind} here.`}
 						id="description-ueber-group"
 						name="description"
 						bind:value={ueberGroup.description}></textarea>
@@ -261,7 +287,7 @@
 						class="btn btn-warning-container btn-gradient shadow-outline rounded-full shadow-sm"
 						onclick={() => (editUeberGroup = true)}
 					>
-						<span class="icon-[material-symbols--edit-outline-rounded]"></span> Edit Ueber-Group
+						<span class="icon-[material-symbols--edit-outline-rounded]"></span> Edit {groupKind}
 					</button>
 				{:else}
 					<button
@@ -271,18 +297,18 @@
 							socketioUeberGroup.submitEntity(ueberGroup);
 						}}
 					>
-						<span class="icon-[fa6-solid--plus]"></span> Update Ueber-Group
+						<span class="icon-[fa6-solid--plus]"></span> Update {groupKind}
 					</button>
 				{/if}
 				{#if data.session?.currentUser?.azure_token_roles?.find((roles) => roles === 'Admin')}
 					<button
 						class="btn btn-error-container btn-gradient shadow-outline rounded-full shadow-sm"
-						aria-label="Delete Ueber Group"
+						aria-label={groupKind === 'Ueber-Group' ? 'Delete Ueber Group' : 'Delete Group'}
 						onclick={() => {
 							socketioUeberGroup.deleteEntity(ueberGroup.id);
 						}}
 					>
-						<span class="icon-[tabler--trash]"></span> Delete Ueber-Group
+						<span class="icon-[tabler--trash]"></span> Delete {groupKind}
 					</button>
 				{/if}
 			</div>
@@ -304,7 +330,7 @@
 							<IdentityListItem
 								{identity}
 								{type}
-								unlink={() => socketioGroup.unlink(identity.id)}
+								unlink={() => socketioGroup.unlink(identity.id, ueberGroup.id)}
 								remove={deleteGroup}
 							/>
 						</div>
@@ -315,7 +341,7 @@
 					class="alert alert-warning bg-warning-container/20 text-warning-container-content/80 label-large text-center"
 					role="alert"
 				>
-					No Groups found for in this ueber-group.
+					No Groups found for in this {groupKind.toLowerCase()}.
 				</div>
 			{/if}
 		</Card>
@@ -341,12 +367,6 @@
 		</div>
 	{/if}
 
-	{#snippet newGroupHeader()}
-		<h5 class="title-small md:title lg:title-large text-base-content card-title">
-			New group for {ueberGroup?.name || 'this UeberGroup'}
-		</h5>
-	{/snippet}
-
 	{#snippet newGroupNameField()}
 		<div class="input-filled input-base-content mb-2 {newMultipleGroups ? '' : ''}">
 			<input
@@ -363,13 +383,13 @@
 
 	{#snippet existingGroupsHeader()}
 		<h5 class="title-small md:title lg:title-large text-base-content card-title">
-			Add existing groups to {ueberGroup?.name || 'this UeberGroup'}
+			Add existing groups to {ueberGroup?.name || `this ${groupKind}`}
 			<p class="title text-base-content card-title text-center">
-				Click on a groups to add to this UeberGroup.
+				Click on a groups to add to this {groupKind.replace('-', '')}.
 			</p>
 			<div class="mb-2 flex flex-1 items-center gap-1">
 				<label class="label label-text text-base-content" for="new-group-inherit"
-					>Inherit rights from {ueberGroup?.name || 'this UeberGroup'}:
+					>Inherit rights from {ueberGroup?.name || `this ${groupKind}`}:
 				</label>
 				<input
 					id="new-group-inherit"
@@ -382,11 +402,12 @@
 	{/snippet}
 
 	<div class="grid grid-cols-1 justify-around gap-4 pb-4 md:grid-cols-2">
-		<Card
-			id={socketioGroup?.pendingEntities[0]?.id ?? 'new-group-card'}
-			extraClasses="max-h-90"
-			header={newGroupHeader}
-		>
+		<Card id={socketioGroup?.pendingEntities[0]?.id ?? 'new-group-card'} extraClasses="max-h-120">
+			{#snippet header()}
+				<h5 class="title-small md:title lg:title-large text-base-content card-title">
+					New group for {ueberGroup?.name || `this ${groupKind}`}
+				</h5>
+			{/snippet}
 			{#if socketioGroup?.pendingEntities[0]}
 				<div class="w-full overflow-x-auto">
 					{#if newMultipleGroups}
@@ -406,6 +427,27 @@
 							bind:value={socketioGroup.pendingEntities[0].description}></textarea>
 						<label class="textarea-filled-label" for="new-group-description"> Description </label>
 					</div>
+					<div class="input-filled input-base-content mb-2 w-full">
+						<input
+							id="new-group-label"
+							type="text"
+							class="input input-sm md:input-md shadow-shadow shadow-inner"
+							placeholder="relationship label"
+							bind:value={labelPending}
+							aria-invalid={Boolean(labelPending) && !isKebabCase(labelPending)}
+						/>
+						<label class="input-filled-label" for="new-group-label">Label</label>
+						{#if newLabelSuffix}
+							<p class="label-text">Labels get the suffix {newLabelSuffix}.</p>
+						{/if}
+						<p class="label-text">
+							Optional; unique among this parent's groups. Use lowercase letters, digits and
+							hyphens.
+						</p>
+					</div>
+					{#if creationError}
+						<p class="text-error" role="alert">{creationError}</p>
+					{/if}
 					<!-- TBD: make snippet and put into footer -->
 					<div
 						class="label-text mb-2 flex flex-1 items-center gap-1 {newGroupInherit
@@ -419,7 +461,7 @@
 							bind:checked={newGroupInherit}
 						/>
 						<label class="label" for="existing_group-inherit"
-							>Inherit rights from {ueberGroup?.name || 'this UeberGroup'}
+							>Inherit rights from {ueberGroup?.name || `this ${groupKind}`}
 						</label>
 					</div>
 					<div class="flex h-11 flex-row">
@@ -511,13 +553,13 @@
 
 	{#snippet existingUserHeader()}
 		<h5 class="title-small md:title lg:title-large text-base-content card-title">
-			Add existing users to {ueberGroup?.name || 'this UeberGroup'}
+			Add existing users to {ueberGroup?.name || `this ${groupKind}`}
 			<p class="title text-base-content card-title text-center">
-				Click on a users to add to this UeberGroup.
+				Click on a users to add to this {groupKind.replace('-', '')}.
 			</p>
 			<div class="mb-2 flex flex-1 items-center gap-1">
 				<label class="label label-text text-base-content" for="new-group-inherit"
-					>Inherit rights from {ueberGroup?.name || 'this UeberGroup'}:
+					>Inherit rights from {ueberGroup?.name || `this ${groupKind}`}:
 				</label>
 				<input
 					id="new-group-inherit"
@@ -558,7 +600,7 @@
 	</div>
 {:else}
 	<Heading id="error">Error</Heading>
-	<p>No Ueber Group found.</p>
+	<p>No {groupKind === 'Ueber-Group' ? 'Ueber Group' : 'Group'} found.</p>
 {/if}
 
 <ul class="title bg-warning-container/80 text-warning-container-content mt-4 rounded-2xl">

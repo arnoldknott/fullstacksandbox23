@@ -7,6 +7,7 @@ import { backendAPI } from '$lib/server/apis/backendApi';
 import type { PresentationExtended, Session, TextExtended } from '$lib/types';
 
 import {
+	type BookMetadata,
 	findLiteratureText,
 	isLiteratureCategory,
 	type LiteratureMetadata,
@@ -39,10 +40,41 @@ const failure = (status: number, error: string, details: Partial<ImportFailure> 
 const isMicrosoftSession = (session: Session | undefined): session is Session =>
 	Boolean(session?.loggedIn && session.sessionOwnerProvider === IdentityProvider.MICROSOFT);
 
-export const load: PageServerLoad = async ({ url, locals }) => ({
-	...(await loadLiterature(url)),
-	microsoftSession: isMicrosoftSession(locals.sessionData)
-});
+const loadExistingEntries = async (sessionId: string, parentId: string) => {
+	const { entities } = await backendAPI.getSnapshot<TextExtended>(
+		sessionId,
+		`/text/snapshot?parent-id=${encodeURIComponent(parentId)}`
+	);
+	return entities.flatMap((text) => {
+		const link = text.hierarchies?.find(
+			(hierarchy) => hierarchy.parent_id === parentId && hierarchy.child_id === text.id
+		);
+		return link ? [{ text, order: link.order ?? 0 }] : [];
+	});
+};
+
+export const load = (async ({ url, locals }) => {
+	const presentation = await loadLiterature(url);
+	const session = locals.sessionData;
+	if (!isMicrosoftSession(session)) return { ...presentation, microsoftSession: false };
+	if (!presentation.literatureText) return { ...presentation, microsoftSession: true };
+
+	const entries = await loadExistingEntries(session.sessionId, presentation.literatureText.id);
+	const existing = { book: [] as BookMetadata[], spotify: [] as string[] };
+	const invalid = { book: 0, spotify: 0 };
+	for (const { text } of entries.sort((a, b) => a.order - b.order)) {
+		if (text.category === 'book') {
+			const book = parseLiteratureContent(text.content, 'book');
+			if (book) existing.book.push(book);
+			else invalid.book++;
+		} else if (text.category === 'spotify') {
+			const spotify = parseLiteratureContent(text.content, 'spotify');
+			if (spotify) existing.spotify.push(spotify.link);
+			else invalid.spotify++;
+		}
+	}
+	return { ...presentation, microsoftSession: true, existing, invalid };
+}) satisfies PageServerLoad;
 
 export const actions = {
 	default: async ({ request, url, locals }) => {
@@ -78,21 +110,11 @@ export const actions = {
 			return failure(400, 'Nothing was imported.', { problems });
 		}
 
-		const existing = await backendAPI.getSnapshot<TextExtended>(
-			session.sessionId,
-			`/text/snapshot?parent-id=${encodeURIComponent(literatureText.id)}`
-		);
+		const existing = await loadExistingEntries(session.sessionId, literatureText.id);
 		const knownLinks = new Set(
-			existing.entities
-				.filter(
-					(text) =>
-						text.category === category &&
-						text.hierarchies?.some(
-							(hierarchy) =>
-								hierarchy.parent_id === literatureText.id && hierarchy.child_id === text.id
-						)
-				)
-				.map((text) => duplicateKey(parseLiteratureContent(text.content, category)))
+			existing
+				.filter(({ text }) => text.category === category)
+				.map(({ text }) => duplicateKey(parseLiteratureContent(text.content, category)))
 		);
 		const query = new URLSearchParams({
 			'parent-id': literatureText.id,

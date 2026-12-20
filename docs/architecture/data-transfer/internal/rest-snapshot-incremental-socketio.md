@@ -31,13 +31,13 @@ Supported first-party collection values are:
 
 Modification-date sorting uses the latest successful write, falling back to the creation date for an entity without updates. Both date sorts place missing dates last and break ties by entity identifier in ascending order. Sorting does not require the corresponding `include` parameter.
 
-Snapshot endpoints currently exist for Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, UeberGroup, Group, SubGroup, and SubSubGroup.
+Snapshot endpoints currently exist for Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, and Group.
 
 The SvelteKit server uses [backendAPI.getSnapshot<T>()](../../../../frontend_svelte/src/lib/server/apis/backendApi.ts) to return `{ entities, cursor }` to pages. [SocketIO](../../../../frontend_svelte/src/lib/socketio.svelte.ts) seeds `EntityContainer` state from that object, including available access rights, policies, and hierarchies.
 
 ## Entity read cursors
 
-Replay-capable entity collection and by-identifier reads expose `X-Entity-Cursor` without changing their response bodies. This covers Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, User, UeberGroup, Group, SubGroup, and SubSubGroup, including presentation path and user Azure-identifier lookups.
+Replay-capable entity collection and by-identifier reads expose `X-Entity-Cursor` without changing their response bodies. This covers Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, User, and Group, including presentation path and user Azure-identifier lookups.
 
 The view layer captures the cursor before reading entities. Each response requires one access-log maximum query; snapshot views reuse the cursor already captured by `read_entity_snapshot()` and do not query it again. Socket.IO and other direct create/read/update/delete (CRUD) callers do not incur this header query. Failed reads do not advertise a cursor.
 
@@ -92,12 +92,11 @@ Authentication expiry, protected-room removal, reauthentication, and reconnect a
 
 Client-provided entity identifiers are subscription requests and never grant room membership. Snapshot reads, room subscriptions, replay reads, parent-room entry, and explicit single-entity reads remain access-controlled.
 
-Anonymous REST Link creation requires `public=true`. A parent is optional,
-and omitting `public-action` grants public read access. If a parent is
-supplied, `connect` access is still required. Anonymous Text and Number
-creation also requires a parent that grants anonymous `connect` access and
-an explicit `public-action`. Anonymous reads and updates require the
-corresponding read or write policy.
+Anonymous REST creation requires `public=true`. A parent is optional; if one is
+supplied, it must grant anonymous `connect` access. For Text, Number, and Link,
+omitting `public-action` grants public read access. Socket.IO submissions also
+default an omitted action on a public access policy to `read`. Anonymous reads
+and updates require the corresponding read or write policy.
 
 Room membership is checked at admission. Connections without `parent-id` join the `unscoped` room. Creates announce `shared` to that room; access grants and revocations announce `shared` or `unshared` to that room and the entity's `resource:` room. Each receiver's authorized read decides visibility. On a `shared` or `unshared` status without `ancestor_id`, a client re-reads the entity; a parent-scoped client revalidates its held subscriptions when the status names its parent as `ancestor_id`. A failed entity read handled by the resource-error path removes that connection from the entity's `resource:` and `parent:` rooms and emits `deleted`. On `unlinked`, a parent-scoped client removes only that relationship, then re-reads the entity if another path keeps it in view and removes it otherwise. The server does not automatically re-check other room members or inheriting descendants when access shrinks, so stale memberships can continue receiving events. Expired authenticated sockets are disconnected; anonymous connections have no authentication-expiry bound. Public namespace behavior and authenticated guard behavior continue to use their configured policy and guard paths.
 

@@ -1351,7 +1351,9 @@ class BaseNamespace(
 
                         public = bool(public_policy)
                         public_action = (
-                            public_policy["action"] if public_policy else None
+                            public_policy.get("action", Action.read)
+                            if public_policy
+                            else None
                         )
                         async with self.crud() as crud:
                             # TBD: adjust the namespaces for the submit events

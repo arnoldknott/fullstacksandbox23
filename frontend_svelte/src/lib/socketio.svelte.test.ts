@@ -85,7 +85,7 @@ beforeAll(async () => {
 		});
 	});
 
-	for (const namespace of ['/demo-resource', '/text', '/link', '/number']) {
+	for (const namespace of ['/demo-resource', '/text', '/link', '/number', '/group']) {
 		socketioServer.of(namespace).on('connection', async (socket) => {
 			// console.log('✅ Client connected'); // your "life sign"
 			serverSocket = await new Promise<ServerSocket>((resolve) => {
@@ -651,7 +651,12 @@ describe('SocketIO for DemoResources', () => {
 			fields: { url: 'https://example.com' },
 			relationships: { text_parents: [{ id: 'text-1', content: 'Example' }] }
 		},
-		{ namespace: '/number', fields: { value: 42 }, relationships: recursiveRelationships }
+		{ namespace: '/number', fields: { value: 42 }, relationships: recursiveRelationships },
+		{
+			namespace: '/group',
+			fields: { name: 'Group' },
+			relationships: { users: [], parent_groups: [], child_groups: [] }
+		}
 	])(
 		'submits editable $namespace fields without read-only metadata or relationships',
 		async ({ namespace, fields, relationships }) => {

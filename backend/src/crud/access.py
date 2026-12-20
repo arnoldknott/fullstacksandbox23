@@ -1194,20 +1194,24 @@ class BaseHierarchyCRUD(
     async def _log_relationship_changes(
         self, current_user: Optional[CurrentUserData], identifiers: set[UUID]
     ) -> None:
-        if self.hierarchy is not ResourceHierarchy or not identifiers:
+        if not identifiers:
+            return
+        if self.hierarchy is ResourceHierarchy:
+            types = [
+                ResourceType.presentation.value,
+                ResourceType.text.value,
+                ResourceType.link.value,
+                ResourceType.number.value,
+            ]
+        elif self.hierarchy is IdentityHierarchy:
+            types = [IdentityType.group.value]
+        else:
             return
         affected = (
             await self._session().exec(
                 select(IdentifierTypeLink.id).where(
                     col(IdentifierTypeLink.id).in_(identifiers),
-                    col(IdentifierTypeLink.type).in_(
-                        [
-                            ResourceType.presentation.value,
-                            ResourceType.text.value,
-                            ResourceType.link.value,
-                            ResourceType.number.value,
-                        ]
-                    ),
+                    col(IdentifierTypeLink.type).in_(types),
                 )
             )
         ).all()

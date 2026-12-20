@@ -1,8 +1,46 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { IdentityType } from '$lib/accessHandler';
 import { msalAuthProvider } from '$lib/server/oauth/microsoft';
 
 import { backendAPI, backendAuthProvider } from './backendApi';
+
+describe('BackendAPI.getAllIdentities', () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	test('loads categorized groups and linked users from one Group endpoint', async () => {
+		const get = vi.spyOn(backendAPI, 'get').mockResolvedValue(
+			Response.json([
+				{ id: 'root', name: 'Root', category: 'ueber-group', users: [{ id: 'member' }] },
+				{ id: 'leaf', name: 'Leaf', category: 'sub-sub-group' }
+			])
+		);
+
+		await expect(backendAPI.getAllIdentities('session')).resolves.toEqual([
+			{ id: 'root', name: 'Root', category: 'ueber-group', type: IdentityType.GROUP },
+			{ id: 'leaf', name: 'Leaf', category: 'sub-sub-group', type: IdentityType.GROUP },
+			{ id: 'member', name: 'Get name from Identity Service Provider', type: IdentityType.USER }
+		]);
+		expect(get).toHaveBeenCalledExactlyOnceWith('session', '/group/');
+	});
+
+	test.each([401, 403])(
+		'keeps the picker empty when Group access is denied: %s',
+		async (status) => {
+			vi.spyOn(backendAPI, 'get').mockResolvedValue(new Response(null, { status }));
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+			await expect(backendAPI.getAllIdentities('session')).resolves.toEqual([]);
+			expect(warn).toHaveBeenCalled();
+		}
+	);
+
+	test('reports an upstream failure rather than treating it as an empty list', async () => {
+		vi.spyOn(backendAPI, 'get').mockResolvedValue(new Response(null, { status: 502 }));
+
+		await expect(backendAPI.getAllIdentities('session')).rejects.toMatchObject({ status: 502 });
+	});
+});
 
 describe('BackendAPI.getSnapshot', () => {
 	afterEach(() => vi.restoreAllMocks());

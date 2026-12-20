@@ -12,9 +12,6 @@ from routers.api.v1.demo_resource import router as demo_resource_router
 from routers.api.v1.identities import (
     account_link_router,
     group_router,
-    sub_group_router,
-    sub_sub_group_router,
-    ueber_group_router,
     user_router,
 )
 from routers.api.v1.presentation import router as presentation_router
@@ -80,30 +77,9 @@ def mount_rest_api_routes(app: FastAPI, api_prefix: str, ws_prefix: str):
     )
 
     app.include_router(
-        ueber_group_router,
-        prefix=f"{api_prefix}/uebergroup",
-        tags=["Ueber Group"],
-        dependencies=[Depends(Guards(MicrosoftGuard(scopes=["api.read"])).check_http)],
-    )
-
-    app.include_router(
         group_router,
         prefix=f"{api_prefix}/group",
         tags=["Group"],
-        dependencies=[Depends(Guards(MicrosoftGuard(scopes=["api.read"])).check_http)],
-    )
-
-    app.include_router(
-        sub_group_router,
-        prefix=f"{api_prefix}/subgroup",
-        tags=["Sub Group"],
-        dependencies=[Depends(Guards(MicrosoftGuard(scopes=["api.read"])).check_http)],
-    )
-
-    app.include_router(
-        sub_sub_group_router,
-        prefix=f"{api_prefix}/subsubgroup",
-        tags=["Sub-sub Group"],
         dependencies=[Depends(Guards(MicrosoftGuard(scopes=["api.read"])).check_http)],
     )
 

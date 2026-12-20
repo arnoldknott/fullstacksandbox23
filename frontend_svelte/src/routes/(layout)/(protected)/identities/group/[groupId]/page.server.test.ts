@@ -6,15 +6,21 @@ vi.mock('$lib/server/apis/integrations', () => ({
 }));
 import { load } from './+page.server';
 const event = {
-	params: { ueberGroupId: 'selected' },
+	params: { groupId: 'selected' },
 	locals: { sessionData: { sessionId: 'session' } },
 	parent: async () => ({ session: { currentUser: { azure_token_roles: [] } } })
 };
 beforeEach(() => {
 	vi.resetAllMocks();
-	mocks.getEntity.mockResolvedValue({ entity: { id: 'selected' }, cursor: 10 });
+	mocks.getEntity.mockResolvedValue({
+		entity: { id: 'selected', category: 'ueber-group' },
+		cursor: 10
+	});
 	mocks.getSnapshot.mockResolvedValue({
-		entities: [{ id: 'linked' }, { id: 'available' }],
+		entities: [
+			{ id: 'linked', category: 'group' },
+			{ id: 'available', category: 'group' }
+		],
 		cursor: 12
 	});
 	mocks.get.mockImplementation(async (_session: string, path: string) => {
@@ -23,15 +29,20 @@ beforeEach(() => {
 		return Response.json([{ parent_id: 'selected', child_id: 'linked' }]);
 	});
 });
-test('loads one ueber group while retaining groups available for linking', async () => {
+test('loads a categorized group while retaining groups available for linking', async () => {
 	const result = await load(event as never);
-	expect(mocks.getEntity).toHaveBeenCalledWith('session', '/uebergroup/selected');
+	expect(mocks.getEntity).toHaveBeenCalledWith('session', '/group/selected');
 	expect(mocks.getSnapshot).toHaveBeenCalledExactlyOnceWith(
 		'session',
 		expect.stringContaining('/group/snapshot?')
 	);
 	expect(result).toMatchObject({
-		thisUeberGroup: { id: 'selected', access_right: 'own', creation_date: '2026-01-01T00:00:00Z' },
+		thisUeberGroup: {
+			id: 'selected',
+			category: 'ueber-group',
+			access_right: 'own',
+			creation_date: '2026-01-01T00:00:00Z'
+		},
 		ueberGroupCursor: 10,
 		groupCursor: 12,
 		allGroups: [

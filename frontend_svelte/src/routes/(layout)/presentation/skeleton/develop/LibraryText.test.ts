@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 
 import { Action } from '$lib/accessHandler';
@@ -39,6 +39,7 @@ function renderLibraryText() {
 				3
 			],
 			['broken', 'book', 'not json', 'literature', 4],
+			['broken-spotify', 'spotify', 'not json', 'literature', 5],
 			['note', 'note', 'Not literature', 'literature', 5],
 			['foreign', 'book', metadata('Foreign'), 'other-literature', 0],
 			['first-comment', 'comment', 'Great start', 'first', 1],
@@ -76,18 +77,23 @@ function renderLibraryText() {
 
 test('renders the selected literature children in link order by category, with comments per entry', () => {
 	renderLibraryText();
-	const first = screen.getByRole('button', { name: /^First/ });
-	const second = screen.getByRole('button', { name: /^Second/ });
+	const books = within(screen.getByRole('region', { name: 'Books' }));
+	const podcasts = within(screen.getByRole('region', { name: 'Podcasts' }));
+	const first = books.getByRole('button', { name: /^First/ });
+	const second = books.getByRole('button', { name: /^Second/ });
 	expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	expect(screen.queryByRole('button', { name: /Foreign/ })).not.toBeInTheDocument();
 	expect(screen.queryByText(/Not literature|note entry/)).not.toBeInTheDocument();
 	expect(screen.getByLabelText('2 comments')).toHaveTextContent('2');
-	expect(screen.getByRole('button', { name: '1 comment on Spotify track' })).toBeInTheDocument();
-	expect(screen.getByTitle('Spotify track')).toHaveAttribute(
+	expect(podcasts.getByRole('button', { name: '1 comment on Spotify track' })).toBeInTheDocument();
+	expect(podcasts.getByTitle('Spotify track')).toHaveAttribute(
 		'src',
 		'https://open.spotify.com/embed/track/abc123?si=share'
 	);
-	expect(screen.getByText('This book entry could not be read.')).toBeInTheDocument();
+	expect(books.getByText('This book entry could not be read.')).toBeInTheDocument();
+	expect(podcasts.queryByText('This book entry could not be read.')).not.toBeInTheDocument();
+	expect(podcasts.getByText('This spotify entry could not be read.')).toBeInTheDocument();
+	expect(books.queryByText('This spotify entry could not be read.')).not.toBeInTheDocument();
 });
 
 test('shows the comments of the opened entry and submits a new one as its public child', async () => {

@@ -344,19 +344,15 @@ class BaseCRUD(
                 )
             elif not current_user:
                 if self.entity_type in (ResourceType.text, ResourceType.number):
-                    if parent_id is None or public_action is None:
-                        raise HTTPException(
-                            status_code=403,
-                            detail="Public submission requires a parent and an explicit public policy.",
-                        )
-                    if not await self.policy_crud.allows(
-                        AccessRequest(
-                            resource_id=parent_id,
-                            action=Action.connect,
-                            current_user=None,
-                        )
-                    ):
-                        raise HTTPException(status_code=403, detail="Forbidden.")
+                    if parent_id is not None:
+                        if not await self.policy_crud.allows(
+                            AccessRequest(
+                                resource_id=parent_id,
+                                action=Action.connect,
+                                current_user=None,
+                            )
+                        ):
+                            raise HTTPException(status_code=403, detail="Forbidden.")
                 public_user_id = uuid.uuid4()
                 await self._write_identifier_type_link(
                     public_user_id, IdentityType.public

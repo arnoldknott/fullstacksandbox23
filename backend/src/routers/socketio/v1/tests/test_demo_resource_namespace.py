@@ -10,7 +10,7 @@ from core.types import IdentityType
 from crud.demo_resource import DemoResourceCRUD
 from models.access import AccessPolicy
 from models.demo_resource import DemoResource, DemoResourceExtended
-from models.identity import Group, UeberGroup
+from models.identity import Group
 from tests.utils import (
     many_test_demo_resources,
     session_id_admin_read,
@@ -1628,7 +1628,7 @@ async def test_user_shares_tries_to_share_resource_without_having_access(
 async def test_user_downgrades_last_inherited_owner_access(
     socketio_test_client_demo_resource_namespace,
     add_test_demo_resources: list[DemoResource],
-    add_many_test_ueber_groups: list[UeberGroup],  # type: ignore[valid-type]
+    add_many_test_ueber_groups: list[Group],  # type: ignore[valid-type]
     add_one_parent_child_identity_relationship,
     add_one_test_access_policy,
 ):
@@ -1639,14 +1639,14 @@ async def test_user_downgrades_last_inherited_owner_access(
     connection = await socketio_test_client_demo_resource_namespace()
 
     current_user = await connection.current_user()
-    # Add current_user to UeberGroup
+    # Add current_user to Group
     await add_one_parent_child_identity_relationship(
         current_user.user_id,
         ueber_groups[0].id,
         IdentityType.user,
         inherit=True,
     )
-    # Add owner access policy for the resource to the UeberGroup
+    # Add owner access policy for the resource to the Group
     await add_one_test_access_policy(
         {
             "resource_id": str(resources[0].id),
@@ -1672,7 +1672,7 @@ async def test_user_downgrades_last_inherited_owner_access(
     assert connection.responses("transferred")[0]["access_right"] == "own"
     assert len(connection.responses("transferred")[0]["access_policies"]) == 2
 
-    # Downgrade the UeberGroup access to read:
+    # Downgrade the Group access to read:
     await connection.client.emit(
         "share",
         {
@@ -1724,7 +1724,7 @@ async def test_user_downgrades_last_inherited_owner_access(
 async def test_user_removes_last_inherited_owner_access_and_reread_fails(
     socketio_test_client_demo_resource_namespace,
     add_test_demo_resources: list[DemoResource],
-    add_many_test_ueber_groups: list[UeberGroup],  # type: ignore[valid-type]
+    add_many_test_ueber_groups: list[Group],  # type: ignore[valid-type]
     add_one_parent_child_identity_relationship,
     add_one_test_access_policy,
 ):
@@ -1735,14 +1735,14 @@ async def test_user_removes_last_inherited_owner_access_and_reread_fails(
     connection = await socketio_test_client_demo_resource_namespace()
 
     current_user = await connection.current_user()
-    # Add current_user to UeberGroup
+    # Add current_user to Group
     await add_one_parent_child_identity_relationship(
         current_user.user_id,
         ueber_groups[0].id,
         IdentityType.user,
         inherit=True,
     )
-    # Add owner access policy for the resource to the UeberGroup
+    # Add owner access policy for the resource to the Group
     await add_one_test_access_policy(
         {
             "resource_id": str(resources[0].id),
@@ -1768,7 +1768,7 @@ async def test_user_removes_last_inherited_owner_access_and_reread_fails(
     assert connection.responses("transferred")[0]["access_right"] == "own"
     assert len(connection.responses("transferred")[0]["access_policies"]) == 2
 
-    # Remove the UeberGroup access:
+    # Remove the Group access:
     await connection.client.emit(
         "share",
         {

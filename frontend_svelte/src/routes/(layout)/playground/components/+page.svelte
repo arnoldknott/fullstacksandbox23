@@ -90,7 +90,8 @@
 			{
 				identity_id: '3',
 				identity_name: 'Ueber Group',
-				identity_type: IdentityType.UEBER_GROUP,
+				identity_type: IdentityType.GROUP,
+				identity_category: 'ueber-group',
 				action: undefined
 			},
 			{
@@ -102,13 +103,15 @@
 			{
 				identity_id: '5',
 				identity_name: 'Sub Group',
-				identity_type: IdentityType.SUB_GROUP,
+				identity_type: IdentityType.GROUP,
+				identity_category: 'sub-group',
 				action: Action.READ
 			},
 			{
 				identity_id: '6',
 				identity_name: 'Sub-Sub-Group',
-				identity_type: IdentityType.SUB_SUB_GROUP,
+				identity_type: IdentityType.GROUP,
+				identity_category: 'sub-sub-group',
 				action: Action.OWN
 			},
 			{
