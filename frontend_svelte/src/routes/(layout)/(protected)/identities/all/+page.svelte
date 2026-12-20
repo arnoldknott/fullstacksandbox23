@@ -217,85 +217,83 @@
 	<p>
 		that {data.session?.microsoftProfile?.displayName || 'current user'} is a member of:
 	</p>
-	{#if data.session?.currentUser?.azure_token_roles?.find((roles) => roles === 'Admin')}
-		<button
-			class="btn-success-container btn btn-gradient shadow-outline mr-2 self-center rounded-full shadow-sm"
-			aria-haspopup="dialog"
-			aria-expanded="false"
-			aria-controls="add-element-modal"
-			aria-label="Create Ueber Group"
-			data-overlay="#add-ueber-group-modal"
-			onclick={() => {
-				if (!socketio?.pendingEntities[0]) {
-					socketio.createPending();
-				}
-			}}
-		>
-			<span class="icon-[material-symbols--edit-outline-rounded]"></span> Create Ueber Group
-		</button>
+	<button
+		class="btn-success-container btn btn-gradient shadow-outline mr-2 self-center rounded-full shadow-sm"
+		aria-haspopup="dialog"
+		aria-expanded="false"
+		aria-controls="add-element-modal"
+		aria-label="Create Ueber Group"
+		data-overlay="#add-ueber-group-modal"
+		onclick={() => {
+			if (!socketio?.pendingEntities[0]) {
+				socketio.createPending();
+			}
+		}}
+	>
+		<span class="icon-[material-symbols--edit-outline-rounded]"></span> Create Ueber Group
+	</button>
 
-		<div
-			id="add-ueber-group-modal"
-			class="overlay modal modal-middle overlay-open:opacity-100 hidden"
-			role="dialog"
-			tabindex="-1"
-			{@attach initOverlay}
-		>
-			<div class="modal-dialog overlay-open:opacity-100">
-				<div class="modal-content bg-base-300 shadow-outline shadow">
-					<div class="modal-header">
-						<h3 class="modal-title">Add new Ueber Group</h3>
-						<button
-							type="button"
-							class="btn btn-circle btn-text btn-sm absolute end-3 top-3"
-							aria-label="Close"
-							data-overlay="#add-ueber-group-modal"
-						>
-							<span class="icon-[tabler--x] size-4"></span>
-						</button>
-					</div>
-					<div class="modal-body">
-						{#if socketio?.pendingEntities[0]}
-							<div class="w-full overflow-x-auto">
-								<div class="input-filled input-base-content mb-2 w-fit grow">
-									<input
-										type="text"
-										placeholder="Name Ueber-Group"
-										class="input input-sm md:input-md shadow-shadow shadow-inner"
-										id="name-new-ueber-group"
-										name="name"
-										bind:value={socketio.pendingEntities[0].name}
-									/>
-									<label class="input-filled-label" for="name-new-ueber-group">Name</label>
-								</div>
-								<div class="textarea-filled textarea-base-content w-full">
-									<textarea
-										class="textarea shadow-shadow shadow-inner"
-										placeholder="Describe the Ueber-Group here."
-										id="description-new-ueber-group"
-										name="description"
-										bind:value={socketio.pendingEntities[0].description}></textarea>
-									<label class="textarea-filled-label" for="description-new-ueber-group">
-										Description
-									</label>
-								</div>
+	<div
+		id="add-ueber-group-modal"
+		class="overlay modal modal-middle overlay-open:opacity-100 hidden"
+		role="dialog"
+		tabindex="-1"
+		{@attach initOverlay}
+	>
+		<div class="modal-dialog overlay-open:opacity-100">
+			<div class="modal-content bg-base-300 shadow-outline shadow">
+				<div class="modal-header">
+					<h3 class="modal-title">Add new Ueber Group</h3>
+					<button
+						type="button"
+						class="btn btn-circle btn-text btn-sm absolute end-3 top-3"
+						aria-label="Close"
+						data-overlay="#add-ueber-group-modal"
+					>
+						<span class="icon-[tabler--x] size-4"></span>
+					</button>
+				</div>
+				<div class="modal-body">
+					{#if socketio?.pendingEntities[0]}
+						<div class="w-full overflow-x-auto">
+							<div class="input-filled input-base-content mb-2 w-fit grow">
+								<input
+									type="text"
+									placeholder="Name Ueber-Group"
+									class="input input-sm md:input-md shadow-shadow shadow-inner"
+									id="name-new-ueber-group"
+									name="name"
+									bind:value={socketio.pendingEntities[0].name}
+								/>
+								<label class="input-filled-label" for="name-new-ueber-group">Name</label>
 							</div>
-						{/if}
-					</div>
-					<div class="modal-footer">
-						<button
-							class="btn-success-container btn btn-circle btn-gradient shadow-outline shadow-sm"
-							aria-label="Send Icon Button"
-							onclick={() => socketio.submitEntity()}
-							data-overlay="#add-ueber-group-modal"
-						>
-							<span class="icon-[tabler--send-2]"></span>
-						</button>
-					</div>
+							<div class="textarea-filled textarea-base-content w-full">
+								<textarea
+									class="textarea shadow-shadow shadow-inner"
+									placeholder="Describe the Ueber-Group here."
+									id="description-new-ueber-group"
+									name="description"
+									bind:value={socketio.pendingEntities[0].description}></textarea>
+								<label class="textarea-filled-label" for="description-new-ueber-group">
+									Description
+								</label>
+							</div>
+						</div>
+					{/if}
+				</div>
+				<div class="modal-footer">
+					<button
+						class="btn-success-container btn btn-circle btn-gradient shadow-outline shadow-sm"
+						aria-label="Send Icon Button"
+						onclick={() => socketio?.submitEntity()}
+						data-overlay="#add-ueber-group-modal"
+					>
+						<span class="icon-[tabler--send-2]"></span>
+					</button>
 				</div>
 			</div>
 		</div>
-	{/if}
+	</div>
 </div>
 <div
 	class="accordion accordion-bordered bg-primary-container text-primary-container-content shadow-outline-variant mb-5 shadow-lg"

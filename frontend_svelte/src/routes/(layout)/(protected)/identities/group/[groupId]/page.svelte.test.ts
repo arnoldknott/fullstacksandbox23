@@ -131,7 +131,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test('lists only ueber-group categories, tracks live category changes and creates categorized roots', async () => {
+test('lists only ueber-group categories and tracks live category changes', () => {
 	render(AllIdentities, { props: { data: allData() }, context });
 
 	expect(
@@ -141,16 +141,6 @@ test('lists only ueber-group categories, tracks live category changes and create
 	expect(screen.getByRole('link', { name: 'Info about Linked group' })).toHaveAttribute(
 		'href',
 		'/identities/group/linked'
-	);
-	await fireEvent.input(screen.getByRole('textbox', { name: 'Name', hidden: true }), {
-		target: { value: 'New root' }
-	});
-	await fireEvent.click(screen.getByRole('button', { name: 'Send Icon Button', hidden: true }));
-	expect(clients[0].emit).toHaveBeenCalledWith(
-		'submit',
-		expect.objectContaining({
-			payload: expect.objectContaining({ name: 'New root', category: 'ueber-group' })
-		})
 	);
 
 	dispatch(0, 'status', {
@@ -173,18 +163,32 @@ test('lists only ueber-group categories, tracks live category changes and create
 	expect(screen.getByRole('link', { name: 'More information about Available group' })).toBeTruthy();
 });
 
-test.each(['Admin', 'User'])('retains %s listing creation and deletion controls', (role) => {
-	const data = allData();
-	data.session.currentUser.azure_token_roles = [role];
-	render(AllIdentities, { props: { data }, context });
+test.each(['Admin', 'User'])(
+	'allows %s to create roots but restricts deletion to Admin',
+	async (role) => {
+		const data = allData();
+		data.session.currentUser.azure_token_roles = [role];
+		render(AllIdentities, { props: { data }, context });
 
-	expect(Boolean(screen.queryByRole('button', { name: 'Create Ueber Group' }))).toBe(
-		role === 'Admin'
-	);
-	expect(Boolean(screen.queryByRole('button', { name: 'Delete Ueber Group Selected group' }))).toBe(
-		role === 'Admin'
-	);
-});
+		await fireEvent.click(screen.getByRole('button', { name: 'Create Ueber Group' }));
+		expect(
+			screen.queryByRole('textbox', { name: 'Category', hidden: true })
+		).not.toBeInTheDocument();
+		await fireEvent.input(screen.getByRole('textbox', { name: 'Name', hidden: true }), {
+			target: { value: `${role} root` }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Send Icon Button', hidden: true }));
+		expect(clients[0].emit).toHaveBeenCalledWith(
+			'submit',
+			expect.objectContaining({
+				payload: expect.objectContaining({ name: `${role} root`, category: 'ueber-group' })
+			})
+		);
+		expect(
+			Boolean(screen.queryByRole('button', { name: 'Delete Ueber Group Selected group' }))
+		).toBe(role === 'Admin');
+	}
+);
 
 test.each(['ueber-group', 'group'])(
 	'loads a %s detail with an unscoped Group snapshot and excludes self and other categories',
@@ -264,8 +268,11 @@ test('links with the chosen inheritance and returns an unlinked group to the ava
 test('creates single and multiple group-category children with their parent and inheritance', async () => {
 	render(GroupPage, { props: { data: detailData() }, context });
 	const name = screen.getByRole('textbox', { name: 'Name' });
+	const label = screen.getByRole('textbox', { name: 'Label' });
 	const send = screen.getByRole('button', { name: 'Send Icon Button' });
+	expect(screen.queryByRole('textbox', { name: 'Category' })).not.toBeInTheDocument();
 	await fireEvent.input(name, { target: { value: 'New child' } });
+	await fireEvent.input(label, { target: { value: 'member' } });
 	await fireEvent.click(send);
 	expect(clients[1].emit).toHaveBeenNthCalledWith(
 		1,
@@ -273,11 +280,19 @@ test('creates single and multiple group-category children with their parent and 
 		expect.objectContaining({
 			payload: expect.objectContaining({ name: 'New child', category: 'group' }),
 			parent_id: 'selected',
-			inherit: true
+			inherit: true,
+			label: 'member'
 		})
 	);
 	await fireEvent.click(screen.getByRole('checkbox', { name: 'Add multiple groups with suffix' }));
 	await fireEvent.click(document.getElementById('existing_group-inherit')!);
+	await fireEvent.input(label, { target: { value: 'batch-member' } });
+	await fireEvent.click(send);
+	expect(
+		screen.getByText('Create one group at a time when assigning a parent-specific label.')
+	).toHaveAttribute('role', 'alert');
+	expect(clients[1].emit).toHaveBeenCalledTimes(1);
+	await fireEvent.input(label, { target: { value: '' } });
 	await fireEvent.input(name, { target: { value: 'Batch' } });
 	await fireEvent.click(send);
 	for (const [index, suffix] of [1, 2].entries()) {

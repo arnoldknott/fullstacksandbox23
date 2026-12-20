@@ -528,10 +528,12 @@ levels nor make Group children dependent on a parent for existence.
 
 Frontend identity pages use `/group` snapshots and the `/group` Socket.IO
 namespace. The all-identities view selects category `ueber-group`, and the shared
-`/identities/group/[groupId]` detail view creates and offers children with category
-`group`. Linked children follow `child_groups`; the full authorized Group snapshot
-keeps standalone and unlinked groups available for linking. Category filtering is
-a live presentation projection, not a snapshot or subscription boundary.
+`/identities/group/[groupId]` detail view creates children with the fixed category
+`group` and accepts optional parent-specific labels. Group labels follow lowercase
+kebab-case and must be unique among a parent's Groups. Linked children follow
+`child_groups`; the full authorized Group snapshot keeps standalone and unlinked
+groups available for linking. Category filtering is a live presentation
+projection, not a snapshot or subscription boundary.
 
 ## Step 4: build the next presentation
 

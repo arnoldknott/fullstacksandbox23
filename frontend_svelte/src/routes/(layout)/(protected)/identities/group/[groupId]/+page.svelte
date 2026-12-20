@@ -13,6 +13,7 @@
 	import JsonData from '$components/JsonData.svelte';
 	import Title from '$components/Title.svelte';
 	import { IdentityType } from '$lib/accessHandler';
+	import { isKebabCase } from '$lib/entities';
 	import { SocketIO, type SocketioConnection } from '$lib/socketio.svelte';
 	import type { GroupExtended } from '$lib/types';
 
@@ -69,6 +70,8 @@
 	let newGroupInherit = $state(true);
 	let existingGroupInherit = $state(true);
 	let newMultipleGroups = $state(false);
+	let labelPending = $state('');
+	let creationError = $state('');
 	let multipleGroupsSuffixes = $state({ start: 1, end: 2 });
 	let newGroupSuffix = $derived(
 		newMultipleGroups
@@ -138,10 +141,19 @@
 		const parentId = ueberGroup?.id;
 		const basePendingGroup = socketioGroup?.pendingEntities[0];
 		if (!parentId || !basePendingGroup) return;
+		creationError = '';
+		if (labelPending && !isKebabCase(labelPending)) {
+			creationError = 'Label must contain only lowercase letters, digits and hyphens.';
+			return;
+		}
+		if (newMultipleGroups && labelPending) {
+			creationError = 'Create one group at a time when assigning a parent-specific label.';
+			return;
+		}
 
 		const submitGroup = (overrides: Partial<GroupExtended>, inherit: boolean) => {
 			const pendingGroup = socketioGroup.createPending(overrides);
-			socketioGroup.submitEntity(pendingGroup, parentId, inherit);
+			socketioGroup.submitEntity(pendingGroup, parentId, inherit, labelPending || undefined);
 		};
 
 		if (newMultipleGroups) {
@@ -153,8 +165,9 @@
 			}
 			socketioGroup.createPending();
 		} else {
-			socketioGroup.submitEntity(undefined, parentId, newGroupInherit);
+			socketioGroup.submitEntity(undefined, parentId, newGroupInherit, labelPending || undefined);
 		}
+		labelPending = '';
 	};
 
 	// const linkGroup = (groupId: string) => groupsRelation.link(groupId, existingGroupInherit);
@@ -349,12 +362,6 @@
 		</div>
 	{/if}
 
-	{#snippet newGroupHeader()}
-		<h5 class="title-small md:title lg:title-large text-base-content card-title">
-			New group for {ueberGroup?.name || `this ${groupKind}`}
-		</h5>
-	{/snippet}
-
 	{#snippet newGroupNameField()}
 		<div class="input-filled input-base-content mb-2 {newMultipleGroups ? '' : ''}">
 			<input
@@ -390,11 +397,12 @@
 	{/snippet}
 
 	<div class="grid grid-cols-1 justify-around gap-4 pb-4 md:grid-cols-2">
-		<Card
-			id={socketioGroup?.pendingEntities[0]?.id ?? 'new-group-card'}
-			extraClasses="max-h-90"
-			header={newGroupHeader}
-		>
+		<Card id={socketioGroup?.pendingEntities[0]?.id ?? 'new-group-card'} extraClasses="max-h-120">
+			{#snippet header()}
+				<h5 class="title-small md:title lg:title-large text-base-content card-title">
+					New group for {ueberGroup?.name || `this ${groupKind}`}
+				</h5>
+			{/snippet}
 			{#if socketioGroup?.pendingEntities[0]}
 				<div class="w-full overflow-x-auto">
 					{#if newMultipleGroups}
@@ -414,6 +422,24 @@
 							bind:value={socketioGroup.pendingEntities[0].description}></textarea>
 						<label class="textarea-filled-label" for="new-group-description"> Description </label>
 					</div>
+					<div class="input-filled input-base-content mb-2 w-full">
+						<input
+							id="new-group-label"
+							type="text"
+							class="input input-sm md:input-md shadow-shadow shadow-inner"
+							placeholder="relationship label"
+							bind:value={labelPending}
+							aria-invalid={Boolean(labelPending) && !isKebabCase(labelPending)}
+						/>
+						<label class="input-filled-label" for="new-group-label">Label</label>
+						<p class="label-text">
+							Optional; unique among this parent's groups. Use lowercase letters, digits and
+							hyphens.
+						</p>
+					</div>
+					{#if creationError}
+						<p class="text-error" role="alert">{creationError}</p>
+					{/if}
 					<!-- TBD: make snippet and put into footer -->
 					<div
 						class="label-text mb-2 flex flex-1 items-center gap-1 {newGroupInherit

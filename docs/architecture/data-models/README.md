@@ -268,16 +268,18 @@ The per-parent relationship-label uniqueness rule does not apply to categories.
 Identity hierarchies support labels using the same rules as resource hierarchies.
 
 Frontend identity pages use only the Group REST interface and Socket.IO namespace.
-The `/identities/all` page displays groups categorized as `ueber-group` and creates
-new groups with that category. `/identities/group/[groupId]` is the shared detail
-route; it creates children with category `group` and uses direct `child_groups`
-relationships to distinguish linked from available groups. Complete authorized
-Group snapshots remain in memory, with category filtering applied to the live
-display, so category changes and linking or unlinking update the existing views.
+The `/identities/all` page displays and creates groups with category
+`ueber-group`. `/identities/group/[groupId]` is the shared detail route. It
+creates children with the fixed category `group` and accepts an optional
+parent-specific relationship label. Labels follow the lowercase kebab-case
+format and must be unique among that parent's groups. The detail view uses
+direct `child_groups` relationships to distinguish linked from available groups.
+Complete authorized Group snapshots remain in memory, with category filtering
+applied to the live display, so category changes and linking or unlinking update
+the existing views.
 The available-group subscription is unscoped to retain standalone and unlinked
-groups. Existing administrator-only creation and deletion controls on the
-identity listing, and administrator-only parent deletion on the detail page,
-remain unchanged.
+groups. Any user can create a top-level `ueber-group`; deletion controls on the
+identity listing and detail page remain administrator-only.
 
 Shared cycle prevention applies to Group relationships. Existing group data is
 disposable and does not require data migration.
