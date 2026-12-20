@@ -276,6 +276,8 @@ async def test_group_relationship_change_replays_to_parent_scoped_group_namespac
     async with GroupCRUD() as crud:
         parent = await crud.create(Group.Create(name="parent"), user)
         child = await crud.create(Group.Create(name="child"), user)
+        assert parent.id is not None
+        assert child.id is not None
         cursor = await crud.logging_crud.read_cursor()
         await crud.hierarchy_CRUD(session=crud.session).create(
             user, parent.id, child.id, inherit=True
@@ -317,6 +319,9 @@ async def test_recursive_group_membership_inherits_access(register_many_current_
             Group.Create(name="inheriting-parent"), admin
         )
         child = await crud.create(Group.Create(name="child"), admin)
+        assert blocked_parent.id is not None
+        assert inheriting_parent.id is not None
+        assert child.id is not None
         await crud.hierarchy_CRUD(session=crud.session).create(
             admin, blocked_parent.id, child.id, inherit=False
         )
