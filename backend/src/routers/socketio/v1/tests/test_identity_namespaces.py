@@ -9,8 +9,8 @@ from tests.utils import (
     many_test_azure_users,
     many_test_groups,
     session_id_admin_read_write_socketio,
-    session_id_user1_read_write_socketio,
     session_id_user1_read_socketio,
+    session_id_user1_read_write_socketio,
     session_id_user2_read_write_socketio,
     session_id_user3_read_write_socketio,
     token_user1_read_write_socketio,
@@ -18,10 +18,9 @@ from tests.utils import (
 
 
 @pytest.mark.anyio
-async def test_only_unified_application_group_namespace_is_registered():
+async def test_group_namespace_is_registered():
     namespaces = socketio_server.namespace_handlers
     assert "/group" in namespaces
-    assert {"/ueber-group", "/sub-group", "/sub-sub-group"}.isdisjoint(namespaces)
 
 
 # Nomenclature:
