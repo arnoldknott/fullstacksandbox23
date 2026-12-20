@@ -259,6 +259,10 @@
 			image: 'https://images3.penguinrandomhouse.com/cover/9781914568077',
 			alt: 'Heinonen, Olli-Pekka (2025). Learning as if Life Depended on It: Why We Must See the World Anew, and Figure Out What Follows. Perspectiva. ISBN: 9781914568077.'
 		}
+		// },
+		// {
+		// 	// TBD: add Finite and infinite games
+		// }
 	];
 </script>
 
