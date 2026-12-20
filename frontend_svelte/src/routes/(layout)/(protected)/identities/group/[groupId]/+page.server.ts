@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit';
 
 import { backendAPI } from '$lib/server/apis/backendApi';
 import { MicrosoftAccountLinking } from '$lib/server/apis/integrations';
-import type { GroupExtended, Hierarchy, UeberGroupExtended } from '$lib/types';
+import type { GroupExtended, Hierarchy } from '$lib/types';
 
 import type { PageServerLoad } from './$types';
 
@@ -12,7 +12,7 @@ export const load: PageServerLoad = async ({ parent, locals, params }) => {
 	const parentData = await parent();
 
 	const responsePayload = {
-		thisUeberGroup: {} as UeberGroupExtended,
+		thisUeberGroup: {} as GroupExtended,
 		ueberGroupCursor: 0,
 		linkedMicrosoftUsers: [] as MicrosoftUser[],
 		// allOtherGroups: [] as Group[],
@@ -25,22 +25,21 @@ export const load: PageServerLoad = async ({ parent, locals, params }) => {
 	const snapshotQuery =
 		'?include=creation-date&include=access-right&sort=creation-date&direction=desc';
 	const [ueberGroupSnapshot, groupSnapshot, hierarchiesResponse] = await Promise.all([
-		backendAPI.getEntity<UeberGroupExtended>(sessionId, '/uebergroup/' + params.ueberGroupId),
+		backendAPI.getEntity<GroupExtended>(sessionId, '/group/' + params.groupId),
 		backendAPI.getSnapshot<GroupExtended>(sessionId, '/group/snapshot' + snapshotQuery),
-		backendAPI.get(sessionId, '/access/hierarchies?parent-id=' + params.ueberGroupId)
+		backendAPI.get(sessionId, '/access/hierarchies?parent-id=' + params.groupId)
 	]);
 	if (!hierarchiesResponse.ok) {
 		error(502, 'Identity snapshots could not be loaded');
 	}
 	const thisUeberGroup = ueberGroupSnapshot.entity;
 	const [rightResponse, createdResponse] = await Promise.all([
-		backendAPI.get(sessionId, '/access/right/resource/' + params.ueberGroupId),
-		backendAPI.get(sessionId, '/access/log/' + params.ueberGroupId + '/created')
+		backendAPI.get(sessionId, '/access/right/resource/' + params.groupId),
+		backendAPI.get(sessionId, '/access/log/' + params.groupId + '/created')
 	]);
-	if (!rightResponse.ok)
-		error(rightResponse.status, 'Ueber group access right could not be loaded');
+	if (!rightResponse.ok) error(rightResponse.status, 'Group access right could not be loaded');
 	if (!createdResponse.ok && createdResponse.status !== 404) {
-		error(createdResponse.status, 'Ueber group creation date could not be loaded');
+		error(createdResponse.status, 'Group creation date could not be loaded');
 	}
 	thisUeberGroup.access_right = await rightResponse.json();
 	thisUeberGroup.creation_date = createdResponse.ok ? await createdResponse.json() : undefined;

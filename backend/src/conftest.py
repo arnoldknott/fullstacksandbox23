@@ -36,13 +36,7 @@ from crud.access import (
     ResourceHierarchyCRUD,
 )
 from crud.base import BaseCRUD
-from crud.identity import (
-    GroupCRUD,
-    SubGroupCRUD,
-    SubSubGroupCRUD,
-    UeberGroupCRUD,
-    UserCRUD,
-)
+from crud.identity import GroupCRUD, UserCRUD
 from main import fastapi_app
 from models.access import (
     AccessLog,
@@ -52,7 +46,7 @@ from models.access import (
     IdentifierTypeLink,
 )
 from models.base import BaseSQLModel
-from models.identity import Group, SubGroup, User, UserRead
+from models.identity import Group, User, UserRead
 from models.protected_resource import ProtectedChild, ProtectedResource
 from tests.utils import (
     current_user_data_admin,
@@ -370,7 +364,7 @@ async def register_one_sub_group():
     """Registers many protected resources with id and its type in the database."""
 
     child_id = uuid4()
-    await register_entity_to_identifier_type_link_table(child_id, SubGroup)
+    await register_entity_to_identifier_type_link_table(child_id, Group)
 
     yield child_id
 
@@ -622,17 +616,19 @@ async def add_many_parent_child_resource_relationships(
 async def add_parent_child_identity_relationship(
     parent_id: UUID,
     child_id: UUID,
-    child_type: IdentityType = IdentityType.sub_group,
+    child_type: IdentityType = IdentityType.group,
     inherit: bool = False,
 ):
     """Adds a parent-child relationship to the identity hierarchy table."""
     await register_entity_to_identifier_type_link_table(
         child_id, IdentityType.get_model(child_type)
     )
+    current_user = CurrentUserData(**current_user_data_admin)
+    await register_entity_to_identifier_type_link_table(current_user.user_id, User)
 
     async with IdentityHierarchyCRUD() as crud:
         created_relationship = await crud.create(
-            current_user=CurrentUserData(**current_user_data_admin),
+            current_user=current_user,
             parent_id=parent_id,
             child_id=child_id,
             inherit=inherit,
@@ -652,7 +648,7 @@ async def add_one_parent_child_identity_relationship(
     async def _add_one_parent_child_identity_relationship(
         child_id: UUID,
         parent_id: UUID = parent_id,
-        child_type: IdentityType = IdentityType.sub_group,
+        child_type: IdentityType = IdentityType.group,
         inherit: bool = False,
     ):
         """Adds a parent-child relationship to the database."""
@@ -744,7 +740,7 @@ async def add_test_ueber_group(
 
     if not current_user:
         current_user = await current_user_from_azure_token()
-    async with UeberGroupCRUD() as crud:
+    async with GroupCRUD() as crud:
         added_ueber_group = await crud.create(
             ueber_group,
             current_user,  # , parent_id, inherit
@@ -788,7 +784,7 @@ async def add_many_test_ueber_groups(
         ueber_groups = []
         for ueber_group in many_test_ueber_groups:
             current_user = await current_user_from_azure_token(token_payload)
-            async with UeberGroupCRUD() as crud:
+            async with GroupCRUD() as crud:
                 added_ueber_group = await crud.create(ueber_group, current_user)
             ueber_groups.append(added_ueber_group)
 
@@ -871,7 +867,7 @@ async def add_test_sub_group(
 
     if not current_user:
         current_user = await current_user_from_azure_token()
-    async with SubGroupCRUD() as crud:
+    async with GroupCRUD() as crud:
         added_sub_group = await crud.create(sub_group, current_user, parent_id, inherit)
 
     return added_sub_group
@@ -912,7 +908,7 @@ async def add_many_test_sub_groups(
         parent_identity_id = await access_to_one_parent(Group)
         for sub_group in many_test_sub_groups:
             current_user = await current_user_from_azure_token(token_payload)
-            async with SubGroupCRUD() as crud:
+            async with GroupCRUD() as crud:
                 added_sub_group = await crud.create(
                     sub_group, current_user, parent_identity_id
                 )
@@ -936,7 +932,7 @@ async def add_test_sub_sub_group(
 
     if not current_user:
         current_user = await current_user_from_azure_token()
-    async with SubSubGroupCRUD() as crud:
+    async with GroupCRUD() as crud:
         added_sub_sub_group = await crud.create(
             sub_sub_group,
             current_user,  # , parent_id, inherit
@@ -979,10 +975,10 @@ async def add_many_test_sub_sub_groups(
         token_payload: Optional[dict[str, Any]] = None,
     ):
         sub_sub_groups = []
-        parent_identity_id = await access_to_one_parent(SubGroup)
+        parent_identity_id = await access_to_one_parent(Group)
         for sub_sub_group in many_test_sub_sub_groups:
             current_user = await current_user_from_azure_token(token_payload)
-            async with SubSubGroupCRUD() as crud:
+            async with GroupCRUD() as crud:
                 added_sub_sub_group = await crud.create(
                     sub_sub_group, current_user, parent_identity_id
                 )

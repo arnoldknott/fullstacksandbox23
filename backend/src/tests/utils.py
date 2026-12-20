@@ -587,14 +587,17 @@ many_test_ueber_groups = [
     {
         "name": "Ueber Group 1",
         "description": "The first Ueber Group.",
+        "category": "ueber-group",
     },
     {
         "name": "Über Group 2",
         "description": "The second Über Group.",
+        "category": "ueber-group",
     },
     {
         "name": "3rd Ueber Group",
         "description": "The third Ueber Group.",
+        "category": "ueber-group",
     },
 ]
 
@@ -602,18 +605,22 @@ many_test_groups = [
     {
         "name": "Group 1",
         "description": "The first Group.",
+        "category": "group",
     },
     {
         "name": "2nd Group",
         "description": "The second Group.",
+        "category": "group",
     },
     {
         "name": "Third Group",
         "description": "The third Group.",
+        "category": "group",
     },
     {
         "name": "Group 4",
         "description": "The fourth Group.",
+        "category": "group",
     },
 ]
 
@@ -621,22 +628,27 @@ many_test_sub_groups = [
     {
         "name": "Sub Group 1",
         "description": "The first Sub Group.",
+        "category": "sub-group",
     },
     {
         "name": "2nd Sub Group",
         "description": "The second Sub Group.",
+        "category": "sub-group",
     },
     {
         "name": "Third Sub Group",
         "description": "The third Sub Group.",
+        "category": "sub-group",
     },
     {
         "name": "Sub Group 4",
         "description": "The fourth Sub Group.",
+        "category": "sub-group",
     },
     {
         "name": "Sub Group 5",
         "description": "The fifth Sub Group.",
+        "category": "sub-group",
     },
 ]
 
@@ -644,26 +656,32 @@ many_test_sub_sub_groups = [
     {
         "name": "Sub Sub Group 1",
         "description": "The first Sub Sub Group.",
+        "category": "sub-sub-group",
     },
     {
         "name": "2nd Sub Sub Group",
         "description": "The second Sub Sub Group.",
+        "category": "sub-sub-group",
     },
     {
         "name": "Third Sub Sub Group",
         "description": "The third Sub Sub Group.",
+        "category": "sub-sub-group",
     },
     {
         "name": "Sub Sub Group 4",
         "description": "The fourth Sub Sub Group.",
+        "category": "sub-sub-group",
     },
     {
         "name": "Sub Sub Group 5",
         "description": "The fifth Sub Sub Group.",
+        "category": "sub-sub-group",
     },
     {
         "name": "Sub Sub Group 6",
         "description": "The sixth Sub Sub Group.",
+        "category": "sub-sub-group",
     },
 ]
 
@@ -796,27 +814,27 @@ many_entity_type_links = [
     },
     {
         "id": identity_id_subgroup1,
-        "type": "SubGroup",
+        "type": "Group",
     },
     {
         "id": identity_id_subgroup2,
-        "type": "SubGroup",
+        "type": "Group",
     },
     {
         "id": identity_id_subsubgroup1,
-        "type": "SubSubGroup",
+        "type": "Group",
     },
     {
         "id": identity_id_subgroup3,
-        "type": "SubGroup",
+        "type": "Group",
     },
     {
         "id": identity_id_subsubgroup2,
-        "type": "SubSubGroup",
+        "type": "Group",
     },
     {
         "id": identity_id_subsubgroup3,
-        "type": "SubSubGroup",
+        "type": "Group",
     },
     {
         "id": azure_group_id1,
@@ -1191,11 +1209,11 @@ many_test_child_identities = [
     },
     {
         "id": child_identity_id5,
-        "type": "SubGroup",
+        "type": "Group",
     },
     {
         "id": child_identity_id6,
-        "type": "SubSubGroup",
+        "type": "Group",
     },
     {
         "id": child_identity_id7,
@@ -1207,7 +1225,7 @@ many_test_child_identities = [
     },
     {
         "id": child_identity_id9,
-        "type": "SubGroup",
+        "type": "Group",
     },
 ]
 

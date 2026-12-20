@@ -7,13 +7,7 @@ from core.config import config
 from routers.socketio.v1.data import LinkNamespace, NumberNamespace, TextNamespace
 from routers.socketio.v1.demo_namespace import DemoNamespace
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
-from routers.socketio.v1.identities import (
-    GroupNamespace,
-    SubGroupNamespace,
-    SubSubGroupNamespace,
-    UeberGroupNamespace,
-    UserNamespace,
-)
+from routers.socketio.v1.identities import GroupNamespace, UserNamespace
 from routers.socketio.v1.interactive_documentation import InteractiveDocumentation
 from routers.socketio.v1.presentation_namespace import PresentationNamespace
 from routers.socketio.v1.public_namespace import PublicNamespace
@@ -91,10 +85,7 @@ def mount_socketio_app(fastapi_app: FastAPI):
     socketio_server.register_namespace(DemoNamespace(server=socketio_server))
     socketio_server.register_namespace(DemoResourceNamespace(server=socketio_server))
     socketio_server.register_namespace(UserNamespace(server=socketio_server))
-    socketio_server.register_namespace(UeberGroupNamespace(server=socketio_server))
     socketio_server.register_namespace(GroupNamespace(server=socketio_server))
-    socketio_server.register_namespace(SubGroupNamespace(server=socketio_server))
-    socketio_server.register_namespace(SubSubGroupNamespace(server=socketio_server))
     # socketio_server.register_namespace(presentation_interests_router)
     # TBD: refactor the interactive documentation
     # into more generic features, like polls, quizzes, surveys, etc.

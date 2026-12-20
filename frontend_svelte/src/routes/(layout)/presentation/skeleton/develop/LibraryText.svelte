@@ -8,11 +8,7 @@
 
 	import Book from './Book.svelte';
 	import CardOverlay from './CardOverlay.svelte';
-	import {
-		isLiteratureCategory,
-		literatureEntriesSelection,
-		parseLiteratureContent
-	} from './literature';
+	import { literatureEntriesSelection, parseLiteratureContent } from './literature';
 	import NameInput from './NameInput.svelte';
 
 	let { socketio, literatureId }: { socketio?: SocketIO<TextExtended>; literatureId: string } =
@@ -33,6 +29,16 @@
 		(socketio?.getSelectedEntities(literatureEntriesSelection) ?? []).toSorted(
 			(first, second) => linkOrder(first) - linkOrder(second)
 		)
+	);
+	let books = $derived(
+		entries
+			.filter((entry) => entry.category === 'book')
+			.map((entry) => ({ id: entry.id, book: readBook(entry) }))
+	);
+	let podcasts = $derived(
+		entries
+			.filter((entry) => entry.category === 'spotify')
+			.map((entry) => ({ id: entry.id, spotify: readSpotify(entry) }))
 	);
 	// Comments are the grandchildren: Text children of an entry, newest first as received.
 	let commentsByEntry = $derived.by(() => {
@@ -67,62 +73,100 @@
 	};
 </script>
 
-<div
-	class="grid h-full w-full grid-cols-5 items-center justify-center justify-items-center gap-x-6 gap-y-10 overflow-auto p-10"
->
+<div class="grid h-full w-full grid-cols-5 items-center justify-center justify-items-center">
 	{#if !socketio}
-		<div class="label text-error col-span-5 text-3xl">
+		<div class="label text-error col-span-3 text-3xl">
 			<span class="icon-[svg-spinners--12-dots-scale-rotate] size-8"></span>connecting ...
 		</div>
 	{:else if entries.length === 0}
-		<div class="col-span-5 text-3xl">No literature has been added yet.</div>
+		<div class="col-span-3 text-3xl">No literature has been added yet.</div>
 	{/if}
-	{#each entries as entry (entry.id)}
-		{@const commentCount = commentsByEntry.get(entry.id)?.length ?? 0}
-		{@const book = readBook(entry)}
-		{@const spotify = readSpotify(entry)}
-		{#if book}
-			<Book
-				book={{ id: entry.id, ...book, image: book.image || '#' }}
-				{commentCount}
-				bind:showModal={visibleModal}
-			/>
-		{:else if spotify}
-			<div class="indicator">
-				<button
-					type="button"
-					class="indicator-item badge badge-accent h-9 min-w-9 gap-1 rounded-full text-xl shadow-sm"
-					aria-label={`${commentCount} ${commentCount === 1 ? 'comment' : 'comments'} on ${spotifyName(spotify.link)}`}
-					onclick={() => (visibleModal = entry.id)}
+	<div
+		role="region"
+		aria-label="Books"
+		class="col-span-3 grid h-full w-full grid-cols-3 content-start items-center justify-center justify-items-center gap-x-6 gap-y-10 overflow-auto p-10"
+	>
+		<div class="col-span-3 text-5xl">Books</div>
+		{#each books as { id, book } (id)}
+			{#if book}
+				<Book
+					book={{ id, ...book, image: book.image || '#' }}
+					commentCount={commentsByEntry.get(id)?.length ?? 0}
+					bind:showModal={visibleModal}
+				/>
+			{:else}
+				<div
+					class="bg-error-container text-error-container-content shadow-base-shadow flex h-90 w-65 flex-col items-center justify-center gap-4 rounded-3xl p-6 text-center text-2xl shadow-lg"
 				>
-					<Icon icon="fa7-regular:comments" class="size-5 shrink-0" />{commentCount}
-				</button>
-				<div class="shadow-base-shadow h-90 w-65 overflow-hidden rounded-3xl shadow-lg">
-					<iframe
-						class="h-full w-full"
-						title={spotifyName(spotify.link)}
-						src={spotify.link}
-						frameBorder="0"
-						allowfullscreen={false}
-						allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-						loading="lazy"
-					></iframe>
+					<Icon icon="tabler:alert-triangle" class="size-12" />
+					This book entry could not be read.
 				</div>
-			</div>
-		{:else if isLiteratureCategory(entry.category)}
-			<div
-				class="bg-error-container text-error-container-content shadow-base-shadow flex h-90 w-65 flex-col items-center justify-center gap-4 rounded-3xl p-6 text-center text-2xl shadow-lg"
-			>
-				<Icon icon="tabler:alert-triangle" class="size-12" />
-				This {entry.category} entry could not be read.
-			</div>
-		{/if}
-	{/each}
-	<!-- <button
+			{/if}
+		{/each}
+		<!-- <button
 		class="btn btn-secondary-container shadow-base-shadow flex h-90 w-65 items-center justify-center rounded-3xl align-middle shadow-lg"
 	>
 		<Icon icon="akar-icons:plus" class="size-30" />
 	</button> -->
+	</div>
+	<div
+		role="region"
+		aria-label="Podcasts"
+		class="col-span-2 grid h-full w-full grid-cols-1 content-start justify-items-center gap-y-10 overflow-auto p-10"
+	>
+		<div class="text-5xl">Podcasts</div>
+		{#each podcasts as { id, spotify } (id)}
+			{@const commentCount = commentsByEntry.get(id)?.length ?? 0}
+			{#if spotify}
+				<!-- <iframe
+				data-testid="embed-iframe"
+				class="col-span-2"
+				style="border-radius:12px"
+				src="https://open.spotify.com/embed/show/033WNgixRQA3qqR8Z9raSw?utm_source=generator&si=df25bac8fe404c27"
+				width="100%"
+				height="352"
+				frameBorder="0"
+				allowfullscreen={true}
+				allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+				loading="lazy"
+				title="Spotify Embed"
+			></iframe> -->
+				<div class="indicator w-full max-w-120 min-w-0">
+					<button
+						type="button"
+						class="indicator-item badge badge-accent h-9 min-w-9 gap-1 rounded-full text-xl shadow-sm"
+						aria-label={`${commentCount} ${commentCount === 1 ? 'comment' : 'comments'} on ${spotifyName(spotify.link)}`}
+						onclick={() => (visibleModal = id)}
+					>
+						<Icon icon="fa7-regular:comments" class="size-5 shrink-0" />{commentCount}
+					</button>
+					<div class="shadow-base-shadow w-full overflow-hidden rounded-3xl shadow-lg">
+						<iframe
+							class="block h-38 max-h-none! w-full max-w-none!"
+							title={spotifyName(spotify.link)}
+							src={spotify.link}
+							frameBorder="0"
+							allowfullscreen={false}
+							allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+							loading="lazy"
+						></iframe>
+					</div>
+				</div>
+			{:else}
+				<div
+					class="bg-error-container text-error-container-content shadow-base-shadow flex h-90 w-65 flex-col items-center justify-center gap-4 rounded-3xl p-6 text-center text-2xl shadow-lg"
+				>
+					<Icon icon="tabler:alert-triangle" class="size-12" />
+					This spotify entry could not be read.
+				</div>
+			{/if}
+		{/each}
+		<!-- <button
+		class="btn btn-secondary-container shadow-base-shadow flex h-90 w-65 items-center justify-center rounded-3xl align-middle shadow-lg"
+	>
+		<Icon icon="akar-icons:plus" class="size-30" />
+	</button> -->
+	</div>
 </div>
 
 <div

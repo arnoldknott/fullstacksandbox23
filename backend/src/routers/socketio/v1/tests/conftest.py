@@ -25,9 +25,6 @@ from routers.socketio.v1.demo_namespace import DemoNamespace
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
 from routers.socketio.v1.identities import (
     GroupNamespace,
-    SubGroupNamespace,
-    SubSubGroupNamespace,
-    UeberGroupNamespace,
     UserNamespace,
 )
 from routers.socketio.v1.interactive_documentation import InteractiveDocumentation
@@ -166,10 +163,7 @@ async def socketio_test_server(
             sio.register_namespace(DemoNamespace(server=sio))
             sio.register_namespace(DemoResourceNamespace(server=sio))
             sio.register_namespace(UserNamespace(server=sio))
-            sio.register_namespace(UeberGroupNamespace(server=sio))
             sio.register_namespace(GroupNamespace(server=sio))
-            sio.register_namespace(SubGroupNamespace(server=sio))
-            sio.register_namespace(SubSubGroupNamespace(server=sio))
             sio.register_namespace(InteractiveDocumentation(server=sio))
             sio.register_namespace(PresentationNamespace(server=sio))
             sio.register_namespace(QuestionNamespace(server=sio))
@@ -446,16 +440,16 @@ def socketio_test_client_user_namespace(socketio_test_client):
 
 
 @pytest.fixture(scope="function")
-def socketio_test_client_ueber_group_namespace(socketio_test_client):
-    """Fixture to provide a socket.io test client for the ueber group namespace."""
+def socketio_test_client_group_namespace(socketio_test_client):
+    """Fixture to provide a socket.io test client for the group namespace."""
 
-    async def _socketio_test_client_ueber_group_namespace(
+    async def _socketio_test_client_group_namespace(
         session_id: Optional[uuid.UUID] = None,
     ):
-        """Factory function for creating a socket.io test client for the ueber group namespace."""
+        """Factory function for creating a socket.io test client for the group namespace."""
         client_config = [
             {
-                "namespace": "/ueber-group",
+                "namespace": "/group",
                 "events": [
                     "transferred",
                     "deleted",
@@ -467,4 +461,4 @@ def socketio_test_client_ueber_group_namespace(socketio_test_client):
         """Creates an instance of SocketIOTestClient for the demo namespace."""
         return await socketio_test_client(client_config, session_id)
 
-    return _socketio_test_client_ueber_group_namespace
+    return _socketio_test_client_group_namespace

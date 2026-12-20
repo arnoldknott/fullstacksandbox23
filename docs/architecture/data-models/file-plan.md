@@ -3,7 +3,7 @@
 This is a separate future refactoring plan based on the existing
 [DemoFile model](../../../backend/src/models/demo_file.py) and
 [file operations](../../../backend/src/crud/base.py). It does not expand
-[Text/Number steps 1–4](recursive-text-number-plan.md).
+[Text/Number and presentation steps](recursive-text-number-plan.md).
 
 Use the generic `data.py` modules at each backend layer described in
 [source organization](recursive-text-number-plan.md#source-organization).

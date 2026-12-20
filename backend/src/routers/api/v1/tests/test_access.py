@@ -19,7 +19,7 @@ from models.access import (
     ResourceHierarchyRead,
 )
 from models.demo_resource import DemoResource
-from models.identity import AzureGroup, GroupRead, SubGroupRead, UeberGroupRead, User
+from models.identity import AzureGroup, GroupRead, User
 from models.protected_resource import (
     ProtectedChild,
     ProtectedResource,
@@ -4593,11 +4593,11 @@ async def test_add_identity_hierarchy_and_remove_again(
     assert cleared.json()["inherit"] is True
 
     ueber_group_response = await async_client.get(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[1].id)}"
+        f"/api/v1/group/{str(mocked_ueber_groups[1].id)}"
     )
 
     assert ueber_group_response.status_code == 200
-    ueber_group = UeberGroupRead(**ueber_group_response.json())
+    ueber_group = GroupRead(**ueber_group_response.json())
     assert len(ueber_group.users) == 1  # type: ignore[attr-defined]
     assert any(user.id == existing_user.id for user in ueber_group.users)  # type: ignore[attr-defined]
 
@@ -4608,13 +4608,11 @@ async def test_add_identity_hierarchy_and_remove_again(
     assert remove_response.status_code == 200
 
     ueber_group_after_delete_response = await async_client.get(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[1].id)}"
+        f"/api/v1/group/{str(mocked_ueber_groups[1].id)}"
     )
 
     assert ueber_group_after_delete_response.status_code == 200
-    ueber_group_after_delete = UeberGroupRead(
-        **ueber_group_after_delete_response.json()
-    )
+    ueber_group_after_delete = GroupRead(**ueber_group_after_delete_response.json())
     assert len(ueber_group_after_delete.users) == 0  # type: ignore[attr-defined]
     assert all(user.id != existing_user.id for user in ueber_group_after_delete.users)  # type: ignore[attr-defined]
 
@@ -4682,14 +4680,14 @@ async def test_add_group_to_ueber_group(
     )
 
     ueber_group_response = await async_client.get(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[2].id)}"
+        f"/api/v1/group/{str(mocked_ueber_groups[2].id)}"
     )
 
     assert ueber_group_response.status_code == 200
-    ueber_group = UeberGroupRead(**ueber_group_response.json())
-    assert len(ueber_group.groups) == 2  # type: ignore[attr-defined]
-    assert any(group.id == mocked_groups[1].id for group in ueber_group.groups)  # type: ignore[attr-defined]
-    assert any(group.id == mocked_groups[3].id for group in ueber_group.groups)  # type: ignore[attr-defined]
+    ueber_group = GroupRead(**ueber_group_response.json())
+    assert len(ueber_group.child_groups) == 2  # type: ignore[attr-defined]
+    assert any(group.id == mocked_groups[1].id for group in ueber_group.child_groups)  # type: ignore[attr-defined]
+    assert any(group.id == mocked_groups[3].id for group in ueber_group.child_groups)  # type: ignore[attr-defined]
 
     # remove a group from the ueber-group:
     remove_response = await async_client.delete(
@@ -4698,19 +4696,17 @@ async def test_add_group_to_ueber_group(
     assert remove_response.status_code == 200
 
     ueber_group_after_delete_response = await async_client.get(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[2].id)}"
+        f"/api/v1/group/{str(mocked_ueber_groups[2].id)}"
     )
 
     assert ueber_group_after_delete_response.status_code == 200
-    ueber_group_after_delete = UeberGroupRead(
-        **ueber_group_after_delete_response.json()
-    )
-    assert len(ueber_group_after_delete.groups) == 1  # type: ignore[attr-defined]
+    ueber_group_after_delete = GroupRead(**ueber_group_after_delete_response.json())
+    assert len(ueber_group_after_delete.child_groups) == 1  # type: ignore[attr-defined]
     assert all(
-        group.id != mocked_groups[1].id for group in ueber_group_after_delete.groups  # type: ignore[attr-defined]
+        group.id != mocked_groups[1].id for group in ueber_group_after_delete.child_groups  # type: ignore[attr-defined]
     )
     assert any(
-        group.id == mocked_groups[3].id for group in ueber_group_after_delete.groups  # type: ignore[attr-defined]
+        group.id == mocked_groups[3].id for group in ueber_group_after_delete.child_groups  # type: ignore[attr-defined]
     )
 
 
@@ -4746,7 +4742,7 @@ async def test_add_sub_group_to_group(
     assert group_response.status_code == 200
     group = GroupRead(**group_response.json())
     assert any(
-        sub_group.id == mocked_sub_groups[3].id for sub_group in group.sub_groups  # type: ignore[attr-defined]
+        sub_group.id == mocked_sub_groups[3].id for sub_group in group.child_groups  # type: ignore[attr-defined]
     )
 
     # add another sub_group to the group:
@@ -4758,12 +4754,12 @@ async def test_add_sub_group_to_group(
 
     assert group_response.status_code == 200
     group = GroupRead(**group_response.json())
-    assert len(group.sub_groups) == 2  # type: ignore[attr-defined]
+    assert len(group.child_groups) == 2  # type: ignore[attr-defined]
     assert any(
-        sub_group.id == mocked_sub_groups[3].id for sub_group in group.sub_groups  # type: ignore[attr-defined]
+        sub_group.id == mocked_sub_groups[3].id for sub_group in group.child_groups  # type: ignore[attr-defined]
     )
     assert any(
-        sub_group.id == mocked_sub_groups[0].id for sub_group in group.sub_groups  # type: ignore[attr-defined]
+        sub_group.id == mocked_sub_groups[0].id for sub_group in group.child_groups  # type: ignore[attr-defined]
     )
 
     # remove a sub_group from the group:
@@ -4778,14 +4774,14 @@ async def test_add_sub_group_to_group(
 
     assert group_after_delete_response.status_code == 200
     group_after_delete = GroupRead(**group_after_delete_response.json())
-    assert len(group_after_delete.sub_groups) == 1  # type: ignore[attr-defined]
+    assert len(group_after_delete.child_groups) == 1  # type: ignore[attr-defined]
     assert all(
         sub_group.id != mocked_sub_groups[0].id
-        for sub_group in group_after_delete.sub_groups  # type: ignore[attr-defined]
+        for sub_group in group_after_delete.child_groups  # type: ignore[attr-defined]
     )
     assert any(
         sub_group.id == mocked_sub_groups[3].id
-        for sub_group in group_after_delete.sub_groups  # type: ignore[attr-defined]
+        for sub_group in group_after_delete.child_groups  # type: ignore[attr-defined]
     )
 
 
@@ -4817,14 +4813,14 @@ async def test_add_sub_sub_group_to_sub_group(
     assert created_hierarchy["child_id"] == str(mocked_sub_sub_groups[4].id)
 
     sub_group_response = await async_client.get(
-        f"/api/v1/subgroup/{str(mocked_sub_groups[4].id)}"
+        f"/api/v1/group/{str(mocked_sub_groups[4].id)}"
     )
 
     assert sub_group_response.status_code == 200
-    sub_group = SubGroupRead(**sub_group_response.json())
+    sub_group = GroupRead(**sub_group_response.json())
     assert any(
         sub_sub_group.id == mocked_sub_sub_groups[4].id
-        for sub_sub_group in sub_group.sub_sub_groups  # type: ignore[attr-defined]
+        for sub_sub_group in sub_group.child_groups  # type: ignore[attr-defined]
     )
 
     # add another sub_sub_group to the sub_group:
@@ -4833,19 +4829,19 @@ async def test_add_sub_sub_group_to_sub_group(
     )
 
     sub_group_response = await async_client.get(
-        f"/api/v1/subgroup/{str(mocked_sub_groups[4].id)}"
+        f"/api/v1/group/{str(mocked_sub_groups[4].id)}"
     )
 
     assert sub_group_response.status_code == 200
-    sub_group = SubGroupRead(**sub_group_response.json())
-    assert len(sub_group.sub_sub_groups) == 2  # type: ignore[attr-defined]
+    sub_group = GroupRead(**sub_group_response.json())
+    assert len(sub_group.child_groups) == 2  # type: ignore[attr-defined]
     assert any(
         sub_sub_group.id == mocked_sub_sub_groups[3].id
-        for sub_sub_group in sub_group.sub_sub_groups  # type: ignore[attr-defined]
+        for sub_sub_group in sub_group.child_groups  # type: ignore[attr-defined]
     )
     assert any(
         sub_sub_group.id == mocked_sub_sub_groups[4].id
-        for sub_sub_group in sub_group.sub_sub_groups  # type: ignore[attr-defined]
+        for sub_sub_group in sub_group.child_groups  # type: ignore[attr-defined]
     )
 
     # remove a sub_sub_group from the sub_group:
@@ -4855,19 +4851,19 @@ async def test_add_sub_sub_group_to_sub_group(
     assert remove_response.status_code == 200
 
     sub_group_after_delete_response = await async_client.get(
-        f"/api/v1/subgroup/{str(mocked_sub_groups[4].id)}"
+        f"/api/v1/group/{str(mocked_sub_groups[4].id)}"
     )
 
     assert sub_group_after_delete_response.status_code == 200
-    sub_group_after_delete = SubGroupRead(**sub_group_after_delete_response.json())
-    assert len(sub_group_after_delete.sub_sub_groups) == 1  # type: ignore[attr-defined]
+    sub_group_after_delete = GroupRead(**sub_group_after_delete_response.json())
+    assert len(sub_group_after_delete.child_groups) == 1  # type: ignore[attr-defined]
     assert all(
         sub_sub_group.id != mocked_sub_sub_groups[4].id
-        for sub_sub_group in sub_group_after_delete.sub_sub_groups  # type: ignore[attr-defined]
+        for sub_sub_group in sub_group_after_delete.child_groups  # type: ignore[attr-defined]
     )
     assert any(
         sub_sub_group.id == mocked_sub_sub_groups[3].id
-        for sub_sub_group in sub_group_after_delete.sub_sub_groups  # type: ignore[attr-defined]
+        for sub_sub_group in sub_group_after_delete.child_groups  # type: ignore[attr-defined]
     )
 
 
@@ -4877,7 +4873,7 @@ async def test_add_sub_sub_group_to_sub_group(
     [token_admin_read_write],
     indirect=True,
 )
-async def test_add_prohibited_groups_to_ueber_group(
+async def test_add_different_group_categories_to_ueber_group(
     async_client: AsyncClient,
     app_override_provide_http_token_payload: FastAPI,
     add_many_test_ueber_groups,
@@ -4895,15 +4891,15 @@ async def test_add_prohibited_groups_to_ueber_group(
         f"/api/v1/access/hierarchy/{str(mocked_ueber_groups[1].id)}/child/{str(mocked_sub_groups[2].id)}"
     )
 
-    assert response.status_code == 403
-    assert response.json() == {"detail": "Forbidden."}
+    assert response.status_code == 201, response.text
+    assert response.json()["child_id"] == str(mocked_sub_groups[2].id)
 
     response = await async_client.post(
         f"/api/v1/access/hierarchy/{str(mocked_ueber_groups[1].id)}/child/{str(mocked_sub_sub_groups[3].id)}"
     )
 
-    assert response.status_code == 403
-    assert response.json() == {"detail": "Forbidden."}
+    assert response.status_code == 201, response.text
+    assert response.json()["child_id"] == str(mocked_sub_sub_groups[3].id)
 
 
 @pytest.mark.anyio
@@ -4974,7 +4970,7 @@ async def test_hierarchy_endpoints_reject_cycles(
     [token_admin_read_write],
     indirect=True,
 )
-async def test_add_prohibited_groups_to_group(
+async def test_add_different_group_categories_to_group(
     async_client: AsyncClient,
     app_override_provide_http_token_payload: FastAPI,
     add_many_test_ueber_groups,
@@ -4992,15 +4988,15 @@ async def test_add_prohibited_groups_to_group(
         f"/api/v1/access/hierarchy/{str(mocked_groups[2].id)}/child/{str(mocked_sub_sub_groups[3].id)}"
     )
 
-    assert response.status_code == 403
-    assert response.json() == {"detail": "Forbidden."}
+    assert response.status_code == 201, response.text
+    assert response.json()["child_id"] == str(mocked_sub_sub_groups[3].id)
 
     response = await async_client.post(
         f"/api/v1/access/hierarchy/{str(mocked_ueber_groups[1].id)}/child/{str(mocked_sub_sub_groups[3].id)}"
     )
 
-    assert response.status_code == 403
-    assert response.json() == {"detail": "Forbidden."}
+    assert response.status_code == 201, response.text
+    assert response.json()["parent_id"] == str(mocked_ueber_groups[1].id)
 
 
 @pytest.mark.anyio
@@ -5098,11 +5094,11 @@ async def test_bulk_add_identity_hierarchies_get_bulk_and_bulk_remove(
         assert created_relationship["inherit"] is True
 
     ueber_group_response = await async_client.get(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[1].id)}"
+        f"/api/v1/group/{str(mocked_ueber_groups[1].id)}"
     )
 
     assert ueber_group_response.status_code == 200
-    ueber_group = UeberGroupRead(**ueber_group_response.json())
+    ueber_group = GroupRead(**ueber_group_response.json())
     assert len(ueber_group.users) == 5  # type: ignore[attr-defined]
     assert all(
         user.id in [existing_user.id for existing_user in existing_users]
@@ -5186,13 +5182,11 @@ async def test_bulk_add_identity_hierarchies_get_bulk_and_bulk_remove(
     assert remove_response.json() == len(hierarchies)
 
     ueber_group_after_delete_response = await async_client.get(
-        f"/api/v1/uebergroup/{str(mocked_ueber_groups[1].id)}"
+        f"/api/v1/group/{str(mocked_ueber_groups[1].id)}"
     )
 
     assert ueber_group_after_delete_response.status_code == 200
-    ueber_group_after_delete = UeberGroupRead(
-        **ueber_group_after_delete_response.json()
-    )
+    ueber_group_after_delete = GroupRead(**ueber_group_after_delete_response.json())
     assert len(ueber_group_after_delete.users) == 0  # type: ignore[attr-defined]
     assert any(
         user.id not in [existing_user.id for existing_user in existing_users[0:2]]

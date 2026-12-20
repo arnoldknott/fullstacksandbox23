@@ -163,7 +163,12 @@
 				: 'max-w-48'} content-center"
 			aria-label={shareOption.identity_name}
 		>
-			<span class="{AccessHandler.identityIcon(shareOption.identity_type)} shrink-0"></span>
+			<span
+				class="{AccessHandler.identityIcon(
+					shareOption.identity_type,
+					shareOption.identity_category
+				)} shrink-0"
+			></span>
 			{shareOption.identity_name.slice(0, truncate)}{shareOption.identity_name.length > truncate + 1
 				? ' ...'
 				: null}

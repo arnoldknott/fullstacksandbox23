@@ -4,15 +4,7 @@ import { Action, IdentityType } from '$lib/accessHandler';
 import AppConfig from '$lib/server/config';
 import type { OAuthProvider } from '$lib/server/oauth/base';
 import { msalAuthProvider } from '$lib/server/oauth/microsoft';
-import type {
-	AccessPolicy,
-	Group,
-	Identity,
-	SubGroup,
-	SubSubGroup,
-	UeberGroup,
-	User
-} from '$lib/types';
+import type { AccessPolicy, Group, Identity } from '$lib/types';
 
 import { BaseAPI, type RequestBody } from './base';
 
@@ -257,52 +249,24 @@ class BackendAPI extends BaseAPI {
 	}
 
 	async getAllIdentities(sessionId: string): Promise<Identity[]> {
-		const allIdentities: Identity[] = [];
-		// const allLinkedUsers: User[] = [];
-
-		const addAnyGroupType = async (endpoint: string) => {
-			const anyGroupResponse = await this.get(sessionId, endpoint);
-			if (anyGroupResponse.status === 200) {
-				const allAnyGroups: UeberGroup[] = await anyGroupResponse.json();
-				allIdentities.push(
-					...allAnyGroups.map((anyGroup: UeberGroup | Group | SubGroup | SubSubGroup) => {
-						let type: IdentityType;
-						if (endpoint === '/uebergroup/') {
-							type = IdentityType.UEBER_GROUP;
-						} else if (endpoint === '/group/') {
-							type = IdentityType.GROUP;
-						} else if (endpoint === '/subgroup/') {
-							type = IdentityType.SUB_GROUP;
-						} else if (endpoint === '/subsubgroup/') {
-							type = IdentityType.SUB_SUB_GROUP;
-						} else {
-							throw new Error('Unknown endpoint: ' + endpoint);
-						}
-						return {
-							id: anyGroup.id,
-							name: anyGroup.name,
-							type: type
-						};
-					})
-				);
-				allIdentities.push(
-					...allAnyGroups.flatMap((anyGroup: UeberGroup | Group | SubGroup | SubSubGroup) =>
-						anyGroup.users
-							? anyGroup.users.map((user: User) => ({
-									id: user.id,
-									name: 'Get name from Identity Service Provider',
-									type: IdentityType.USER
-								}))
-							: []
-					)
-				);
-			}
-		};
-		await addAnyGroupType('/uebergroup/');
-		await addAnyGroupType('/group/');
-		await addAnyGroupType('/subgroup/');
-		await addAnyGroupType('/subsubgroup/');
-		return allIdentities;
+		const response = await this.get(sessionId, '/group/');
+		if (response.status === 401 || response.status === 403) {
+			console.warn('🔑 Group sharing identities unavailable:', response.status);
+			return [];
+		}
+		if (!response.ok) error(response.status, 'Group sharing identities could not be loaded');
+		const groups: Group[] = await response.json();
+		return [
+			...groups.map(({ id, name, category }) => ({ id, name, category, type: IdentityType.GROUP })),
+			...groups.flatMap(
+				({ users }) =>
+					users?.map(({ id }) => ({
+						id,
+						name: 'Get name from Identity Service Provider',
+						type: IdentityType.USER
+					})) ?? []
+			)
+		];
 	}
 }
 

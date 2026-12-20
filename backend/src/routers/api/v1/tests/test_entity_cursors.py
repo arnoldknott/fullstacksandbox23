@@ -6,7 +6,7 @@ import pytest
 
 from crud.access import AccessLoggingCRUD
 from crud.demo_resource import DemoResourceCRUD
-from crud.identity import GroupCRUD, SubGroupCRUD, SubSubGroupCRUD, UeberGroupCRUD
+from crud.identity import GroupCRUD
 from crud.presentation import PresentationCRUD
 from crud.protected_resource import (
     ProtectedChildCRUD,
@@ -27,10 +27,10 @@ ENTITY_READS = [
     ("/quiz/question", QuestionCRUD, one_test_question),
     ("/quiz/message", MessageCRUD, one_test_message),
     ("/quiz/numerical", NumericalCRUD, one_test_numerical),
-    ("/uebergroup", UeberGroupCRUD, {"name": "Cursor identity"}),
-    ("/group", GroupCRUD, {"name": "Cursor identity"}),
-    ("/subgroup", SubGroupCRUD, {"name": "Cursor identity"}),
-    ("/subsubgroup", SubSubGroupCRUD, {"name": "Cursor identity"}),
+    ("/group", GroupCRUD, {"name": "Cursor identity", "category": "ueber-group"}),
+    ("/group", GroupCRUD, {"name": "Cursor identity", "category": "group"}),
+    ("/group", GroupCRUD, {"name": "Cursor identity", "category": "sub-group"}),
+    ("/group", GroupCRUD, {"name": "Cursor identity", "category": "sub-sub-group"}),
     ("/user", None, None),
 ]
 
@@ -57,15 +57,16 @@ async def create_entity(crud_type, data, current_test_user, add_one_test_resourc
                 QuestionCRUD, one_test_question, current_test_user
             )
             parent_id = parent.id
-        elif crud_type in (SubGroupCRUD, SubSubGroupCRUD):
-            parent = await add_one_test_resource(
-                GroupCRUD, {"name": "Parent"}, current_test_user
-            )
-            if crud_type is SubSubGroupCRUD:
+        elif crud_type is GroupCRUD:
+            categories = ["ueber-group", "group", "sub-group", "sub-sub-group"]
+            for category in categories[: categories.index(data["category"])]:
                 parent = await add_one_test_resource(
-                    SubGroupCRUD, {"name": "Parent"}, current_test_user, parent.id
+                    GroupCRUD,
+                    {"name": "Parent", "category": category},
+                    current_test_user,
+                    parent_id,
                 )
-            parent_id = parent.id
+                parent_id = parent.id
         entity = await add_one_test_resource(
             crud_type, data, current_test_user, parent_id
         )

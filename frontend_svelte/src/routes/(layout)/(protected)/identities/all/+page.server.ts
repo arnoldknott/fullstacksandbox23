@@ -3,7 +3,7 @@ import type { Team as MicrosoftTeam } from '@microsoft/microsoft-graph-types';
 // import type { MicrosoftTeamBasic } from '$lib/types';
 import { backendAPI } from '$lib/server/apis/backendApi';
 import { microsoftGraph } from '$lib/server/apis/msgraph';
-import type { UeberGroupExtended } from '$lib/types';
+import type { GroupExtended } from '$lib/types';
 
 import type { PageServerLoad } from './$types';
 // const getAllMicrosoftTeams = async (sessionId: string, azureGroups: string[]) => {
@@ -56,26 +56,20 @@ export const load: PageServerLoad = async ({ locals }) => {
 		// const response = await microsoftGraph.get(sessionId, `/me/memberOf/?$filter=id in ('${locals.sessionData.currentUser.azure_token_groups.join("','")}')`, ['User.Read']);
 		// mySecurityGroups = await response.json();
 	}
-	let ueberGroups: UeberGroupExtended[] = [];
-	let ueberGroupCursor = 0;
+	let groups: GroupExtended[] = [];
+	let groupCursor = 0;
 	if (locals.sessionData.currentUser) {
-		const snapshot = await backendAPI.getSnapshot<UeberGroupExtended>(
+		const snapshot = await backendAPI.getSnapshot<GroupExtended>(
 			sessionId,
-			'/uebergroup/snapshot?include=creation-date&sort=creation-date&direction=desc'
+			'/group/snapshot?include=creation-date&sort=creation-date&direction=desc'
 		);
-		ueberGroups = snapshot.entities;
-		ueberGroupCursor = snapshot.cursor;
+		groups = snapshot.entities;
+		groupCursor = snapshot.cursor;
 	}
-
-	// This is only updating when a session is getting refreshed - that might take weeks: not good!
-	// let ueberGroups: UeberGroup[] = [];
-	// if (locals.sessionData.currentUser && locals.sessionData.currentUser.ueber_groups) {
-	// 	ueberGroups = locals.sessionData.currentUser.ueber_groups;
-	// }
 
 	return {
 		microsoftTeams: myTeams,
-		ueberGroups,
-		ueberGroupCursor
+		groups,
+		groupCursor
 	};
 };

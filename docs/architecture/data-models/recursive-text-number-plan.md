@@ -2,20 +2,21 @@
 
 ## Scope and decisions
 
-This plan defines the Text/Number resource contracts and the subsequent
-presentation evaluation and identity consolidation. Current interface behavior is
+This plan defines the Text, Number, and Link resource contracts and the subsequent
+presentation evaluation. Current interface and recursive Group behavior is
 documented in the [data-model overview](README.md).
 
 The initial work is limited to:
 
 1. Shared resource and identity hierarchy cycle prevention.
-2. Parallel recursive `Text` and `Number` resources, their REST interfaces and
-   Socket.IO namespaces, and optional presentation child collections.
+2. Parallel `Text`, `Number`, and `Link` resources and interfaces. Text and
+   Number can nest recursively; Link is a leaf. Presentations can have Text
+   and Number children.
 
 The next presentation will use the new resources to evaluate them. Existing
 presentations and frontend endpoints will not be migrated as part of this work.
-Question, Message, Numerical, the protected-resource family, and the existing
-group interfaces remain available. Remove legacy interfaces and models only
+Question, Message, Numerical, and the protected-resource family remain
+available. Remove legacy resource interfaces and models only
 after their existing data and all consuming presentations and frontend endpoints
 have been migrated.
 
@@ -24,11 +25,6 @@ type-defined maximum depth. Concurrent hierarchy mutations use one
 transaction-scoped advisory lock per hierarchy to protect cycle prevention and
 relationship-label uniqueness. Audio, video, pictures, a generic media framework,
 and an `internalText` interface are out of scope.
-
-Application-group consolidation is planned below, but is not part of the initial
-implementation. Its frontend is currently a developer playground rather than an
-end-user dependency; its existing data and authorization behavior still need to
-be preserved.
 
 ### Source organization
 
@@ -39,7 +35,7 @@ Group generic resources in `data.py` modules at each backend layer:
 - `backend/src/routers/api/v1/data.py`
 - `backend/src/routers/socketio/v1/data.py`
 
-These modules contain Text and Number in step 2, and later File, Code, and other
+These modules contain Text, Number, and Link, and later File, Code, and other
 generic resources when their respective plans are implemented. Keep
 application-specific resources such as Presentation in their own modules.
 Sharing a source module does not merge resource models, endpoints, or namespaces.
@@ -56,8 +52,9 @@ parallel hierarchy table or a single-parent foreign key.
 | --- | --- |
 | `Text` | Required string `content`; nullable string `category`; nullable language code `language`; nullable encrypted string `confidential`; nullable fields default to null |
 | `Number` | Required numeric `value`; nullable string `category`, defaulting to null; no language or tolerance field |
+| `Link` | Required URL-validated string `url`; preserves the submitted string and has no category |
 
-Labels belong to parent-child relationships, not to Text or Number rows.
+Labels belong to parent-child relationships, not to resource rows.
 
 The numeric representation is a finite floating-point value, following Numerical.
 Confirm a requirement for exact decimal arithmetic
@@ -73,13 +70,13 @@ Allow these resource edges:
 
 ```text
 Presentation → Text | Number
-Text         → Text | Number
+Text         → Text | Number | Link
 Number       → Text | Number
 ```
 
-Both resources can be created standalone by authenticated callers. Child
-collections can be empty. Preserve Presentation's existing Question relationship
-alongside its new Text and Number relationships.
+All three resources can be created standalone by authenticated callers. Link
+can have multiple Text parents but no children. Child collections can be empty.
+Presentation retains its Question relationship alongside Text and Number.
 
 ### Labels for coded interactive elements
 
@@ -110,8 +107,8 @@ The rules are:
 - The same resource can be reused under multiple parents with different labels,
   the same label, or no label on each relationship.
 - A parent cannot have two different Text children labeled `heading`, or two
-  different Number children labeled `heading`.
-- A parent can have a Text child and a Number child both labeled `heading`.
+  different Number children labeled `heading`. The same rule applies to Link.
+- A Text parent can have a Text, Number, and Link child all labeled `heading`.
 - Any number of unlabeled child relationships are allowed.
 - Creating or linking a child with a relationship label must check its parent's
   labeled children of the same type.
@@ -158,9 +155,9 @@ visible to callers allowed to read the resource.
 ### Ordering
 
 Use the existing `ResourceHierarchy.order` to arrange a parent's children,
-including Text and Number together. Order belongs to the parent–child
-relationship, so a shared child can occupy different positions under different
-parents.
+including Text, Number, and Link together under a Text parent. Order belongs to
+the parent–child relationship, so a shared child can occupy different positions
+under different parents.
 
 For example:
 
@@ -171,7 +168,7 @@ For example:
 | 3 | Text: “Thank you” |
 
 When displaying a mixed sequence, the consumer uses each accessible child's
-parent-edge order to combine the Text and Number collections. A presentation
+parent-edge order to combine the child collections. A presentation
 using labels for fixed layout slots, or displaying the collections separately,
 does not need to combine them. No new unified collection endpoint or media
 abstraction is needed.
@@ -313,12 +310,12 @@ content. See [collection child loading](../security/collection-child-loading.md)
 
 ### Backend integration
 
-Add Text and Number to resource registration, model imports/forward-reference
-rebuilding, allowed hierarchy types, CRUD registration, REST router mounting,
-and Socket.IO namespace mounting. Reuse existing helpers and expose thin
+Register Text, Number, and Link through the shared resource types, model imports
+and forward-reference rebuilding, allowed hierarchy types, CRUD registration,
+REST router mounting, and Socket.IO namespace mounting. Reuse existing helpers and expose thin
 resource-specific adapters rather than a new configurable endpoint framework.
 
-Plan REST interfaces under `/api/v1/text` and `/api/v1/number`, with:
+REST interfaces under `/api/v1/text`, `/api/v1/number`, and `/api/v1/link` support:
 
 - collection and identifier reads;
 - parent-filtered snapshots with existing include/sort options;
@@ -326,7 +323,7 @@ Plan REST interfaces under `/api/v1/text` and `/api/v1/number`, with:
 - updates and deletion.
 
 Accept labels as relationship input on parent-attached creation and hierarchy
-link/update operations, not as Text/Number content attributes. Require a parent
+link/update operations, not as resource content attributes. Require a parent
 for a supplied relationship label, and preserve existing hierarchy-update
 authorization when changing it.
 
@@ -336,6 +333,7 @@ endpoints, for example:
 ```text
 GET /api/v1/text?parent-id=<parent-id>&label=heading
 GET /api/v1/number?parent-id=<parent-id>&label=participant-count
+GET /api/v1/link?parent-id=<text-id>&label=source
 ```
 
 The endpoint selects the resource type, and `parent-id` is required when filtering
@@ -351,16 +349,20 @@ identifier reads, also return immediate outgoing edge records when
 `hierarchies=true` is requested, including for authorized anonymous readers.
 Omitted or false preserves the ordinary response. Parent-filtered snapshots
 include their access-filtered scoped hierarchy records; incremental
-notifications do not include labels. Dedicated hierarchy endpoints retain
-their existing authorization, and label lookup by parent remains available
-without requesting extended data.
+notifications do not include labels. Link identifier reads also accept
+`hierarchies=true` but return an empty array (no outgoing edges). Dedicated
+hierarchy endpoints retain their existing authorization, and label lookup by
+parent remains available without requesting extended data.
 
 Use explicit framework aliases for first-party query parameters such as
-`parent-id` and `public-action`. Resource types must allow all three parent types
-listed above without adding a route for every parent/child type combination.
+`parent-id` and `public-action`. Enforce the allowed parent and child types through
+the shared hierarchy rather than adding routes for each type combination.
 
-Use `/text` and `/number` Socket.IO namespaces with the established read,
+Use `/text`, `/number`, and `/link` Socket.IO namespaces with the established read,
 subscribe, submit, link, unlink, delete, share, and ordering mechanisms.
+Submit each resource separately. Creating a Link child uses `/link` with
+`parent_id` beside the payload; attaching an existing Link uses the `link`
+event. Loaded child arrays on Text are read-only.
 
 Follow [REST snapshots and incremental Socket.IO](../data-transfer/internal/rest-snapshot-incremental-socketio.md):
 cursor headers, authorized subscriptions, parent-scoped replay, and mutation
@@ -390,8 +392,8 @@ for approved operations, not a replacement for trusted caller identity.
 | Operation | Admission and inner access requirements |
 | --- | --- |
 | Read, snapshot, subscribe | Anonymous admission allowed; enforce per-row `read` access |
-| Standalone create | Authenticated; normal creator ownership |
-| Parent-attached submission | Anonymous allowed only with an explicit public submission policy and adequate public `connect` permission on the parent; create an explicit resulting public policy on the new row |
+| Standalone create | Authenticated creation is allowed. Anonymous REST creation requires `public=true` and defaults an omitted `public-action` to `read` for Text, Number, and Link. Socket.IO submissions require a public access policy and default its omitted action to `read`. |
+| Parent-attached submission | A parent is optional. If supplied, it must grant public `connect` for anonymous callers. The created resource receives the specified public action or defaults to `read`. |
 | Update | Anonymous admission allowed; require direct public `write` or `own` on the target for anonymous callers |
 | Link an existing child | Preserve `connect` on the parent and `own` on the child; anonymous admission does not remove either check |
 | Delete, share, manage policies | Keep authenticated admission and established ownership checks |
@@ -399,10 +401,13 @@ for approved operations, not a replacement for trusted caller identity.
 The action order remains `own > write > connect > read`. No new action vocabulary
 or deny-policy semantics are introduced.
 
-Anonymous creation has no pre-existing child row to authorize. Check the parent's
-public permission explicitly before the existing public-creation flow establishes
-any temporary creator identity. Do not accidentally broaden that check through
-authenticated inheritance on the temporary identity.
+Anonymous creation has no pre-existing child row to authorize. Require an
+explicit opt-in to public creation; if the public action is omitted, grant
+`read`. For Text and Number, when a parent is supplied, check its public
+permission for `connect` before creating the child; parentless creation does
+not require that check. Do not broaden the parent check through authenticated
+inheritance on the temporary identity. Link uses the shared parent `connect`
+check when a parent is supplied.
 
 Reuse existing public-policy creation and validate requested actions before
 persistence. Public read on a parent does not permit submissions. Anonymous
@@ -427,6 +432,8 @@ Run tests inside the dedicated test environment using existing tooling. Cover:
   successful notifications; independent resource/identity locks and ordinary
   reads remaining available during contention;
 - same-type and cross-type Text/Number edges and Presentation children;
+- Link URL validation, separate submission under Text, and parent-scoped
+  relationship replay;
 - effective permissions beyond the single fetched content level;
 - inaccessible immediate relationships being omitted without hiding an
   accessible parent;
@@ -461,19 +468,25 @@ Leave models ready for the developer to generate the development migration using
 the [existing migration workflow](../../postgres/README.md#schema-migration-workflow);
 do not hand-author or pre-generate ordinary schema revisions.
 
-## Step 3: build the next presentation
+## Step 3: application-group consolidation
+
+Application-managed identities use recursive `Group → Group | User`
+relationships. See the [Group contract](README.md#recursive-application-group)
+for the current interfaces, categories, and schema workflow.
+
+## Step 4: build the next presentation
 
 The developer builds the next presentation using the parallel Text/Number
 interfaces, labeled interactive elements, optional categories, and live
 submissions. Leave existing presentations on their current interfaces.
 
-## Step 4: evaluate the new presentation
+## Step 5: evaluate the new presentation
 
 Evaluate the new models' behavior and usability in that presentation, including
 labels, category-driven components, nested responses, access policies, ordering,
 and real-time updates.
 Use the results to decide whether adjustments are needed before migrating old
-presentations. Steps 3 and 4 are separate from implementing steps 1 and 2.
+presentations.
 
 ## Later resource migration
 
@@ -487,61 +500,3 @@ Confidential ciphertext must be decrypted and re-encrypted for its new row
 location; copying Message ciphertext directly to Text violates associated-data
 binding. Retain Numerical tolerance in the legacy model until that model is
 retired; do not add it to Number.
-
-## Step 5: application-group consolidation plan
-
-Consolidate application-managed UeberGroup, Group, SubGroup, and SubSubGroup into:
-
-```text
-Group → Group | User
-```
-
-Use `IdentityHierarchy` and the same shared cycle-prevention mechanism. Preserve
-upward identity permission inheritance, multiple parents, existing group
-attributes, memberships, policies, and administrator exceptions. Resource and
-identity hierarchies remain separate tables with different inheritance directions;
-their shared structure does not mean merging them.
-
-Keep provider-backed AzureGroup distinct. Its provider identity and integration
-semantics are not merely another application-group nesting level.
-
-### Group categories
-
-Add a Group `category` using the same character constraints as Text and Number labels:
-a non-empty value containing only lowercase ASCII letters, digits, and hyphens
-(`^[a-z0-9-]+$`). Reject invalid values rather than silently normalizing them.
-
-The frontend can use category values such as `ueber-group`, `sub-group`, or other
-development-defined categories to choose icons and presentation behavior.
-These categories replace separate generation-specific interface families; they
-do not introduce new models, endpoints, or namespaces per category. Categories do not
-determine hierarchy depth, membership, or authorization.
-
-Unlike Text/Number relationship labels that identify a specific child within a
-parent, Group categories are reusable classifications. Multiple groups,
-including siblings, can share a category; the per-parent relationship label
-uniqueness rule does not apply to categories.
-Confirm category optionality before implementing step 5; this decision does not
-block steps 1 and 2.
-
-Before changing the existing Group interface:
-
-1. Review model/schema differences and frontend consumers; define bounded
-   self-related Group representations.
-2. Extend Group to accept Group children and User members, add the category and its
-   validation, and preserve existing inheritance semantics.
-3. Migrate legacy application-group rows and identifier types, retaining
-   identifiers where feasible and all memberships and access policies.
-4. Update playground frontend consumers to the single Group REST interface and
-   namespace, including category-based icon selection and
-   snapshot/subscription/replay behavior.
-5. Retire legacy group endpoints and namespaces only after their consumers and
-   data are migrated.
-
-Existing test names can retain “über”, “sub”, and “sub-sub” as descriptions of
-positions in the graph. Update their fixtures and interface calls to exercise
-recursive Group rather than retaining separate models solely for test naming.
-Preserve existing identity-inheritance regression scenarios and add the new
-self-type/multiple-parent cases.
-
-This consolidation does not gate evaluation of the next presentation.

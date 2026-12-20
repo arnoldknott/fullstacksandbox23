@@ -20,13 +20,7 @@ from core.types import (
     SortDirection,
 )
 from crud.account_merge import AccountMergeCRUD
-from crud.identity import (
-    GroupCRUD,
-    SubGroupCRUD,
-    SubSubGroupCRUD,
-    UeberGroupCRUD,
-    UserCRUD,
-)
+from crud.identity import GroupCRUD, UserCRUD
 from models.identity import (
     AccountLinkResult,
     AccountMergeConfirm,
@@ -35,20 +29,9 @@ from models.identity import (
     GroupCreate,
     GroupExtended,
     GroupRead,
+    GroupUpdate,
     Me,
     MeUpdate,
-    SubGroup,
-    SubGroupCreate,
-    SubGroupExtended,
-    SubGroupRead,
-    SubGroupUpdate,
-    SubSubGroupCreate,
-    SubSubGroupExtended,
-    UeberGroup,
-    UeberGroupCreate,
-    UeberGroupExtended,
-    UeberGroupRead,
-    UeberGroupUpdate,
     User,
     UserCreate,
     UserRead,
@@ -293,112 +276,6 @@ async def delete_user(
 
 # endregion User
 
-# region UeberGroup:
-
-ueber_group_router = APIRouter()
-ueber_group_view = BaseView(UeberGroupCRUD)
-
-
-@ueber_group_router.post("/", status_code=201)
-async def post_ueber_group(
-    ueber_group: UeberGroupCreate,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(
-        Guards(MicrosoftGuard(scopes=["api.write"], roles=["Admin"]))
-    ),
-) -> UeberGroup:  # type: ignore[valid-type]
-    """Creates a new ueber_group."""
-    logger.info("POST ueber_group")
-    return await ueber_group_view.post(
-        ueber_group,
-        token_payload,
-        guards,
-    )
-
-
-@ueber_group_router.post("/{ueber_group_id}/group", status_code=201)
-async def post_group_to_uebergroup(
-    group: GroupCreate,
-    ueber_group_id: UUID,
-    inherit: Annotated[bool, Query()] = True,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(
-        Guards(MicrosoftGuard(scopes=["api.write"], roles=["Admin"]))
-    ),
-) -> SubGroup:  # type: ignore[valid-type]
-    """Creates a new group as a child of an ueber_group with ueber_group_id."""
-    logger.info("POST group to ueber_group")
-    return await group_view.post(
-        group, token_payload, guards, ueber_group_id, inherit=inherit
-    )
-
-
-@ueber_group_router.get("/", status_code=200)
-async def get_all_ueber_groups(
-    response: Response,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(Guards(MicrosoftGuard(roles=["User"]))),
-) -> list[UeberGroupRead]:
-    """Returns all ueber_groups."""
-    return await ueber_group_view.get(token_payload, guards, response=response)
-
-
-@ueber_group_router.get("/snapshot", status_code=200)
-async def get_ueber_group_entity_snapshot(
-    response: Response,
-    include: Annotated[list[CollectionInclude] | None, Query()] = None,
-    sort: Annotated[CollectionSort | None, Query()] = None,
-    direction: Annotated[SortDirection, Query()] = SortDirection.ascending,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(Guards(MicrosoftGuard(roles=["User"]))),
-) -> list[UeberGroupExtended]:  # type: ignore[valid-type]
-    """Returns an optionally enriched ueber-group snapshot."""
-    snapshot = await ueber_group_view.get_entity_snapshot(
-        token_payload, guards, include, sort, direction, response=response
-    )
-    return cast(list[UeberGroupExtended], snapshot.items)
-
-
-@ueber_group_router.get("/{ueber_group_id}", status_code=200)
-async def get_ueber_group_by_id(
-    response: Response,
-    ueber_group_id: UUID,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(roles=["User"]))),
-) -> UeberGroupRead:
-    """Returns an ueber_group with a specific ueber_group_id."""
-    return await ueber_group_view.get_by_id(
-        ueber_group_id, token_payload, guards, response=response
-    )
-
-
-@ueber_group_router.put("/{ueber_group_id}", status_code=200)
-async def put_ueber_group(
-    ueber_group_id: UUID,
-    ueber_group: UeberGroupUpdate,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(scopes=["api.write"], roles=["User"]))),
-) -> UeberGroup:  # type: ignore[valid-type]
-    """Updates an ueber_group."""
-    return await ueber_group_view.put(
-        ueber_group_id,
-        ueber_group,
-        token_payload,
-        guards,
-    )
-
-
-@ueber_group_router.delete("/{ueber_group_id}", status_code=200)
-async def delete_ueber_group(
-    ueber_group_id: UUID,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(scopes=["api.write"], roles=["Admin"]))),
-) -> None:
-    """Deletes an ueber_group."""
-    return await ueber_group_view.delete(ueber_group_id, token_payload, guards)
-
-
-# endregion UeberGroup
 
 # region Group:
 
@@ -410,34 +287,21 @@ group_view = BaseView(GroupCRUD)
 @group_router.post("/", status_code=201)
 async def post_group(
     group: GroupCreate,
+    parent_id: Annotated[UUID | None, Query(alias="parent-id")] = None,
+    inherit: bool = False,
     token_payload=Depends(get_http_access_token_payload),
     guards: GuardTypes = Depends(
         Guards(MicrosoftGuard(scopes=["api.write"], roles=["Admin"]))
     ),
 ) -> Group:  # type: ignore[valid-type]
-    """Creates a new group without a parent ueber-group."""
+    """Creates a standalone group or a child of another group."""
     logger.info("POST group")
     return await group_view.post(
         group,
         token_payload,
         guards,
-    )
-
-
-@group_router.post("/{group_id}/subgroup", status_code=201)
-async def post_sub_group_to_group(
-    sub_group: SubGroupCreate,
-    group_id: UUID,
-    inherit: Annotated[bool, Query()] = True,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(
-        Guards(MicrosoftGuard(scopes=["api.write"], roles=["Admin"]))
-    ),
-) -> SubGroup:  # type: ignore[valid-type]
-    """Creates a new sub_group as a child of group with group_id."""
-    logger.info("POST sub_group to group")
-    return await sub_group_view.post(
-        sub_group, token_payload, guards, group_id, inherit=inherit
+        parent_id=parent_id,
+        inherit=inherit,
     )
 
 
@@ -454,6 +318,7 @@ async def get_all_groups(
 @group_router.get("/snapshot", status_code=200)
 async def get_group_entity_snapshot(
     response: Response,
+    parent_id: Annotated[UUID | None, Query(alias="parent-id")] = None,
     include: Annotated[list[CollectionInclude] | None, Query()] = None,
     sort: Annotated[CollectionSort | None, Query()] = None,
     direction: Annotated[SortDirection, Query()] = SortDirection.ascending,
@@ -462,7 +327,7 @@ async def get_group_entity_snapshot(
 ) -> list[GroupExtended]:  # type: ignore[valid-type]
     """Returns an optionally enriched group snapshot."""
     snapshot = await group_view.get_entity_snapshot(
-        token_payload, guards, include, sort, direction, response=response
+        token_payload, guards, include, sort, direction, parent_id, response=response
     )
     return cast(list[GroupExtended], snapshot.items)
 
@@ -483,7 +348,7 @@ async def get_group_by_id(
 @group_router.put("/{group_id}", status_code=200)
 async def put_group(
     group_id: UUID,
-    group: UeberGroupUpdate,
+    group: GroupUpdate,
     token_payload=Depends(get_http_access_token_payload),
     guards=Depends(Guards(MicrosoftGuard(scopes=["api.write"], roles=["User"]))),
 ) -> Group:  # type: ignore[valid-type]
@@ -507,200 +372,3 @@ async def delete_group(
 
 
 # endregion Group
-
-# region SubGroup:
-
-sub_group_router = APIRouter()
-sub_group_view = BaseView(SubGroupCRUD)
-
-
-# Since stand-alone sub_groups are no longer allowed, this route is not needed anymore.
-# Get back in again,if the CRUD for sub_groups initializes
-# the super.__init__ with the allow_standalone=True!
-# @sub_group_router.post("/", status_code=201)
-# async def post_sub_group(
-#     sub_group: SubGroupCreate,
-#     token_payload=Depends(get_http_access_token_payload),
-# ) -> SubGroup:
-#     """Creates a new sub_group."""
-#     logger.info("POST sub_group")
-#     return await sub_group_view.post(
-#         sub_group,
-#         token_payload,
-#         guards,
-#     )
-
-
-@sub_group_router.post("/{sub_group_id}/subsubgroup", status_code=201)
-async def post_sub_sub_group_to_sub_group(
-    sub_sub_group: SubSubGroupCreate,
-    sub_group_id: UUID,
-    inherit: Annotated[bool, Query()] = True,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(
-        Guards(MicrosoftGuard(scopes=["api.write"], roles=["User"]))
-    ),
-) -> SubGroup:  # type: ignore[valid-type]
-    """Creates a new sub_sub_group as a child of sub_group with sub_group_id."""
-    logger.info("POST sub_sub_group to sub_group")
-    return await sub_sub_group_view.post(
-        sub_sub_group, token_payload, guards, sub_group_id, inherit=inherit
-    )
-
-
-@sub_group_router.get("/", status_code=200)
-async def get_all_sub_groups(
-    response: Response,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(Guards(MicrosoftGuard(roles=["User"]))),
-) -> list[SubGroupRead]:
-    """Returns all sub_groups."""
-    return await sub_group_view.get(token_payload, guards, response=response)
-
-
-@sub_group_router.get("/snapshot", status_code=200)
-async def get_sub_group_entity_snapshot(
-    response: Response,
-    include: Annotated[list[CollectionInclude] | None, Query()] = None,
-    sort: Annotated[CollectionSort | None, Query()] = None,
-    direction: Annotated[SortDirection, Query()] = SortDirection.ascending,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(Guards(MicrosoftGuard(roles=["User"]))),
-) -> list[SubGroupExtended]:  # type: ignore[valid-type]
-    """Returns an optionally enriched sub-group snapshot."""
-    snapshot = await sub_group_view.get_entity_snapshot(
-        token_payload, guards, include, sort, direction, response=response
-    )
-    return cast(list[SubGroupExtended], snapshot.items)
-
-
-@sub_group_router.get("/{sub_group_id}", status_code=200)
-async def get_sub_group_by_id(
-    response: Response,
-    sub_group_id: UUID,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(roles=["User"]))),
-) -> SubGroupRead:
-    """Returns a sub_group with a specific sub_group_id."""
-    return await sub_group_view.get_by_id(
-        sub_group_id, token_payload, guards, response=response
-    )
-
-
-@sub_group_router.put("/{sub_group_id}", status_code=200)
-async def put_sub_group(
-    sub_group_id: UUID,
-    sub_group: SubGroupUpdate,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(scopes=["api.write"], roles=["User"]))),
-) -> SubGroup:  # type: ignore[valid-type]
-    """Updates a sub_group."""
-    return await sub_group_view.put(
-        sub_group_id,
-        sub_group,
-        token_payload,
-        guards,
-    )
-
-
-@sub_group_router.delete("/{sub_group_id}", status_code=200)
-async def delete_sub_group(
-    sub_group_id: UUID,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(scopes=["api.write"], roles=["User"]))),
-) -> None:
-    """Deletes a sub_group."""
-    return await sub_group_view.delete(sub_group_id, token_payload, guards)
-
-
-# endregion SubGroup
-
-# region SubSubGroup:
-
-sub_sub_group_router = APIRouter()
-sub_sub_group_view = BaseView(SubSubGroupCRUD)
-
-
-# Since stand-alone sub_sub_groups are no longer allowed, this route is not needed anymore.
-# Get back in again,if the CRUD for sub_sub_groups initializes
-# the super.__init__ with the allow_standalone=True!
-# @sub_sub_group_router.post("/", status_code=201)
-# async def post_sub_sub_group(
-#     sub_sub_group: SubGroupCreate,
-#     token_payload=Depends(get_http_access_token_payload),
-# ) -> SubGroup:
-#     """Creates a new sub_sub_group."""
-#     logger.info("POST sub_sub_group")
-#     return await sub_sub_group_view.post(
-#         sub_sub_group,
-#         token_payload,
-#         guards,
-#     )
-
-
-@sub_sub_group_router.get("/", status_code=200)
-async def get_all_sub_sub_groups(
-    response: Response,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(Guards(MicrosoftGuard(roles=["Admin"]))),
-) -> list[SubGroupRead]:
-    """Returns all sub_sub_groups."""
-    return await sub_sub_group_view.get(token_payload, guards, response=response)
-
-
-@sub_sub_group_router.get("/snapshot", status_code=200)
-async def get_sub_sub_group_entity_snapshot(
-    response: Response,
-    include: Annotated[list[CollectionInclude] | None, Query()] = None,
-    sort: Annotated[CollectionSort | None, Query()] = None,
-    direction: Annotated[SortDirection, Query()] = SortDirection.ascending,
-    token_payload=Depends(get_http_access_token_payload),
-    guards: GuardTypes = Depends(Guards(MicrosoftGuard(roles=["Admin"]))),
-) -> list[SubSubGroupExtended]:  # type: ignore[valid-type]
-    """Returns an optionally enriched sub-sub-group snapshot."""
-    snapshot = await sub_sub_group_view.get_entity_snapshot(
-        token_payload, guards, include, sort, direction, response=response
-    )
-    return cast(list[SubSubGroupExtended], snapshot.items)
-
-
-@sub_sub_group_router.get("/{sub_sub_group_id}", status_code=200)
-async def get_sub_sub_group_by_id(
-    response: Response,
-    sub_sub_group_id: UUID,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(roles=["User"]))),
-) -> SubGroupRead:
-    """Returns a sub_sub_group with a specific sub_sub_group_id."""
-    return await sub_sub_group_view.get_by_id(
-        sub_sub_group_id, token_payload, guards, response=response
-    )
-
-
-@sub_sub_group_router.put("/{sub_sub_group_id}", status_code=200)
-async def put_sub_sub_group(
-    sub_sub_group_id: UUID,
-    sub_sub_group: SubGroupUpdate,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(scopes=["api.write"], roles=["User"]))),
-) -> SubGroup:  # type: ignore[valid-type]
-    """Updates a sub_sub_group."""
-    return await sub_sub_group_view.put(
-        sub_sub_group_id,
-        sub_sub_group,
-        token_payload,
-        guards,
-    )
-
-
-@sub_sub_group_router.delete("/{sub_sub_group_id}", status_code=200)
-async def delete_sub_sub_group(
-    sub_sub_group_id: UUID,
-    token_payload=Depends(get_http_access_token_payload),
-    guards=Depends(Guards(MicrosoftGuard(scopes=["api.write"], roles=["User"]))),
-) -> None:
-    """Deletes a sub_sub_group."""
-    return await sub_sub_group_view.delete(sub_sub_group_id, token_payload, guards)
-
-
-# endregion SubSubGroup

@@ -1,16 +1,20 @@
 import asyncio
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
-from sqlmodel import select
+from sqlalchemy import delete, update
+from sqlmodel import SQLModel, select
 
 from core.encryption import is_encryption_envelope
 from core.security import provide_http_token_payload
 from core.types import Action
-from models.access import AccessPolicy, ResourceHierarchy
+from models.access import ResourceHierarchy
 from models.data import Number, Text
 from models.presentation import Presentation
 from tests.utils import token_admin_read_write, token_user1_read_write
+
+access_policy_table = SQLModel.metadata.tables["accesspolicy"]
 
 
 @pytest.mark.anyio
@@ -226,24 +230,32 @@ async def test_anonymous_optional_hierarchies(
             model=model,
         )
         if name in ("hidden", "private-parent"):
-            policy = (
+            policy_id = (
                 await get_async_test_session.exec(
-                    select(AccessPolicy).where(AccessPolicy.resource_id == resource_id)
+                    select(access_policy_table.c.id).where(
+                        access_policy_table.c.resource_id == resource_id
+                    )
                 )
             ).one()
-            await get_async_test_session.delete(policy)
+            await get_async_test_session.exec(
+                delete(access_policy_table).where(access_policy_table.c.id == policy_id)
+            )
         data = parent_data if model is parent_model else {"content": name}
         if name == "private-parent" and kind == "presentation":
             data = {**data, "path": "/private-hierarchies"}
-        get_async_test_session.add(model.model_validate({"id": resource_id, **data}))
+        get_async_test_session.add(
+            cast(type[SQLModel], model).model_validate({"id": resource_id, **data})
+        )
     for child in ("child", "hidden"):
         get_async_test_session.add(
-            ResourceHierarchy(
-                parent_id=ids["parent"],
-                child_id=ids[child],
-                label=child,
-                inherit=False,
-                order=2,
+            cast(type[SQLModel], ResourceHierarchy).model_validate(
+                {
+                    "parent_id": ids["parent"],
+                    "child_id": ids[child],
+                    "label": child,
+                    "inherit": False,
+                    "order": 2,
+                }
             )
         )
     await get_async_test_session.commit()
@@ -406,47 +418,87 @@ async def test_data_rejects_invalid_input(
 
 
 @pytest.mark.anyio
-async def test_anonymous_data_submission_requires_direct_parent_connect_and_public_policy(
+@pytest.mark.parametrize(
+    ("resource", "payload", "updated_payload"),
+    [
+        (
+            "text",
+            {"content": "answer", "confidential": "secret"},
+            {"content": "updated"},
+        ),
+        ("number", {"value": 1}, {"value": 2}),
+    ],
+)
+async def test_anonymous_data_defaults_public_read_and_requires_parent_connect(
     async_client,
     app_override_provide_http_token_payload,
     add_one_test_access_policy,
     get_async_test_session,
+    resource,
+    payload,
+    updated_payload,
 ):
+    unauthenticated = await async_client.post(f"/api/v1/{resource}", json=payload)
+    assert unauthenticated.status_code == 403
+    standalone = await async_client.post(
+        f"/api/v1/{resource}?public=true", json=payload
+    )
+    assert standalone.status_code == 201, standalone.text
+    assert (
+        await async_client.get(f"/api/v1/{resource}/{standalone.json()['id']}")
+    ).status_code == 200
+    standalone_update = await async_client.put(
+        f"/api/v1/{resource}/{standalone.json()['id']}", json=updated_payload
+    )
+    assert standalone_update.status_code == 404
+
     parent_id = uuid4()
     await add_one_test_access_policy(
         {"resource_id": str(parent_id), "action": "read", "public": True}, model=Text
     )
-    assert (
-        await async_client.post("/api/v1/text", json={"content": "standalone"})
-    ).status_code != 201
-    path = f"/api/v1/text?parent-id={parent_id}&public=true&public-action=write"
-    assert (
-        await async_client.post(path, json={"content": "answer"})
-    ).status_code == 403
-    policy = (
+    path = f"/api/v1/{resource}?parent-id={parent_id}&public=true&public-action=write"
+    assert (await async_client.post(path, json=payload)).status_code == 403
+    policy_id = (
         await get_async_test_session.exec(
-            select(AccessPolicy).where(AccessPolicy.resource_id == parent_id)
+            select(access_policy_table.c.id).where(
+                access_policy_table.c.resource_id == parent_id
+            )
         )
     ).one()
-    policy.action = Action.connect
+    await get_async_test_session.exec(
+        update(access_policy_table)
+        .where(access_policy_table.c.id == policy_id)
+        .values(action=Action.connect)
+    )
     await get_async_test_session.commit()
-    missing = await async_client.post(
-        f"/api/v1/text?parent-id={parent_id}&public=true", json={"content": "answer"}
+    parented_read_only = await async_client.post(
+        f"/api/v1/{resource}?parent-id={parent_id}&public=true", json=payload
     )
-    assert missing.status_code == 403
-    response = await async_client.post(
-        path, json={"content": "", "confidential": "secret"}
-    )
+    assert parented_read_only.status_code == 201, parented_read_only.text
+    assert (
+        await async_client.put(
+            f"/api/v1/{resource}/{parented_read_only.json()['id']}",
+            json=updated_payload,
+        )
+    ).status_code == 404
+    response = await async_client.post(path, json=payload)
     assert response.status_code == 201, response.text
     resource_id = response.json()["id"]
-    assert (await async_client.get(f"/api/v1/text/{resource_id}")).json()[
-        "confidential"
-    ] == "secret"
+    if resource == "text":
+        assert (await async_client.get(f"/api/v1/{resource}/{resource_id}")).json()[
+            "confidential"
+        ] == "secret"
+    else:
+        assert (await async_client.get(f"/api/v1/{resource}/{resource_id}")).json()[
+            "value"
+        ] == payload["value"]
     updated = await async_client.put(
-        f"/api/v1/text/{resource_id}", json={"content": "updated"}
+        f"/api/v1/{resource}/{resource_id}", json=updated_payload
     )
     assert updated.status_code == 200, updated.text
-    assert (await async_client.delete(f"/api/v1/text/{resource_id}")).status_code != 200
+    assert (
+        await async_client.delete(f"/api/v1/{resource}/{resource_id}")
+    ).status_code != 200
 
 
 @pytest.mark.anyio
@@ -477,22 +529,30 @@ async def test_parent_data_includes_only_accessible_children_and_labels(
         await add_one_test_access_policy(
             {"resource_id": str(child_id), "public": True, "action": "read"}, model=Text
         )
-        policy = (
+        policy_id = (
             await get_async_test_session.exec(
-                select(AccessPolicy).where(AccessPolicy.resource_id == child_id)
+                select(access_policy_table.c.id).where(
+                    access_policy_table.c.resource_id == child_id
+                )
             )
         ).one()
-        await get_async_test_session.delete(policy)
-        get_async_test_session.add(
-            Text.model_validate({"id": child_id, "content": label})
+        await get_async_test_session.exec(
+            delete(access_policy_table).where(access_policy_table.c.id == policy_id)
         )
         get_async_test_session.add(
-            ResourceHierarchy(
-                parent_id=parent_id,
-                child_id=child_id,
-                label=label,
-                order=1,
-                inherit=label == "inherited",
+            cast(type[SQLModel], Text).model_validate(
+                {"id": child_id, "content": label}
+            )
+        )
+        get_async_test_session.add(
+            cast(type[SQLModel], ResourceHierarchy).model_validate(
+                {
+                    "parent_id": parent_id,
+                    "child_id": child_id,
+                    "label": label,
+                    "order": 1,
+                    "inherit": label == "inherited",
+                }
             )
         )
         await get_async_test_session.commit()

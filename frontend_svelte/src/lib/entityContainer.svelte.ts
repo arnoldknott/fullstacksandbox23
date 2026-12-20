@@ -422,7 +422,7 @@ export class EntityContainer<
 			// );
 			// return selectedIds
 			// 	.map((id) => identitiesById.get(id))
-			// 	.filter((identity): identity is AnyIdentityExtended => identity !== undefined);
+			// 	.filter((identity): identity is Identity => identity !== undefined);
 			const identitiesById = Object.fromEntries(
 				this.identities.map((identity) => [identity.id, identity] as const)
 			) as Record<string, Identity>;

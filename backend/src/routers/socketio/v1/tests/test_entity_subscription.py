@@ -7,13 +7,14 @@ from uuid import uuid4
 import pytest
 
 from core.types import Action, IdentityType, ResourceType
-from models.access import IdentityHierarchy, ResourceHierarchy
+from models.access import AccessPolicyCreate, IdentityHierarchy, ResourceHierarchy
 from models.demo_resource import DemoResource, DemoResourceExtended, DemoResourceRead
 from models.identity import Group
 from routers.socketio.v1.base import BaseNamespace, SocketAuthorizationFailedError
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
 from routers.socketio.v1.data import LinkNamespace, NumberNamespace, TextNamespace
 from crud.data import LinkCRUD, NumberCRUD, TextCRUD
+from crud.identity import GroupCRUD
 from models.data import Link, Number, Text
 from routers.socketio.v1.identities import GroupNamespace
 from routers.socketio.v1.presentation_namespace import PresentationNamespace
@@ -268,10 +269,95 @@ async def test_link_relationship_change_replays_to_parent_scoped_link_namespace(
 
 
 @pytest.mark.anyio
+async def test_group_relationship_change_replays_to_parent_scoped_group_namespace(
+    register_current_user,
+):
+    user = await register_current_user()
+    async with GroupCRUD() as crud:
+        parent = await crud.create(Group.Create(name="parent"), user)
+        child = await crud.create(Group.Create(name="child"), user)
+        assert parent.id is not None
+        assert child.id is not None
+        cursor = await crud.logging_crud.read_cursor()
+        await crud.hierarchy_CRUD(session=crud.session).create(
+            user, parent.id, child.id, inherit=True
+        )
+
+    server = SimpleNamespace(
+        emit=AsyncMock(),
+        enter_room=AsyncMock(),
+        leave_room=AsyncMock(),
+        get_session=AsyncMock(return_value={}),
+        save_session=AsyncMock(),
+    )
+    namespace = GroupNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+    namespace._get_session_query_string = AsyncMock(
+        side_effect=lambda _sid, key: str(parent.id) if key == "parent_id" else None
+    )
+    result = await namespace.on_subscribe(
+        "sid", {"entity_ids": [str(child.id)], "cursor": cursor}
+    )
+    assert result == {"subscribed": [str(child.id)], "rejected": []}
+    replayed = [
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[0] == "transferred"
+    ]
+    assert len(replayed) == 1
+    assert replayed[0]["id"] == str(child.id)
+    assert replayed[0]["hierarchies"][0]["parent_id"] == str(parent.id)
+    assert replayed[0]["hierarchies"][0]["child_id"] == str(child.id)
+
+
+@pytest.mark.anyio
+async def test_recursive_group_membership_inherits_access(register_many_current_users):
+    admin, member, _, _ = register_many_current_users
+    async with GroupCRUD() as crud:
+        blocked_parent = await crud.create(Group.Create(name="blocked-parent"), admin)
+        inheriting_parent = await crud.create(
+            Group.Create(name="inheriting-parent"), admin
+        )
+        child = await crud.create(Group.Create(name="child"), admin)
+        assert blocked_parent.id is not None
+        assert inheriting_parent.id is not None
+        assert child.id is not None
+        await crud.hierarchy_CRUD(session=crud.session).create(
+            admin, blocked_parent.id, child.id, inherit=False
+        )
+        await crud.hierarchy_CRUD(session=crud.session).create(
+            admin, inheriting_parent.id, child.id, inherit=True
+        )
+        await crud.hierarchy_CRUD(session=crud.session).create(
+            admin, child.id, member.user_id, inherit=True
+        )
+    async with TextCRUD() as crud:
+        resource = await crud.create(Text.Create(content="restricted"), admin)
+        await crud.policy_crud.create(
+            AccessPolicyCreate(
+                resource_id=resource.id,
+                identity_id=blocked_parent.id,
+                action=Action.read,
+            ),
+            admin,
+        )
+        assert await crud.read(current_user=member) == []
+        await crud.policy_crud.create(
+            AccessPolicyCreate(
+                resource_id=resource.id,
+                identity_id=inheriting_parent.id,
+                action=Action.read,
+            ),
+            admin,
+        )
+        assert (await crud.read_by_id(resource.id, member)).id == resource.id
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     "namespace_type", [TextNamespace, LinkNamespace, NumberNamespace]
 )
-async def test_anonymous_data_socket_cannot_create_standalone(namespace_type):
+async def test_anonymous_data_socket_requires_public_policy(namespace_type):
     server = SimpleNamespace(emit=AsyncMock())
     namespace = namespace_type(server=server)
     namespace._get_current_user_and_check_guard = AsyncMock(return_value=None)
@@ -287,6 +373,38 @@ async def test_anonymous_data_socket_cannot_create_standalone(namespace_type):
     await namespace.on_submit("sid", {"payload": content})
     assert server.emit.await_count == 1
     assert server.emit.await_args.args[1]["error"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "namespace_type, content",
+    [
+        (TextNamespace, {"content": "public standalone text"}),
+        (NumberNamespace, {"value": 2}),
+        (LinkNamespace, {"url": "https://example.com"}),
+    ],
+)
+async def test_anonymous_data_socket_defaults_public_action_to_read(
+    namespace_type, content
+):
+    server = SimpleNamespace(emit=AsyncMock(), enter_room=AsyncMock())
+    namespace = namespace_type(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=None)
+    namespace._get_session_query_string = AsyncMock(return_value=None)
+
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": content,
+            "access_policies": [{"public": True}],
+        },
+    )
+
+    statuses = [
+        call.args[1] for call in server.emit.await_args_list if call.args[0] == "status"
+    ]
+    assert any(status.get("success") == "created" for status in statuses), statuses
+    assert not any("error" in status for status in statuses), statuses
 
 
 class FakeResult:
