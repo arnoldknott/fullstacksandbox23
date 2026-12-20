@@ -6,7 +6,13 @@ Initial collection state is loaded through REST snapshot endpoints. The frontend
 
 Submit-only connections also set `data-on-connect=false`, omit `parent-id`, and do not emit `subscribe`. They disable incoming entity handlers but retain submission status events. The submission itself specifies its parent identifier, and normal authentication and authorization checks still apply.
 
-Socket.IO submissions retain an entity identifier for updates or a temporary `new_*` identifier for correlating a creation status to a frontend draft. The backend excludes that temporary identifier before validating the create model and returns it as `submitted_id`. The frontend excludes read-only access and timestamp metadata from create and update payloads; for Text and Number it also excludes loaded relationships, which are managed separately.
+Socket.IO submissions retain an entity identifier for updates or a temporary `new_*` identifier for correlating a creation status to a frontend draft. The backend excludes that temporary identifier before validating the create model and returns it as `submitted_id`. The frontend excludes read-only access and timestamp metadata from create and update payloads.
+
+Each Text, Link, or Number submission saves one entity. The frontend strips
+loaded relationship fields, including `links` on Text and `text_parents` on
+Link, without changing the loaded entity. To create a child under an existing
+parent, submit the child separately with `parent_id` beside its payload. To
+attach an existing child, use the `link` event.
 
 Pending access policies chosen before creation are stored in the entity container under the `new_*` identifier and submitted with the draft. The backend creates them before emitting `created`. On `created`, [EntityContainer.replacePendingId()](../../../../frontend_svelte/src/lib/entityContainer.svelte.ts) moves the draft, its selections, and its pending access policies to the server identifier. The following `transferred` event on a `request-access-data=true` connection replaces those policies with the complete server list, including the creator's `own` policy.
 
@@ -25,23 +31,28 @@ Supported first-party collection values are:
 
 Modification-date sorting uses the latest successful write, falling back to the creation date for an entity without updates. Both date sorts place missing dates last and break ties by entity identifier in ascending order. Sorting does not require the corresponding `include` parameter.
 
-Snapshot endpoints currently exist for Presentation, Text, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, UeberGroup, Group, SubGroup, and SubSubGroup.
+Snapshot endpoints currently exist for Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, UeberGroup, Group, SubGroup, and SubSubGroup.
 
 The SvelteKit server uses [backendAPI.getSnapshot<T>()](../../../../frontend_svelte/src/lib/server/apis/backendApi.ts) to return `{ entities, cursor }` to pages. [SocketIO](../../../../frontend_svelte/src/lib/socketio.svelte.ts) seeds `EntityContainer` state from that object, including available access rights, policies, and hierarchies.
 
 ## Entity read cursors
 
-Replay-capable entity collection and by-identifier reads expose `X-Entity-Cursor` without changing their response bodies. This covers Presentation, Text, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, User, UeberGroup, Group, SubGroup, and SubSubGroup, including presentation path and user Azure-identifier lookups.
+Replay-capable entity collection and by-identifier reads expose `X-Entity-Cursor` without changing their response bodies. This covers Presentation, Text, Link, Number, Question, Message, Numerical, DemoResource, ProtectedResource, ProtectedChild, ProtectedGrandChild, User, UeberGroup, Group, SubGroup, and SubSubGroup, including presentation path and user Azure-identifier lookups.
 
 The view layer captures the cursor before reading entities. Each response requires one access-log maximum query; snapshot views reuse the cursor already captured by `read_entity_snapshot()` and do not query it again. Socket.IO and other direct create/read/update/delete (CRUD) callers do not incur this header query. Failed reads do not advertise a cursor.
 
-Excluded reads are authentication/session data (including `/user/me`), access-policy/right/log/hierarchy helpers, health checks, files, categories, tags, and the legacy public-resource implementation, whose mutations do not populate the replay log. Category/tag-filtered demo-resource reads are also excluded because replay does not reproduce those collection filters. Text and Number collection reads can expose a cursor when filtered by `label`, but replay does not reproduce that filter. Adding a header to an unsupported scope would not make its handoff replayable.
+Relationship creation, metadata changes, reordering, and removal are logged
+as writes for affected Presentation, Text, Link, and Number identifiers.
+Replay uses those entries to read the current authorized state for the
+namespace; it does not resend the original relationship events.
+
+Excluded reads are authentication/session data (including `/user/me`), access-policy/right/log/hierarchy helpers, health checks, files, categories, tags, and the legacy public-resource implementation, whose mutations do not populate the replay log. Category/tag-filtered demo-resource reads are also excluded because replay does not reproduce those collection filters. Text, Link, and Number collection reads can expose a cursor when filtered by `label`, but replay does not reproduce that filter. Adding a header to an unsupported scope would not make its handoff replayable.
 
 The server-side `backendAPI.getEntity<T>()` helper returns `{ entity, cursor }`; it and `getSnapshot<T>()` reject missing or malformed cursors. Cursors are replay positions, not response versions or cache validators.
 
 ## Detail-page loading
 
-Presentation path and identifier reads, and Text and Number identifier reads,
+Presentation path and identifier reads, and Text, Link, and Number identifier reads,
 accept `hierarchies=true`. This adds a top-level `hierarchies` array containing
 only immediate outgoing edges whose parent and child pass the existing read
 authorization checks. Public resources support this option for anonymous
@@ -51,6 +62,10 @@ label for hard-coded presentation bindings. An empty result is `hierarchies: []`
 The option does not recursively expand content or include the child's links
 to other parents. Omitted or false leaves the response body unchanged and skips
 hierarchy enrichment. `X-Entity-Cursor` retains its existing behavior.
+
+Link can have Text parents but no children. Its identifier read therefore
+returns `hierarchies: []` when requested, even if a parent-scoped Link snapshot
+includes the incoming relationship.
 
 The shared Read model has an optional `hierarchies` field, omitted when unset.
 [BaseCRUD.read_with_hierarchies()](../../../../backend/src/crud/base.py) reuses
@@ -76,6 +91,13 @@ Authentication expiry, protected-room removal, reauthentication, and reconnect a
 ## Security invariants
 
 Client-provided entity identifiers are subscription requests and never grant room membership. Snapshot reads, room subscriptions, replay reads, parent-room entry, and explicit single-entity reads remain access-controlled.
+
+Anonymous REST Link creation requires `public=true`. A parent is optional,
+and omitting `public-action` grants public read access. If a parent is
+supplied, `connect` access is still required. Anonymous Text and Number
+creation also requires a parent that grants anonymous `connect` access and
+an explicit `public-action`. Anonymous reads and updates require the
+corresponding read or write policy.
 
 Room membership is checked at admission. Connections without `parent-id` join the `unscoped` room. Creates announce `shared` to that room; access grants and revocations announce `shared` or `unshared` to that room and the entity's `resource:` room. Each receiver's authorized read decides visibility. On a `shared` or `unshared` status without `ancestor_id`, a client re-reads the entity; a parent-scoped client revalidates its held subscriptions when the status names its parent as `ancestor_id`. A failed entity read handled by the resource-error path removes that connection from the entity's `resource:` and `parent:` rooms and emits `deleted`. On `unlinked`, a parent-scoped client removes only that relationship, then re-reads the entity if another path keeps it in view and removes it otherwise. The server does not automatically re-check other room members or inheriting descendants when access shrinks, so stale memberships can continue receiving events. Expired authenticated sockets are disconnected; anonymous connections have no authentication-expiry bound. Public namespace behavior and authenticated guard behavior continue to use their configured policy and guard paths.
 
