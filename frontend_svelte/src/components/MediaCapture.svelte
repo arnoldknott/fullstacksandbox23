@@ -272,7 +272,7 @@
 {#snippet switchCameraButton()}
 	<button
 		type="button"
-		class="btn btn-circle btn-soft"
+		class="btn btn-secondary-container btn-gradient shadow-base-shadow btn-circle shadow-sm"
 		aria-label="Switch camera"
 		title="Switch front / rear camera"
 		onclick={switchCamera}
@@ -335,7 +335,7 @@
 			{:else}
 				<span class="icon-[tabler--wave-sine] text-base-content/50 size-8 grow"></span>
 			{/if}
-			<span class="font-mono text-sm tabular-nums" class:text-error={status === 'recording'}
+			<span class="font-mono text-sm tabular-nums" class:text-secondary={status === 'recording'}
 				>{elapsed}</span
 			>
 		</div>
@@ -355,19 +355,20 @@
 	{/if}
 
 	<!-- Controls -->
-	<div class="flex flex-wrap items-center justify-center gap-2">
+	<div class="@container/controls flex flex-wrap items-center justify-center gap-2">
+		<button
+			type="button"
+			class="btn btn-circle btn-secondary-container btn-gradient shadow-base-shadow shadow-sm"
+			class:invisible={status !== 'live'}
+			aria-label="Close camera"
+			onclick={cancel}
+		>
+			<span class="icon-[tabler--x] size-5"></span>
+		</button>
 		{#if status === 'live'}
 			<button
 				type="button"
-				class="btn btn-circle btn-soft"
-				aria-label="Close camera"
-				onclick={cancel}
-			>
-				<span class="icon-[tabler--x] size-5"></span>
-			</button>
-			<button
-				type="button"
-				class="btn btn-circle btn-primary btn-lg"
+				class="btn btn-circle btn-primary-container btn-gradient shadow-base-shadow shadow-sm"
 				aria-label="Take photo"
 				onclick={takePhoto}
 			>
@@ -375,12 +376,25 @@
 			</button>
 			{@render switchCameraButton()}
 		{:else if status === 'recording' || status === 'paused'}
-			<button type="button" class="btn btn-circle btn-soft" aria-label="Discard" onclick={cancel}>
+			<button
+				type="button"
+				class="btn btn-circle btn-gradient btn-error-container shadow-base-shadow shadow-sm"
+				aria-label="Discard"
+				onclick={cancel}
+			>
 				<span class="icon-[tabler--trash] size-5"></span>
 			</button>
 			<button
 				type="button"
-				class="btn btn-circle btn-soft"
+				class="btn btn-circle btn-gradient btn-primary-container shadow-base-shadow shadow-sm"
+				aria-label="Stop recording"
+				onclick={stop}
+			>
+				<span class="icon-[tabler--player-stop-filled] size-6"></span>
+			</button>
+			<button
+				type="button"
+				class="btn btn-circle btn-gradient btn-secondary-container shadow-base-shadow shadow-sm"
 				aria-label={status === 'paused' ? 'Resume' : 'Pause'}
 				onclick={togglePause}
 			>
@@ -390,33 +404,38 @@
 						: 'icon-[tabler--player-pause]'} size-5"
 				></span>
 			</button>
+		{:else if status === 'review'}
 			<button
 				type="button"
-				class="btn btn-circle btn-error btn-lg"
-				aria-label="Stop recording"
-				onclick={stop}
+				class="btn btn-gradient btn-error-container btn-sm sm:btn-md shadow-outline rounded-full shadow-sm"
+				onclick={cancel}
 			>
-				<span class="icon-[tabler--player-stop-filled] size-6"></span>
+				<span class="icon-[tabler--trash] size-5"></span>
+				<span class="hidden @sm/controls:inline">Discard</span>
 			</button>
-		{:else if status === 'review'}
-			<button type="button" class="btn btn-soft" onclick={cancel}>
-				<span class="icon-[tabler--trash] size-5"></span>Discard
+			<button
+				type="button"
+				class="btn btn-gradient btn-secondary-container btn-sm sm:btn-md shadow-outline rounded-full shadow-sm"
+				onclick={start}
+			>
+				<span class="icon-[tabler--refresh] size-5"></span>
+				<span class="hidden @sm/controls:inline"
+					>{kind === 'photo' ? 'Retake' : 'Record again'}</span
+				>
 			</button>
-			<button type="button" class="btn btn-soft" onclick={start}>
-				<span class="icon-[tabler--refresh] size-5"></span>{kind === 'photo'
-					? 'Retake'
-					: 'Record again'}
-			</button>
-			<button type="button" class="btn btn-primary" disabled title="Demonstration only">
-				<span class="icon-[tabler--send] size-5"></span>Send
+			<button
+				type="button"
+				class="btn btn-primary-container btn-gradient btn-sm sm:btn-md shadow-outline rounded-full shadow-sm"
+				disabled
+				title="Demonstration only"
+			>
+				<span class="icon-[tabler--send-2] size-5"></span>
+				<span class="hidden @sm/controls:inline">Send</span>
 			</button>
 		{:else}
-			{#if kind !== 'audio'}
-				{@render switchCameraButton()}
-			{/if}
 			<button
 				type="button"
-				class="btn btn-circle btn-lg {kind === 'photo' ? 'btn-primary' : 'btn-error'}"
+				class="btn btn-gradient btn-primary-container shadow-base-shadow btn-circle shadow-sm"
 				aria-label={kind === 'photo' ? 'Open camera' : 'Start recording'}
 				disabled={status === 'requesting'}
 				onclick={start}
@@ -427,6 +446,9 @@
 					<span class="{idleIcon[kind]} size-6"></span>
 				{/if}
 			</button>
+			{#if kind !== 'audio'}
+				{@render switchCameraButton()}
+			{/if}
 		{/if}
 	</div>
 
