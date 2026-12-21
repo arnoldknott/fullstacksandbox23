@@ -2,7 +2,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, call
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -12,8 +12,13 @@ from models.demo_resource import DemoResource, DemoResourceExtended, DemoResourc
 from models.identity import Group
 from routers.socketio.v1.base import BaseNamespace, SocketAuthorizationFailedError
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
-from routers.socketio.v1.data import LinkNamespace, NumberNamespace, TextNamespace
-from crud.data import LinkCRUD, NumberCRUD, TextCRUD
+from routers.socketio.v1.data import (
+    FileNamespace,
+    LinkNamespace,
+    NumberNamespace,
+    TextNamespace,
+)
+from crud.data import FileCRUD, LinkCRUD, NumberCRUD, TextCRUD
 from crud.identity import GroupCRUD
 from models.data import Link, Number, Text
 from routers.socketio.v1.identities import GroupNamespace
@@ -218,6 +223,39 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
         assert (await crud.read_by_id(child_id, user)).id
     await namespace.on_delete("sid", child_id)
     assert any(call.args[0] == "deleted" for call in server.emit.await_args_list)
+
+
+@pytest.mark.anyio
+async def test_file_socket_creates_metadata_only_and_rejects_server_controlled_metadata(
+    register_current_user,
+):
+    user = await register_current_user()
+    server = SimpleNamespace(emit=AsyncMock(), enter_room=AsyncMock())
+    namespace = FileNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    await namespace.on_submit("sid", {"payload": {"name": "metadata-only.txt"}})
+    created = next(
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[0] == "status" and call.args[1].get("success") == "created"
+    )
+    file_id = created["id"]
+    async with FileCRUD() as crud:
+        file_row = await crud.read_by_id(file_id, user)
+        assert file_row.size == 0
+        assert file_row.media_type == "application/octet-stream"
+        await crud.delete(user, UUID(file_id))
+    assert not FileCRUD.file_path(UUID(file_id)).exists()
+
+    for payload in (
+        {"name": "metadata-only.txt", "media_type": "client/type"},
+        {"name": "metadata-only.txt", "size": 1},
+    ):
+        server.emit.reset_mock()
+        await namespace.on_submit("sid", {"payload": payload})
+        assert server.emit.await_count == 1
+        assert server.emit.await_args.args[1]["error"]
 
 
 @pytest.mark.anyio

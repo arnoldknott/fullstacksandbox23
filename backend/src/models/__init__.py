@@ -8,7 +8,17 @@ from models.base import rebuild_model_forward_refs
 from .access import IdentityHierarchy  # noqa F401
 from .access import ResourceHierarchy  # noqa F401
 from .category import Category  # noqa F401
-from .data import Link, LinkRead, Number, NumberRead, Text, TextRead  # noqa F401
+from .data import (  # noqa F401
+    File,
+    FileExtended,
+    FileRead,
+    Link,
+    LinkRead,
+    Number,
+    NumberRead,
+    Text,
+    TextRead,
+)
 from .demo_file import DemoFile  # noqa F401
 from .demo_resource import DemoResource  # noqa F401
 
@@ -56,5 +66,5 @@ NumericalExtended = Numerical.Extended
 
 # rebuild_model_forward_refs(Presentation, Quiz, Question, Message, Numerical)
 rebuild_model_forward_refs(
-    Presentation, Question, Message, Numerical, Text, Link, Number
+    Presentation, Question, Message, Numerical, Text, Link, Number, File
 )

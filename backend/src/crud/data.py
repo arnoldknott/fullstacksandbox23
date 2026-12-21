@@ -1,15 +1,30 @@
+import asyncio
+import errno
 import logging
-from uuid import UUID
+import os
+from collections.abc import AsyncIterable
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
 
+import anyio
+import magic
+from anyio.to_thread import run_sync
 from fastapi import HTTPException
-from sqlmodel import col
+from sqlalchemy import func
+from sqlmodel import SQLModel, col, select
 
-from core.types import CurrentUserData
+from core.types import Action, CurrentUserData
 from crud.access import ResourceHierarchyCRUD
 from crud.base import BaseCRUD
-from models.data import Link, Number, Text
+from models.access import AccessLog
+from models.data import File, FileCreate, FileUpdate, Link, Number, Text
 
 logger = logging.getLogger(__name__)
+FILE_DIRECTORY = Path("/data/appdata/files")
+DETECTION_SAMPLE_SIZE = 8192
+REPLACE_RETRIES = 3
+REPLACE_RETRY_DELAY = 0.1
 
 
 class DataCRUD(BaseCRUD):
@@ -22,7 +37,12 @@ class DataCRUD(BaseCRUD):
             raise HTTPException(
                 status_code=422, detail="Resource identifiers cannot be changed."
             )
-        required = {Text: "content", Link: "url", Number: "value"}[self.model]
+        required = {
+            Text: "content",
+            Link: "url",
+            Number: "value",
+            File: "name",
+        }[self.model]
         if required in changes and changes[required] is None:
             logger.warning("Required resource content cannot be null.")
             raise HTTPException(status_code=422, detail=f"{required} cannot be null.")
@@ -62,3 +82,353 @@ class LinkCRUD(DataCRUD):
 class NumberCRUD(DataCRUD):
     def __init__(self):
         super().__init__(Number, allow_standalone=True, allow_public_create=True)
+
+
+class FileCRUD(DataCRUD):
+    def __init__(self):
+        super().__init__(File, allow_standalone=True, allow_public_create=False)
+
+    async def create(
+        self,
+        object: SQLModel | dict[str, Any],
+        current_user: CurrentUserData | None = None,
+        parent_id: UUID | None = None,
+        inherit: bool | None = False,
+        public: bool | None = False,
+        public_action: Action | None = None,
+        label: str | None = None,
+    ):
+        if current_user is None:
+            raise HTTPException(status_code=403, detail="File writes require login.")
+        if public and public_action in (Action.write, Action.own):
+            raise HTTPException(
+                status_code=403,
+                detail="Public write access is not allowed for Files.",
+            )
+
+        async def empty_body() -> AsyncIterable[bytes]:
+            yield b""
+
+        return await self.create_upload(
+            (
+                object
+                if isinstance(object, FileCreate)
+                else FileCreate.model_validate(
+                    object.model_dump() if isinstance(object, SQLModel) else object
+                )
+            ),
+            current_user,
+            empty_body(),
+            parent_id=parent_id,
+            inherit=bool(inherit),
+            label=label,
+            public=bool(public),
+            public_action=public_action,
+        )
+
+    @staticmethod
+    def file_path(file_id: UUID) -> Path:
+        return FILE_DIRECTORY / str(file_id)
+
+    @staticmethod
+    def _partial_path(file_id: UUID, attempt_id: UUID) -> Path:
+        return FILE_DIRECTORY / f"{file_id}.{attempt_id}.partial"
+
+    @staticmethod
+    async def _remove_file(path: Path) -> None:
+        with anyio.CancelScope(shield=True):
+            await run_sync(lambda: path.unlink(missing_ok=True))
+
+    async def create_upload(
+        self,
+        content: FileCreate,
+        current_user: CurrentUserData | None,
+        body: AsyncIterable[bytes],
+        parent_id: UUID | None = None,
+        inherit: bool = False,
+        label: str | None = None,
+        public: bool = False,
+        public_action: Action | None = None,
+    ):
+        if current_user is None:
+            raise HTTPException(status_code=403, detail="File writes require login.")
+        created = await super().create(
+            content,
+            current_user,
+            parent_id=parent_id,
+            inherit=inherit,
+            public=public,
+            public_action=public_action,
+            label=label,
+        )
+        if created.id is None:
+            raise RuntimeError("The created File has no identifier.")
+
+        file_id = created.id
+        await self.session.rollback()
+        attempt_id = uuid4()
+        partial_path = self._partial_path(file_id, attempt_id)
+        try:
+            size, sample = await self._write_partial(partial_path, body)
+            media_type = await self._detect_media_type(sample)
+            await self._finalise_upload(
+                file_id,
+                current_user,
+                partial_path,
+                attempt_id,
+                size,
+                media_type,
+            )
+            await self.session.refresh(created)
+            return created
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                metadata_deleted = False
+                try:
+                    await self.session.rollback()
+                    await super().delete(current_user, file_id)
+                    metadata_deleted = True
+                except Exception:
+                    logger.exception(
+                        "Unable to remove File metadata after upload failure."
+                    )
+                if metadata_deleted:
+                    try:
+                        await self._remove_file(self.file_path(file_id))
+                    except OSError:
+                        logger.exception(
+                            "Unable to remove File bytes after upload failure."
+                        )
+            raise
+        finally:
+            await self._remove_file(partial_path)
+
+    async def replace_upload(
+        self,
+        file_id: UUID,
+        current_user: CurrentUserData | None,
+        body: AsyncIterable[bytes],
+    ):
+        if current_user is None:
+            raise HTTPException(status_code=403, detail="File writes require login.")
+        await self._require_write_access(file_id, current_user)
+
+        attempt_id = uuid4()
+        partial_path = self._partial_path(file_id, attempt_id)
+        try:
+            size, sample = await self._write_partial(partial_path, body)
+            media_type = await self._detect_media_type(sample)
+            await self._finalise_upload(
+                file_id,
+                current_user,
+                partial_path,
+                attempt_id,
+                size,
+                media_type,
+            )
+            return await self.read_by_id(file_id, current_user)
+        finally:
+            await self._remove_file(partial_path)
+
+    @staticmethod
+    async def _write_partial(
+        partial_path: Path, body: AsyncIterable[bytes]
+    ) -> tuple[int, bytes]:
+        await run_sync(lambda: partial_path.parent.mkdir(parents=True, exist_ok=True))
+        size = 0
+        sample = bytearray()
+        try:
+            with partial_path.open("xb") as partial_file:
+                async for chunk in body:
+                    if not chunk:
+                        continue
+                    if len(sample) < DETECTION_SAMPLE_SIZE:
+                        sample.extend(chunk[: DETECTION_SAMPLE_SIZE - len(sample)])
+                    size += len(chunk)
+                    await run_sync(partial_file.write, chunk)
+                await run_sync(partial_file.flush)
+                await run_sync(os.fsync, partial_file.fileno())
+        except BaseException:
+            await FileCRUD._remove_file(partial_path)
+            raise
+        return size, bytes(sample)
+
+    @staticmethod
+    async def _detect_media_type(sample: bytes) -> str:
+        if not sample:
+            return "application/octet-stream"
+        try:
+            detected = await run_sync(lambda: magic.from_buffer(sample, mime=True))
+        except Exception as error:
+            logger.exception("File media-type detection failed.")
+            raise HTTPException(
+                status_code=500, detail="File media-type detection failed."
+            ) from error
+        return detected or "application/octet-stream"
+
+    async def _require_write_access(self, file_id: UUID, current_user: CurrentUserData):
+        statement = select(File).where(col(File.id) == file_id)
+        statement = self.policy_crud.filters_allowed(
+            statement=statement,
+            action=Action.write,
+            model=File,
+            current_user=current_user,
+        )
+        result = await self.session.exec(statement)
+        file_row = result.unique().one_or_none()
+        if file_row is None:
+            await self.session.rollback()
+            raise HTTPException(status_code=404, detail="File not found.")
+        await self.session.rollback()
+        return file_row
+
+    async def _replace_path(self, source: Path, destination: Path) -> None:
+        retryable_errors = {errno.EACCES, errno.EBUSY, errno.EAGAIN, errno.EPERM}
+        for attempt in range(REPLACE_RETRIES):
+            try:
+                await run_sync(os.replace, source, destination)
+                return
+            except OSError as error:
+                if (
+                    error.errno not in retryable_errors
+                    or attempt + 1 == REPLACE_RETRIES
+                ):
+                    raise
+                await asyncio.sleep(REPLACE_RETRY_DELAY)
+
+    async def _finalise_upload(
+        self,
+        file_id: UUID,
+        current_user: CurrentUserData | None,
+        partial_path: Path,
+        attempt_id: UUID,
+        size: int,
+        media_type: str,
+    ) -> None:
+        if current_user is None:
+            raise HTTPException(status_code=403, detail="File writes require login.")
+
+        statement = select(File).where(col(File.id) == file_id)
+        statement = self.policy_crud.filters_allowed(
+            statement=statement,
+            action=Action.write,
+            model=File,
+            current_user=current_user,
+        )
+        row_result = await self.session.exec(statement.with_for_update())
+        file_row = row_result.unique().one_or_none()
+        if file_row is None:
+            raise HTTPException(status_code=404, detail="File not found.")
+
+        final_path = self.file_path(file_id)
+        backup_path = FILE_DIRECTORY / f"{file_id}.{attempt_id}.old"
+        moved_old = False
+        installed_new = False
+        try:
+            if final_path.exists():
+                await self._replace_path(final_path, backup_path)
+                moved_old = True
+            await self._replace_path(partial_path, final_path)
+            installed_new = True
+
+            file_row.media_type = media_type
+            file_row.size = size
+            self.session.add(
+                AccessLog(
+                    resource_id=file_id,
+                    identity_id=current_user.user_id,
+                    action=Action.write,
+                    status_code=200,
+                )
+            )
+            await self.session.commit()
+        except OSError as error:
+            with anyio.CancelScope(shield=True):
+                await self.session.rollback()
+                await self._restore_upload_files(
+                    final_path, backup_path, moved_old, installed_new
+                )
+            logger.exception("Unable to atomically replace File bytes.")
+            raise HTTPException(
+                status_code=409, detail="File bytes could not be replaced."
+            ) from error
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                await self.session.rollback()
+                await self._restore_upload_files(
+                    final_path, backup_path, moved_old, installed_new
+                )
+            raise
+
+        if moved_old:
+            try:
+                await self._remove_file(backup_path)
+            except OSError:
+                logger.exception("Unable to remove replaced File backup.")
+
+    async def _restore_upload_files(
+        self,
+        final_path: Path,
+        backup_path: Path,
+        moved_old: bool,
+        installed_new: bool,
+    ) -> None:
+        with anyio.CancelScope(shield=True):
+            try:
+                if moved_old:
+                    await self._replace_path(backup_path, final_path)
+                elif installed_new:
+                    await self._remove_file(final_path)
+            except OSError:
+                logger.exception(
+                    "Unable to restore File bytes after failed finalisation."
+                )
+                raise HTTPException(
+                    status_code=500, detail="File bytes could not be restored."
+                )
+
+    async def read_content(self, file_id: UUID, current_user: CurrentUserData | None):
+        file_row = await self.read_by_id(file_id, current_user)
+        path = self.file_path(file_id)
+        try:
+            stat_result = await run_sync(path.stat)
+        except FileNotFoundError as error:
+            raise HTTPException(
+                status_code=404, detail="File content not found."
+            ) from error
+        if stat_result.st_size != file_row.size:
+            logger.error("Stored File size does not match its bytes: %s", file_id)
+            raise HTTPException(status_code=500, detail="File content is inconsistent.")
+
+        write_version_result = await self.session.exec(
+            select(func.max(col(AccessLog.id))).where(
+                col(AccessLog.resource_id) == file_id,
+                col(AccessLog.action) == Action.write,
+                col(AccessLog.status_code) == 200,
+            )
+        )
+        write_version = write_version_result.one() or 0
+        etag = f'"{file_id}-{write_version}-{file_row.size}"'
+        return file_row, path, etag
+
+    async def update(self, current_user, object_id, new):
+        if current_user is None:
+            raise HTTPException(status_code=403, detail="File writes require login.")
+        if isinstance(new, FileUpdate):
+            return await super().update(current_user, object_id, new)
+        raise HTTPException(status_code=422, detail="Invalid File update.")
+
+    async def delete(self, current_user, object_id: UUID) -> None:
+        await super().delete(current_user, object_id)
+        file_path = self.file_path(object_id)
+        paths = [file_path, *FILE_DIRECTORY.glob(f"{object_id}.*.partial")]
+        paths.extend(FILE_DIRECTORY.glob(f"{object_id}.*.old"))
+        with anyio.CancelScope(shield=True):
+            for path in paths:
+                try:
+                    await self._remove_file(path)
+                except OSError as error:
+                    logger.exception("Unable to remove deleted File data.")
+                    raise HTTPException(
+                        status_code=500, detail="File data cleanup failed."
+                    ) from error

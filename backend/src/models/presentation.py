@@ -85,6 +85,12 @@ Presentation = create_model(
             related_entity=ResourceType.number,
             hierarchy_type=RelationshipHierarchyType.parent,
         ),
+        Relationship(
+            name="file_children",
+            back_populates="presentations",
+            related_entity=ResourceType.file,
+            hierarchy_type=RelationshipHierarchyType.parent,
+        ),
         # Relationship(
         #     name="quizzes",
         #     back_populates="presentations",

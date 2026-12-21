@@ -79,7 +79,10 @@ class BackendAPI extends BaseAPI {
 	) {
 		const request = () =>
 			super.post(sessionId, path, body, scopes, options, this.sessionHeaders(sessionId, headers));
-		return this.retryAfterProviderRefresh(sessionId, await request(), request);
+		const response = await request();
+		return body instanceof ReadableStream
+			? response
+			: this.retryAfterProviderRefresh(sessionId, response, request);
 	}
 
 	async get(
@@ -145,7 +148,10 @@ class BackendAPI extends BaseAPI {
 	) {
 		const request = () =>
 			super.put(sessionId, path, body, scopes, options, this.sessionHeaders(sessionId, headers));
-		return this.retryAfterProviderRefresh(sessionId, await request(), request);
+		const response = await request();
+		return body instanceof ReadableStream
+			? response
+			: this.retryAfterProviderRefresh(sessionId, response, request);
 	}
 
 	async delete(

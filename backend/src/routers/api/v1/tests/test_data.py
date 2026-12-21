@@ -9,6 +9,7 @@ from sqlmodel import SQLModel, select
 from core.encryption import is_encryption_envelope
 from core.security import provide_http_token_payload
 from core.types import Action
+from crud.data import FileCRUD
 from models.access import ResourceHierarchy
 from models.data import Number, Text
 from models.presentation import Presentation
@@ -754,3 +755,171 @@ async def test_number_updates_metadata_and_parent_local_ordering(
     )
     assert bulk.status_code == 201, bulk.text
     assert bulk.json()[0]["label"] == "shared"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+async def test_file_rest_streaming_ranges_and_hierarchy(
+    async_client, app_override_provide_http_token_payload
+):
+    link_response = await async_client.post(
+        "/api/v1/link", json={"url": "https://example.com/file-parent"}
+    )
+    assert link_response.status_code == 201, link_response.text
+    link_id = link_response.json()["id"]
+
+    created = await async_client.post(
+        f"/api/v1/file?name=example.txt&parent-id={link_id}&label=attachment&category=source&language=en",
+        content=b"original file bytes",
+    )
+    assert created.status_code == 201, created.text
+    file_id = created.json()["id"]
+    try:
+        assert created.json()["name"] == "example.txt"
+        assert created.json()["size"] == len(b"original file bytes")
+        assert created.json()["media_type"].startswith("text/")
+
+        parent = await async_client.get(f"/api/v1/link/{link_id}")
+        assert parent.status_code == 200, parent.text
+        assert [item["id"] for item in parent.json()["file_children"]] == [file_id]
+
+        file_metadata = await async_client.get(f"/api/v1/file/{file_id}")
+        assert file_metadata.status_code == 200, file_metadata.text
+        assert file_metadata.json()["category"] == "source"
+        collection = await async_client.get(
+            f"/api/v1/file?parent-id={link_id}&label=attachment"
+        )
+        assert collection.status_code == 200, collection.text
+        assert [item["id"] for item in collection.json()] == [file_id]
+        snapshot = await async_client.get(f"/api/v1/file/snapshot?parent-id={link_id}")
+        assert snapshot.status_code == 200, snapshot.text
+        assert [item["id"] for item in snapshot.json()] == [file_id]
+
+        download = await async_client.get(f"/api/v1/file/{file_id}/content")
+        assert download.status_code == 200
+        assert download.content == b"original file bytes"
+        assert download.headers["content-disposition"].startswith("attachment;")
+        assert download.headers["x-content-type-options"] == "nosniff"
+        assert download.headers["content-security-policy"] == "sandbox"
+        assert download.headers["cache-control"] == "private, no-cache"
+        etag = download.headers["etag"]
+
+        ranged = await async_client.get(
+            f"/api/v1/file/{file_id}/content", headers={"Range": "bytes=1-3"}
+        )
+        assert ranged.status_code == 206
+        assert ranged.content == b"rig"
+        assert ranged.headers["content-range"] == "bytes 1-3/19"
+        assert ranged.headers["accept-ranges"] == "bytes"
+
+        not_modified = await async_client.get(
+            f"/api/v1/file/{file_id}/content", headers={"If-None-Match": etag}
+        )
+        assert not_modified.status_code == 304
+
+        out_of_range = await async_client.get(
+            f"/api/v1/file/{file_id}/content", headers={"Range": "bytes=200-"}
+        )
+        assert out_of_range.status_code == 416
+
+        replaced = await async_client.put(
+            f"/api/v1/file/{file_id}/content", content=b"replacement bytes"
+        )
+        assert replaced.status_code == 200, replaced.text
+        assert replaced.json()["size"] == len(b"replacement bytes")
+        assert replaced.json()["media_type"].startswith("text/")
+        assert replaced.json()["media_type"] != "client/type"
+
+        updated_download = await async_client.get(f"/api/v1/file/{file_id}/content")
+        assert updated_download.content == b"replacement bytes"
+        assert updated_download.headers["etag"] != etag
+        modified_snapshot = await async_client.get(
+            f"/api/v1/file/snapshot?parent-id={link_id}&include=last-modified-date"
+        )
+        assert modified_snapshot.status_code == 200, modified_snapshot.text
+        assert modified_snapshot.json()[0]["last_modified_date"] is not None
+
+        read_only_update = await async_client.put(
+            f"/api/v1/file/{file_id}",
+            json={"media_type": "client/type", "size": 1},
+        )
+        assert read_only_update.status_code == 422
+    finally:
+        deleted = await async_client.delete(f"/api/v1/file/{file_id}")
+        assert deleted.status_code == 200, deleted.text
+        assert not FileCRUD.file_path(UUID(file_id)).exists()
+        await async_client.delete(f"/api/v1/link/{link_id}")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+async def test_file_rejects_anonymous_and_public_writes(
+    async_client, app_override_provide_http_token_payload
+):
+    created = await async_client.post(
+        "/api/v1/file?name=private.txt", content=b"private"
+    )
+    assert created.status_code == 201, created.text
+    file_id = created.json()["id"]
+
+    try:
+        public_write_policy = await async_client.post(
+            "/api/v1/access/policy",
+            json={
+                "resource_id": file_id,
+                "identity_id": None,
+                "action": "write",
+                "public": True,
+            },
+        )
+        assert public_write_policy.status_code == 403
+
+        public_read_policy = await async_client.post(
+            "/api/v1/access/policy",
+            json={
+                "resource_id": file_id,
+                "identity_id": None,
+                "action": "read",
+                "public": True,
+            },
+        )
+        assert public_read_policy.status_code == 201, public_read_policy.text
+
+        app_override_provide_http_token_payload.dependency_overrides[
+            provide_http_token_payload
+        ] = lambda: None
+        anonymous_download = await async_client.get(f"/api/v1/file/{file_id}/content")
+        assert anonymous_download.status_code == 200
+        assert anonymous_download.content == b"private"
+        anonymous_upload = await async_client.post(
+            "/api/v1/file?name=anonymous.txt&public=true", content=b"not allowed"
+        )
+        assert anonymous_upload.status_code in (401, 403)
+        anonymous_replace = await async_client.put(
+            f"/api/v1/file/{file_id}/content", content=b"not allowed"
+        )
+        assert anonymous_replace.status_code == 403
+    finally:
+        app_override_provide_http_token_payload.dependency_overrides[
+            provide_http_token_payload
+        ] = lambda: token_admin_read_write
+        deleted = await async_client.delete(f"/api/v1/file/{file_id}")
+        assert deleted.status_code == 200, deleted.text
+
+
+@pytest.mark.anyio
+async def test_file_partial_upload_is_removed_when_stream_fails():
+    file_id, attempt_id = uuid4(), uuid4()
+    partial_path = FileCRUD._partial_path(file_id, attempt_id)
+
+    async def failing_body():
+        yield b"partial bytes"
+        raise RuntimeError("request stream failed")
+
+    with pytest.raises(RuntimeError, match="request stream failed"):
+        await FileCRUD._write_partial(partial_path, failing_body())
+    assert not partial_path.exists()

@@ -672,12 +672,23 @@ class BaseCRUD(
     @staticmethod
     def _read_result(instance: BaseModelType, depth: int = 1) -> BaseModelType:
         """Copy loaded values without revalidation or shared session identity state."""
-        result = type(instance)(
-            **{field: getattr(instance, field) for field in type(instance).model_fields}
+        relationships = class_mapper(type(instance)).relationships
+        relationship_keys = {relationship.key for relationship in relationships}
+        values = {
+            field: getattr(instance, field)
+            for field in type(instance).model_fields
+            if field not in relationship_keys
+        }
+        values.update(
+            {
+                relationship.key: [] if relationship.uselist else None
+                for relationship in relationships
+            }
         )
+        result = type(instance)(**values)
         if depth == 0:
             return result
-        for relationship in class_mapper(type(instance)).relationships:
+        for relationship in relationships:
             if relationship.key not in instance.__dict__:
                 continue
             related = instance.__dict__[relationship.key]
@@ -728,6 +739,7 @@ class BaseCRUD(
                 rel.mapper.class_ is self.model
                 for rel in class_mapper(self.model).relationships
             )
+            criteria_models = set()
             for relationship in class_mapper(self.model).relationships:
                 related_model = self.type.get_model(relationship.mapper.class_.__name__)
                 related_attribute = getattr(self.model, relationship.key)
@@ -761,14 +773,16 @@ class BaseCRUD(
                         )
                     )
                     continue
-                statement = statement.options(
-                    selectinload(related_attribute),
-                    with_loader_criteria(
-                        related_model,
-                        related_model.id.in_(access_ids),
-                        include_aliases=True,
-                    ),
-                )
+                statement = statement.options(selectinload(related_attribute))
+                if related_model not in criteria_models:
+                    statement = statement.options(
+                        with_loader_criteria(
+                            related_model,
+                            related_model.id.in_(access_ids),
+                            include_aliases=True,
+                        )
+                    )
+                    criteria_models.add(related_model)
 
             if joins:
                 for join in joins:

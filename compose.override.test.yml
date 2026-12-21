@@ -113,6 +113,7 @@ services:
     depends_on:
       - redis
     environment:
+      - BODY_SIZE_LIMIT=2G
       - REDIS_HOST=$REDIS_HOST
       - REDIS_PORT=$REDIS_PORT
       - REDIS_SESSION_DB=$REDIS_SESSION_DB

@@ -254,9 +254,26 @@ class ResourceHierarchy(BaseHierarchyCreate, BaseHierarchy, table=True):
             ResourceType.question,
             ResourceType.text,
             ResourceType.number,
+            ResourceType.file,
         ],
-        ResourceType.text: [ResourceType.text, ResourceType.link, ResourceType.number],
-        ResourceType.number: [ResourceType.text, ResourceType.number],
+        ResourceType.text: [
+            ResourceType.text,
+            ResourceType.link,
+            ResourceType.number,
+            ResourceType.file,
+        ],
+        ResourceType.number: [
+            ResourceType.text,
+            ResourceType.number,
+            ResourceType.file,
+        ],
+        ResourceType.link: [ResourceType.file],
+        ResourceType.file: [
+            ResourceType.text,
+            ResourceType.number,
+            ResourceType.link,
+            ResourceType.file,
+        ],
         # ResourceType.quiz: [ResourceType.question],
         ResourceType.question: [ResourceType.message, ResourceType.numerical],
         ResourceType.demo_resource: [
