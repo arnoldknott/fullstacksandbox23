@@ -31,7 +31,9 @@
 	} from '$lib/userInterface';
 
 	import ArtificialIntelligencePicker from './ArtificialIntelligencePicker.svelte';
+	import FileDropZone from './FileDropZone.svelte';
 	import HelpTooltip from './HelpTooltip.svelte';
+	import MediaCapture from './MediaCapture.svelte';
 	import Panes, { type PaneData } from './Panes.svelte';
 	import TableDemo from './TableDemo.svelte';
 	import ThemePicker from './ThemePicker.svelte';
@@ -807,13 +809,15 @@
 	</div>
 
 	<div class={develop ? 'block' : 'hidden'}>
-		<Title id="card-with-dropdown-menu-dev">🚧 Card with dropdown menu 🚧</Title>
+		<Title id="card-with-dropdown-menu-dev">🚧 Card with dropdown menu and editable text 🚧</Title>
 		<div class="mb-5 grid justify-items-center">
 			<Card id="cardEdit" extraClasses="md:w-4/5">
 				{#snippet header()}
 					<div class="flex justify-between">
 						<div>
-							<h5 class="title md:title-large card-title">Card with editable text</h5>
+							<h5 class="title md:title-large card-title">
+								Card with dropdown menu and editable text
+							</h5>
 						</div>
 						<div class="flex flex-row items-start gap-4">
 							<div class="dropdown relative inline-flex rtl:[--placement:bottom-end]">
@@ -852,7 +856,7 @@
 					</div>
 				{/snippet}
 				<div
-					class="bg-base-150 shadow-outline max-h-96 min-h-44 overflow-y-auto rounded-lg p-2 shadow-inner"
+					class="bg-base-150 shadow-base-shadow max-h-96 min-h-44 overflow-y-auto rounded-lg p-2 shadow-inner"
 				>
 					Some text
 				</div>
@@ -1296,6 +1300,44 @@
 		</div> -->
 		</div>
 		<HorizontalRule />
+	</div>
+
+	<div class={prod ? 'block' : 'hidden'}>
+		<Title id="status-sliders">Media uploads</Title>
+		{@render underConstruction()}
+	</div>
+
+	<div class={develop ? 'block' : 'hidden'}>
+		<Title id="status-sliders-dev">🚧 Media uploads 🚧</Title>
+		<Card id="mediaUploads">
+			<div class="grid grid-cols-2 gap-4">
+				<div>
+					<p class="label label-text">File</p>
+					<div class="input-floating">
+						<input type="file" class="input" placeholder="Select a file" id="fileInput" />
+						<label class="label-text input-floating-label" for="fileInput"
+							>Add your file here:
+						</label>
+					</div>
+				</div>
+				<div>
+					<p class="label label-text">File drag and drop</p>
+					<FileDropZone accept="image/*,video/*,audio/*,.pdf" />
+				</div>
+				<div>
+					<p class="label label-text">Camera picture</p>
+					<MediaCapture kind="photo" />
+				</div>
+				<div>
+					<p class="label label-text">Audio</p>
+					<MediaCapture kind="audio" />
+				</div>
+				<div class="col-span-2">
+					<p class="label label-text">Video</p>
+					<MediaCapture kind="video" />
+				</div>
+			</div>
+		</Card>
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
