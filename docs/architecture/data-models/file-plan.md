@@ -57,9 +57,10 @@ derivation path.
 Reuse shared resource hierarchy and cycle prevention, supporting:
 
 ```text
-File   → Text | Number | File
+File   → Text | Number | File | Link
 Text   → File
 Number → File
+Link   → File
 ```
 
 Text children can supply captions, descriptions, and discussion; Number children
@@ -68,7 +69,7 @@ meaning. Atomic counter updates and vote rules require explicit behavior; the
 hierarchy does not supply them.
 
 Apply existing parent-link, row-access, and bounded-read contracts. Do not
-automatically copy Text/Number relationship-label rules to File without agreeing
+automatically copy Text/Number/Link relationship-label rules to File without agreeing
 whether relationships to File need labels.
 
 ## Uploads and migration
