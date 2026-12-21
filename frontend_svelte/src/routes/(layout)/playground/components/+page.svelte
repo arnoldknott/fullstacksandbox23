@@ -1295,6 +1295,7 @@
 			</select>
 		</div> -->
 		</div>
+		<HorizontalRule />
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
