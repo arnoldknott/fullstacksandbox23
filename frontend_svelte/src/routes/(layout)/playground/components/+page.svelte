@@ -2649,7 +2649,7 @@
 			tabindex="-1"
 		>
 			<div class="modal-dialog overlay-open:opacity-100">
-				<div class="modal-content bg-base-300 shadow-outline shadow-xl">
+				<div class="modal-content bg-base-300 shadow-outline shadow">
 					<div class="modal-header">
 						<h3 class="modal-title">Share</h3>
 						<button
@@ -2667,7 +2667,7 @@
 							TBD: add a heading for the table: existing permissions<br />
 							TBD: make existing permissions clickable / editable with dropdowns on click and add delete
 							button<br />
-							<table class="table shadow-inner">
+							<table class="table shadow shadow-inner">
 								<thead>
 									<tr>
 										<th>Group</th>
