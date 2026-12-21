@@ -7,7 +7,8 @@ export enum EntityType {
 	PRESENTATION = 'presentation',
 	QUESTION = 'question',
 	TEXT = 'text',
-	NUMBER = 'number'
+	NUMBER = 'number',
+	FILE = 'file'
 }
 
 export const namespaceReadOnlyFields: Record<string, readonly string[]> = {
@@ -17,17 +18,35 @@ export const namespaceReadOnlyFields: Record<string, readonly string[]> = {
 		'number_parents',
 		'text_children',
 		'number_children',
-		'link_children'
+		'link_children',
+		'file_parents',
+		'file_children'
 	],
-	'/link': ['text_parents'],
+	'/link': ['text_parents', 'file_parents', 'file_children'],
 	'/number': [
 		'presentations',
 		'text_parents',
 		'number_parents',
 		'text_children',
-		'number_children'
+		'number_children',
+		'file_parents',
+		'file_children'
 	],
-	'/group': ['users', 'parent_groups', 'child_groups']
+	'/file': [
+		'media_type',
+		'size',
+		'presentations',
+		'text_parents',
+		'number_parents',
+		'link_parents',
+		'file_parents',
+		'text_children',
+		'number_children',
+		'link_children',
+		'file_children'
+	],
+	'/group': ['users', 'parent_groups', 'child_groups'],
+	'/presentation': ['file_children']
 };
 
 export const isKebabCase = (value: string): boolean =>

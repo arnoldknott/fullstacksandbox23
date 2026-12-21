@@ -2,9 +2,12 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { describe, expect, test, vi } from 'vitest';
 
+import { goto } from '$app/navigation';
+import { resolve } from '$app/paths';
+import { Action } from '$lib/accessHandler';
 import { EntityType } from '$lib/entities';
 import { SocketIO } from '$lib/socketio.svelte';
-import type { AccessShareOption, AnyEntityExtended, TextExtended } from '$lib/types';
+import type { AccessShareOption, AnyEntityExtended, FileExtended, TextExtended } from '$lib/types';
 
 import AddEntityCard from './AddEntityCard.svelte';
 
@@ -17,6 +20,7 @@ vi.mock('$lib/socketio.svelte', () => ({
 		entities = [];
 		identities = [];
 		accessPolicies = {};
+		accessRights = {};
 		submitEntity = vi.fn();
 		submitBulk = vi.fn();
 		createPending = vi.fn();
@@ -28,7 +32,59 @@ const form = createRawSnippet<[AnyEntityExtended, AccessShareOption[]]>(() => ({
 	render: () => '<p>Text form</p>'
 }));
 
+describe('AddEntityCard delete action', () => {
+	test('redirects to the File setup page after requesting deletion', async () => {
+		const socketio = new SocketIO<FileExtended>({});
+		const file = socketio.pendingEntities[0] as FileExtended;
+		socketio.entities.push(file);
+		socketio.accessRights[file.id] = Action.OWN;
+		render(AddEntityCard, { socketio, entityType: EntityType.FILE, entityId: file.id, form });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+		expect(socketio.deleteEntity).toHaveBeenCalledWith(file.id);
+		expect(goto).toHaveBeenCalledWith(resolve('/(layout)/file/(protected)/setup'));
+	});
+
+	test.each([Action.OWN, Action.WRITE, undefined])(
+		'only shows Delete with Own access (current right: %s)',
+		async (accessRight) => {
+			const entity = { id: 'text-1', content: 'Text' };
+			const socketio = new SocketIO<TextExtended>({});
+			socketio.entities.push(entity);
+			if (accessRight) socketio.accessRights[entity.id] = accessRight;
+			render(AddEntityCard, { socketio, entityType: EntityType.TEXT, entityId: entity.id, form });
+
+			const button = screen.queryByRole('button', { name: 'Delete' });
+			if (accessRight === Action.OWN) {
+				expect(button).toBeVisible();
+				await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+				expect(socketio.deleteEntity).toHaveBeenCalledWith(entity.id);
+			} else {
+				expect(button).not.toBeInTheDocument();
+			}
+			expect(screen.getByRole('button', { name: 'Save text' })).toBeVisible();
+		}
+	);
+});
+
 describe('AddEntityCard validation', () => {
+	test('blocks blank file names and saves after the name is corrected', async () => {
+		const socketio = new SocketIO<FileExtended>({});
+		const file = socketio.pendingEntities[0] as FileExtended;
+		file.name = '  ';
+		render(AddEntityCard, { socketio, entityType: EntityType.FILE, form });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
+		expect(screen.getByRole('alert')).toHaveTextContent('File name is required.');
+		expect(socketio.submitEntity).not.toHaveBeenCalled();
+		expect(socketio.submitBulk).not.toHaveBeenCalled();
+
+		file.name = 'report.pdf';
+		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
+		expect(socketio.submitEntity).toHaveBeenCalledWith(file, undefined, false);
+	});
+
 	test('blocks invalid category saves without clearing the pending entity and allows correction', async () => {
 		const socketio = new SocketIO<TextExtended>({});
 		socketio.pendingEntities[0].category = 'Bad';

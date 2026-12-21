@@ -17,7 +17,7 @@
 		resourceId: string;
 		accessRight: Action | undefined;
 		socketio: SocketIO;
-		entityType?: 'presentation' | 'text' | 'number' | 'question';
+		entityType?: 'presentation' | 'text' | 'number' | 'question' | 'file';
 		actions?: (Action | undefined)[];
 	} = $props();
 

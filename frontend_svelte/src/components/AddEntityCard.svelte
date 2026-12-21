@@ -5,7 +5,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Card from '$components/Card.svelte';
-	import { AccessHandler } from '$lib/accessHandler';
+	import { AccessHandler, Action } from '$lib/accessHandler';
 	import { EntityType, isKebabCase } from '$lib/entities';
 	import type { SocketIO } from '$lib/socketio.svelte';
 	import type { AccessShareOption, AnyEntityExtended } from '$lib/types';
@@ -40,6 +40,9 @@
 	} = $props();
 
 	let isNew = $derived(entityId === undefined);
+	let canDelete = $derived(
+		entityId !== undefined && socketio?.accessRights[entityId] === Action.OWN
+	);
 	let entity = $derived(
 		isNew
 			? socketio?.pendingEntities[0]
@@ -51,14 +54,27 @@
 					[]
 			: []
 	);
-	let bulk = $derived(entityType !== EntityType.PRESENTATION);
+	let bulk = $derived(entityType !== EntityType.PRESENTATION && entityType !== EntityType.FILE);
 	let validationError = $state('');
 
 	const submit = () => {
 		if (!entity) return;
 		validationError = '';
 		const targets = isNew && bulk ? [...socketio.pendingEntities] : [entity];
-		const hasCategory = entityType === EntityType.TEXT || entityType === EntityType.NUMBER;
+		const hasCategory =
+			entityType === EntityType.TEXT ||
+			entityType === EntityType.NUMBER ||
+			entityType === EntityType.FILE;
+		if (
+			entityType === EntityType.FILE &&
+			targets.some(
+				(target) =>
+					!('name' in target) || typeof target.name !== 'string' || target.name.trim().length === 0
+			)
+		) {
+			validationError = 'File name is required.';
+			return;
+		}
 		if (
 			hasCategory &&
 			targets.some(
@@ -98,7 +114,7 @@
 	};
 
 	const remove = () => {
-		if (!entity) return;
+		if (!entity || !canDelete) return;
 		socketio.deleteEntity(entity.id);
 		goto(resolve(`/(layout)/${entityType}/(protected)/setup`));
 	};
@@ -131,7 +147,7 @@
 							hidden = true;
 						}}><span class="icon-[tabler--x] size-5"></span>Cancel</button
 					>
-				{:else}
+				{:else if canDelete}
 					<button
 						class="btn btn-error-container btn-gradient bg-error-container/70 shadow-outline rounded-full shadow"
 						aria-label="Delete"

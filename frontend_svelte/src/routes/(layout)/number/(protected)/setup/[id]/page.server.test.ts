@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	getEntity: vi.fn(),
+	getResourceAccessRight: vi.fn().mockResolvedValue('own'),
 	getSnapshot: vi.fn(),
 	getAccessPolicies: vi.fn()
 }));

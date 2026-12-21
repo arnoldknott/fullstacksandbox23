@@ -124,6 +124,18 @@ class BackendAPI extends BaseAPI {
 		return { entities: (await response.json()) as T[], cursor };
 	}
 
+	async getResourceAccessRight(
+		sessionId: string | null,
+		resourceId: string
+	): Promise<Action | null> {
+		const response = await this.get(
+			sessionId,
+			'/access/right/resource/' + encodeURIComponent(resourceId)
+		);
+		if (!response.ok) error(response.status, 'Resource access right could not be loaded');
+		return (await response.json()) as Action | null;
+	}
+
 	async getAccessPolicies(
 		sessionId: string | null,
 		resourceIds: string[]

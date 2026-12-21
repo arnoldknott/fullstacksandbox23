@@ -198,6 +198,12 @@ export const initialProtectedSidebarLinks: SidebarItemContent[] = $state([
 				id: 'numbers'
 			},
 			{
+				name: 'Files',
+				pathname: resolve('/(layout)/file/(protected)/setup'),
+				icon: 'icon-[tabler--file]',
+				id: 'files'
+			},
+			{
 				name: 'Hierarchical Resources',
 				pathname: resolve('/(layout)/(protected)/backend-protected-hierarchy'),
 				icon: 'icon-[fluent-mdl2--family]',

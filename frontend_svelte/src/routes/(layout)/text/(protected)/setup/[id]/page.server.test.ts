@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	getEntity: vi.fn(),
+	getResourceAccessRight: vi.fn().mockResolvedValue('own'),
 	getSnapshot: vi.fn(),
 	getAccessPolicies: vi.fn()
 }));
@@ -57,6 +58,7 @@ describe('text setup snapshot', () => {
 		if (!result) throw new Error('Text setup load returned no data.');
 
 		expect(mocks.getEntity).toHaveBeenCalledWith('session-1', '/text/text-1');
+		expect(result.payload.text.access_right).toBe('own');
 		expect(mocks.getSnapshot).toHaveBeenCalledWith(
 			'session-1',
 			expect.stringContaining('parent-id=text-1')

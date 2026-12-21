@@ -193,6 +193,7 @@ export interface Presentation {
 	questions?: Question[];
 	text_children?: Text[];
 	number_children?: Number[];
+	file_children?: FileResource[];
 }
 
 export interface Text {
@@ -207,12 +208,16 @@ export interface Text {
 	number_parents?: Number[];
 	number_children?: Number[];
 	link_children?: Link[];
+	file_parents?: FileResource[];
+	file_children?: FileResource[];
 }
 
 export interface Link {
 	id: string;
 	url: string;
 	text_parents?: Text[];
+	file_parents?: FileResource[];
+	file_children?: FileResource[];
 }
 
 export interface Number {
@@ -224,6 +229,26 @@ export interface Number {
 	text_children?: Text[];
 	number_parents?: Number[];
 	number_children?: Number[];
+	file_parents?: FileResource[];
+	file_children?: FileResource[];
+}
+
+export interface FileResource {
+	id: string;
+	name: string;
+	media_type: string;
+	size: number;
+	category: string | null;
+	language: string | null;
+	presentations?: Presentation[];
+	text_parents?: Text[];
+	number_parents?: Number[];
+	link_parents?: Link[];
+	file_parents?: FileResource[];
+	text_children?: Text[];
+	number_children?: Number[];
+	link_children?: Link[];
+	file_children?: FileResource[];
 }
 
 export interface Question {
@@ -254,6 +279,7 @@ export type PresentationExtended = ExtendEntity<Presentation>;
 export type TextExtended = ExtendEntity<Text>;
 export type LinkExtended = ExtendEntity<Link>;
 export type NumberExtended = ExtendEntity<Number>;
+export type FileExtended = ExtendEntity<FileResource>;
 export type QuestionExtended = ExtendEntity<Question>;
 export type MessageExtended = ExtendEntity<Message>;
 export type NumericalExtended = ExtendEntity<Numerical>;
@@ -334,6 +360,7 @@ export type AnyEntityExtended =
 	| TextExtended
 	| LinkExtended
 	| NumberExtended
+	| FileExtended
 	| NumericalExtended
 	| UserExtended
 	| MessageExtended

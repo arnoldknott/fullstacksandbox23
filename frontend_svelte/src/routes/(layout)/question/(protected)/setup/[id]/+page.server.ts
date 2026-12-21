@@ -34,7 +34,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		error(502, 'Answer hierarchies could not be loaded');
 	}
 
-	const [policies, myTeamsIdentities, allIdentities] = await Promise.all([
+	const [policies, myTeamsIdentities, allIdentities, accessRight] = await Promise.all([
 		backendAPI.getAccessPolicies(sessionId, [
 			questionId,
 			...[...messageSnapshot.entities, ...numericalSnapshot.entities].map((answer) => answer.id)
@@ -43,7 +43,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			sessionId,
 			locals.sessionData.currentUser?.azure_token_groups
 		),
-		backendAPI.getAllIdentities(sessionId)
+		backendAPI.getAllIdentities(sessionId),
+		backendAPI.getResourceAccessRight(sessionId, questionId)
 	]);
 	const hierarchies = (await hierarchiesResponse.json()) as Hierarchy[];
 	const policiesByEntity = Object.groupBy(policies, (policy) => policy.resource_id);
@@ -54,6 +55,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	}
 
 	const question = questionSnapshot.entity;
+	question.access_right = accessRight ?? undefined;
 	question.access_policies = policiesByEntity[questionId] ?? [];
 	const identities: Identity[] = [
 		...myTeamsIdentities,
