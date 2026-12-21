@@ -169,7 +169,7 @@
 <Heading id="texts" sideBarEntry="Texts">Texts</Heading>
 <TextsSection
 	parentId={data.payload.presentation.id}
-	texts={data.payload.texts}
+	texts={data.payload.text_children}
 	cursor={data.payload.textCursor}
 	identities={data.payload.identities}
 />
@@ -177,7 +177,7 @@
 <Heading id="numbers" sideBarEntry="Numbers">Numbers</Heading>
 <NumbersSection
 	parentId={data.payload.presentation.id}
-	numbers={data.payload.numbers}
+	numbers={data.payload.number_children}
 	cursor={data.payload.numberCursor}
 	identities={data.payload.identities}
 />

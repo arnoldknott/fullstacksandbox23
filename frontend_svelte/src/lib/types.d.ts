@@ -191,8 +191,8 @@ export interface Presentation {
 	source: string;
 	path?: string;
 	questions?: Question[];
-	texts?: Text[];
-	numbers?: Number[];
+	text_children?: Text[];
+	number_children?: Number[];
 }
 
 export interface Text {
@@ -203,10 +203,10 @@ export interface Text {
 	confidential?: string | null;
 	presentations?: Presentation[];
 	text_parents?: Text[];
-	texts?: Text[];
+	text_children?: Text[];
 	number_parents?: Number[];
-	numbers?: Number[];
-	links?: Link[];
+	number_children?: Number[];
+	link_children?: Link[];
 }
 
 export interface Link {
@@ -221,9 +221,9 @@ export interface Number {
 	category?: string | null;
 	presentations?: Presentation[];
 	text_parents?: Text[];
-	texts?: Text[];
+	text_children?: Text[];
 	number_parents?: Number[];
-	numbers?: Number[];
+	number_children?: Number[];
 }
 
 export interface Question {

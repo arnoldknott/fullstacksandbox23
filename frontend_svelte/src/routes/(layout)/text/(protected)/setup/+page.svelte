@@ -226,7 +226,7 @@
 				},
 				{
 					header: countIcon('andrsrxn:text-decrease-size'),
-					cell: value<TextExtended>((text) => text.texts?.length ?? 0),
+					cell: value<TextExtended>((text) => text.text_children?.length ?? 0),
 					headerClass: 'text-center',
 					cellClass: 'text-center'
 				},

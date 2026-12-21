@@ -1,12 +1,15 @@
 <script lang="ts">
 	import type { ActionResult } from '@sveltejs/kit';
 	import { type SubmitFunction } from '@sveltejs/kit';
+	import { onDestroy } from 'svelte';
 
 	import { enhance } from '$app/forms';
+	import { beforeNavigate } from '$app/navigation';
 	// import type { PageProps } from '../$types';
 	import { page } from '$app/state';
 	// import type { Attachment } from 'svelte/attachments';
 	// import { afterNavigate } from '$app/navigation';
+	import ActionButtons from '$components/ActionButtons.svelte';
 	import Card from '$components/Card.svelte';
 	import Drawer from '$components/Drawer.svelte';
 	import HorizontalRule from '$components/HorizontalRule.svelte';
@@ -16,6 +19,7 @@
 	import { AccessHandler, Action, IdentityType } from '$lib/accessHandler';
 	import { type ArtificialIntelligenceConfig, Model } from '$lib/artificialIntelligence';
 	import { createHeatMapColors } from '$lib/heatMapColors.svelte';
+	import { SocketIO } from '$lib/socketio.svelte';
 	import { type ColorConfig, Variant } from '$lib/theming';
 	import type { AccessShareOption } from '$lib/types';
 	import {
@@ -29,6 +33,7 @@
 	import ArtificialIntelligencePicker from './ArtificialIntelligencePicker.svelte';
 	import HelpTooltip from './HelpTooltip.svelte';
 	import Panes, { type PaneData } from './Panes.svelte';
+	import TableDemo from './TableDemo.svelte';
 	import ThemePicker from './ThemePicker.svelte';
 	// import Panes from './Panes.svelte';
 	// import JsonData from '$components/JsonData.svelte';
@@ -130,6 +135,61 @@
 			(a, b) => a.identity_type - b.identity_type || a.identity_name.localeCompare(b.identity_name)
 		)
 	);
+
+	// data for ActionButtons:
+	const demoActionButtonsResourceId = 'new_action_buttons_demo';
+	const demoActionButtonsSocket = new SocketIO({
+		namespace: '/text',
+		overrides: { autoConnect: false }
+	});
+	const actionButtonsSetupMessage = 'triggers redirect to further setup of entity';
+	let showActionButtonsTooltip = $state(false);
+	let actionButtonsTooltip: HTMLDivElement | null = $state(null);
+	let actionButtonsTooltipTimeout: ReturnType<typeof setTimeout> | undefined;
+
+	function dismissActionButtonsTooltip() {
+		clearTimeout(actionButtonsTooltipTimeout);
+		showActionButtonsTooltip = false;
+	}
+
+	function dismissActionButtonsTooltipOnOutsideClick(event: MouseEvent) {
+		if (actionButtonsTooltip && !event.composedPath().includes(actionButtonsTooltip)) {
+			dismissActionButtonsTooltip();
+		}
+	}
+
+	beforeNavigate(({ type, to, cancel }) => {
+		if (
+			type === 'goto' &&
+			to?.route.id === '/(layout)/text/(protected)/setup/[id]' &&
+			to.params?.id === demoActionButtonsResourceId
+		) {
+			cancel();
+			showActionButtonsTooltip = true;
+			clearTimeout(actionButtonsTooltipTimeout);
+			actionButtonsTooltipTimeout = setTimeout(dismissActionButtonsTooltip, 4000);
+		}
+	});
+
+	onDestroy(() => clearTimeout(actionButtonsTooltipTimeout));
+
+	for (const option of shareOptions) {
+		if (!option.identity_id) continue;
+
+		demoActionButtonsSocket.identities.push({
+			id: option.identity_id,
+			name: option.identity_name,
+			type: option.identity_type,
+			category: option.identity_category
+		});
+
+		if (option.action) {
+			demoActionButtonsSocket.addPendingAccessPolicy(demoActionButtonsResourceId, {
+				identity_id: option.identity_id,
+				action: option.action
+			});
+		}
+	}
 
 	// selections
 	let browser = $derived.by(() => {
@@ -422,6 +482,7 @@
 
 <!-- <svelte:window use:mapDropdown /> -->
 <svelte:window
+	onclickcapture={dismissActionButtonsTooltipOnOutsideClick}
 	onpointermove={resizeDualPanesActive ||
 	resizeLeftTriplePanesActive ||
 	resizeRightTriplePanesActive
@@ -599,10 +660,10 @@
 	<div class={develop ? 'block' : 'hidden'}>
 		<Title id="card-with-chat-dev">🚧 Card with chat 🚧</Title>
 		<div class="mb-5 grid justify-items-center">
-			{#snippet headerChat()}
-				<h5 class="title md:title-large card-title">Chat card</h5>
-			{/snippet}
-			<Card id="chatCard" extraClasses="md:w-4/5" header={headerChat} footer={footerChat}>
+			<Card id="chatCard" extraClasses="md:w-4/5">
+				{#snippet header()}
+					<h5 class="title md:title-large card-title">Chat card</h5>
+				{/snippet}
 				<div
 					class="bg-base-150 shadow-base-shadow max-h-96 min-h-44 overflow-y-auto rounded-lg p-2 shadow-inner"
 				>
@@ -647,25 +708,25 @@
 						</div>
 					</div>
 				</div>
-			</Card>
-			{#snippet footerChat()}
-				<div class="flex flex-row items-center gap-2">
-					<div class="input-filled grow">
-						<input type="text" placeholder="Send a message here" class="input" id="chatMessage" />
-						<label
-							class="input-filled-label"
-							style="color: var(--color-secondary);"
-							for="chatMessage">♡ What's on your heart?</label
+				{#snippet footer()}
+					<div class="flex flex-row items-center gap-2">
+						<div class="input-filled grow">
+							<input type="text" placeholder="Send a message here" class="input" id="chatMessage" />
+							<label
+								class="input-filled-label"
+								style="color: var(--color-secondary);"
+								for="chatMessage">♡ What's on your heart?</label
+							>
+						</div>
+						<button
+							class="btn-secondary-container btn btn-circle btn-gradient"
+							aria-label="Send Icon Button"
 						>
+							<span class="icon-[tabler--send-2]"></span>
+						</button>
 					</div>
-					<button
-						class="btn-secondary-container btn btn-circle btn-gradient"
-						aria-label="Send Icon Button"
-					>
-						<span class="icon-[tabler--send-2]"></span>
-					</button>
-				</div>
-			{/snippet}
+				{/snippet}
+			</Card>
 		</div>
 		<HorizontalRule />
 	</div>
@@ -748,48 +809,48 @@
 	<div class={develop ? 'block' : 'hidden'}>
 		<Title id="card-with-dropdown-menu-dev">🚧 Card with dropdown menu 🚧</Title>
 		<div class="mb-5 grid justify-items-center">
-			{#snippet headerEdit()}
-				<div class="flex justify-between">
-					<div>
-						<h5 class="title md:title-large card-title">Card with editable text</h5>
-					</div>
-					<div class="flex flex-row items-start gap-4">
-						<div class="dropdown relative inline-flex rtl:[--placement:bottom-end]">
-							<span
-								id="dropdown-menu-icon"
-								class="dropdown-toggle icon-[tabler--dots-vertical] size-6"
-								role="button"
-								aria-haspopup="menu"
-								aria-expanded="false"
-								aria-label="Dropdown"
-							></span>
-							<ul
-								class="dropdown-menu bg-base-300 shadow-outline dropdown-open:opacity-100 hidden shadow-xs"
-								role="menu"
-								aria-orientation="vertical"
-								aria-labelledby="dropdown-menu-icon"
-							>
-								<li class=" items-center">
-									<button class="btn dropdown-item btn-text justify-start"
-										><span class="icon-[material-symbols--edit-outline-rounded]"></span> Edit</button
-									>
-								</li>
-								<li class="items-center">
-									<button class="btn dropdown-item btn-text justify-start"
-										><span class="icon-[tabler--share-2]"></span>Share</button
-									>
-								</li>
-								<li class="dropdown-footer gap-2">
-									<button class="btn dropdown-item btn-error btn-text justify-start"
-										><span class="icon-[tabler--trash]"></span>Delete</button
-									>
-								</li>
-							</ul>
+			<Card id="cardEdit" extraClasses="md:w-4/5">
+				{#snippet header()}
+					<div class="flex justify-between">
+						<div>
+							<h5 class="title md:title-large card-title">Card with editable text</h5>
+						</div>
+						<div class="flex flex-row items-start gap-4">
+							<div class="dropdown relative inline-flex rtl:[--placement:bottom-end]">
+								<span
+									id="dropdown-menu-icon"
+									class="dropdown-toggle icon-[tabler--dots-vertical] size-6"
+									role="button"
+									aria-haspopup="menu"
+									aria-expanded="false"
+									aria-label="Dropdown"
+								></span>
+								<ul
+									class="dropdown-menu bg-base-300 shadow-outline dropdown-open:opacity-100 hidden shadow-xs"
+									role="menu"
+									aria-orientation="vertical"
+									aria-labelledby="dropdown-menu-icon"
+								>
+									<li class=" items-center">
+										<button class="btn dropdown-item btn-text justify-start"
+											><span class="icon-[material-symbols--edit-outline-rounded]"></span> Edit</button
+										>
+									</li>
+									<li class="items-center">
+										<button class="btn dropdown-item btn-text justify-start"
+											><span class="icon-[tabler--share-2]"></span>Share</button
+										>
+									</li>
+									<li class="dropdown-footer gap-2">
+										<button class="btn dropdown-item btn-error btn-text justify-start"
+											><span class="icon-[tabler--trash]"></span>Delete</button
+										>
+									</li>
+								</ul>
+							</div>
 						</div>
 					</div>
-				</div>
-			{/snippet}
-			<Card id="cardEdit" extraClasses="md:w-4/5" header={headerEdit}>
+				{/snippet}
 				<div
 					class="bg-base-150 shadow-outline max-h-96 min-h-44 overflow-y-auto rounded-lg p-2 shadow-inner"
 				>
@@ -808,37 +869,41 @@
 	<div class={develop ? 'block' : 'hidden'}>
 		<Title id="card-with-action-buttons-dev">🚧 Card with action buttons 🚧</Title>
 		<div class="mb-5 grid justify-items-center">
-			{#snippet footerAction()}
-				<div class="join flex flex-row items-center justify-center">
-					<button
-						class="btn btn-secondary-container btn-gradient shadow-outline text-secondary-container-content join-item grow shadow-sm"
-						aria-label="Edit Button"
-						onclick={() => (edit ? (edit = false) : (edit = true))}
-					>
-						<span class="icon-[material-symbols--edit-outline-rounded] size-5"></span>Edit
-					</button>
-					<div
-						class="dropdown join-item relative inline-flex grow [--auto-close:inside] [--placement:top]"
-						bind:this={actionButtonShareMenu}
-						{@attach initDropdown}
-					>
+			<Card id="cardEdit">
+				<p class="body-small md:body text-primary-container-content">
+					The footer of this card contains action buttons.
+				</p>
+				{#snippet footer()}
+					<div class="join flex flex-row items-center justify-center">
 						<button
-							id="action-share"
-							class="dropdown-toggle btn btn-secondary-container btn-gradient shadow-outline text-secondary-container-content w-full rounded-none shadow-sm"
-							aria-haspopup="menu"
-							aria-expanded="false"
-							aria-label="Share with"
+							class="btn btn-secondary-container btn-gradient shadow-outline text-secondary-container-content join-item grow shadow-sm"
+							aria-label="Edit Button"
+							onclick={() => (edit ? (edit = false) : (edit = true))}
 						>
-							<span class="icon-[tabler--share-2] size-5"></span>Share
-							<span class="icon-[tabler--chevron-up] dropdown-open:rotate-180 size-4"></span>
+							<span class="icon-[material-symbols--edit-outline-rounded] size-5"></span>Edit
 						</button>
-						<ul
-							class="dropdown-menu bg-base-300 shadow-outline dropdown-open:opacity-100 hidden min-w-[15rem] shadow-xs"
-							role="menu"
-							aria-orientation="vertical"
-							aria-labelledby="action-share"
+						<div
+							class="dropdown join-item relative inline-flex grow [--auto-close:inside] [--placement:top]"
+							bind:this={actionButtonShareMenu}
+							{@attach initDropdown}
 						>
-							<!-- {#each shareOptions as shareOption, i (i)}
+							<button
+								id="action-share"
+								class="dropdown-toggle btn btn-secondary-container btn-gradient shadow-outline text-secondary-container-content w-full rounded-none shadow-sm"
+								aria-haspopup="menu"
+								aria-expanded="false"
+								aria-label="Share with"
+							>
+								<span class="icon-[tabler--share-2] size-5"></span>Share
+								<span class="icon-[tabler--chevron-up] dropdown-open:rotate-180 size-4"></span>
+							</button>
+							<ul
+								class="dropdown-menu bg-base-300 shadow-outline dropdown-open:opacity-100 hidden min-w-[15rem] shadow-xs"
+								role="menu"
+								aria-orientation="vertical"
+								aria-labelledby="action-share"
+							>
+								<!-- {#each shareOptions as shareOption, i (i)}
 								<ShareItem
 									resourceId="actionButtonShareResourceId"
 									{shareOption}
@@ -846,49 +911,62 @@
 									{handleRightsChangeResponse}
 								/>
 							{/each} -->
-							<form
-								method="POST"
-								name="actionButtonShareForm"
-								use:enhance={async () => {
-									window.HSDropdown.close(actionButtonShareMenu);
-									return async ({ result, update }) => {
-										handleRightsChangeResponse(result, update);
-									};
-								}}
-							>
-								{#each shareOptions as shareOption, i (i)}
-									<ShareItem
-										resourceId="actionButtonShareResourceId"
-										{shareOption}
-										shareFormActionEndpoint="/share"
-									/>
-								{/each}
-							</form>
-							<li class="dropdown-footer gap-2">
-								<button
-									class="btn dropdown-item btn-text text-secondary content-center justify-start"
-									>... more options</button
+								<form
+									method="POST"
+									name="actionButtonShareForm"
+									use:enhance={async () => {
+										window.HSDropdown.close(actionButtonShareMenu);
+										return async ({ result, update }) => {
+											handleRightsChangeResponse(result, update);
+										};
+									}}
 								>
-							</li>
-						</ul>
+									{#each shareOptions as shareOption, i (i)}
+										<ShareItem
+											resourceId="actionButtonShareResourceId"
+											{shareOption}
+											shareFormActionEndpoint="/share"
+										/>
+									{/each}
+								</form>
+								<li class="dropdown-footer gap-2">
+									<button
+										class="btn dropdown-item btn-text text-secondary content-center justify-start"
+										>... more options</button
+									>
+								</li>
+							</ul>
+						</div>
+						<button
+							class="btn btn-error-container btn-gradient bg-error-container/70 hover:bg-error-container/50 focus:bg-error-container/50 text-error-container-content join-item shadow-outline grow border-0 shadow-sm"
+							aria-label="Delete Button"
+							name="id"
+							formaction="?/delete"
+						>
+							<span class="icon-[tabler--trash] size-5"></span>Delete
+						</button>
 					</div>
-					<button
-						class="btn btn-error-container btn-gradient bg-error-container/70 hover:bg-error-container/50 focus:bg-error-container/50 text-error-container-content join-item shadow-outline grow border-0 shadow-sm"
-						aria-label="Delete Button"
-						name="id"
-						formaction="?/delete"
-					>
-						<span class="icon-[tabler--trash] size-5"></span>Delete
-					</button>
-				</div>
-			{/snippet}
-			<Card id="cardEdit" footer={footerAction}>
-				<p class="body-small md:body text-primary-container-content">
-					The footer of this card contains action buttons.
-				</p>
+				{/snippet}
 			</Card>
 		</div>
 		<HorizontalRule />
+	</div>
+
+	<div class={prod ? 'block' : 'hidden'}>
+		<Title id="card-with-action-buttons">Card with Data Table</Title>
+		{@render underConstruction()}
+	</div>
+
+	<div class={develop ? 'block min-w-0' : 'hidden'}>
+		<Title id="card-with-action-buttons-dev">🚧 Card with Data Table 🚧</Title>
+		<div class="mb-5 grid grid-cols-1 justify-items-center">
+			<Card id="cardEdit" extraClasses="md:w-4/5">
+				{#snippet header()}
+					<h5 class="title md:title-large card-title">Card with Data Table</h5>
+				{/snippet}
+				<TableDemo />
+			</Card>
+		</div>
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
@@ -916,6 +994,33 @@
 					<span class="icon-[tabler--link]"></span>
 				</button>
 			</a>
+			<div class="relative">
+				<ActionButtons
+					resourceId={demoActionButtonsResourceId}
+					accessRight={Action.OWN}
+					socketio={demoActionButtonsSocket}
+					entityType="text"
+				/>
+				<div class="sr-only" role="status">
+					{showActionButtonsTooltip ? actionButtonsSetupMessage : ''}
+				</div>
+				{#if showActionButtonsTooltip}
+					<div
+						class="absolute bottom-full left-0 z-10 mb-2 w-max max-w-60"
+						bind:this={actionButtonsTooltip}
+					>
+						<div class="tooltip-body pe-8">{actionButtonsSetupMessage}</div>
+						<button
+							type="button"
+							class="btn btn-text btn-circle btn-xs btn-neutral-container absolute end-1 top-1"
+							aria-label="Close setup message"
+							onclick={dismissActionButtonsTooltip}
+						>
+							<span class="icon-[tabler--x] size-3" aria-hidden="true"></span>
+						</button>
+					</div>
+				{/if}
+			</div>
 		</div>
 		<HorizontalRule />
 	</div>
@@ -2544,7 +2649,7 @@
 			tabindex="-1"
 		>
 			<div class="modal-dialog overlay-open:opacity-100">
-				<div class="modal-content bg-base-300 shadow-outline shadow-xl">
+				<div class="modal-content bg-base-300 shadow-outline shadow">
 					<div class="modal-header">
 						<h3 class="modal-title">Share</h3>
 						<button
@@ -2562,7 +2667,7 @@
 							TBD: add a heading for the table: existing permissions<br />
 							TBD: make existing permissions clickable / editable with dropdowns on click and add delete
 							button<br />
-							<table class="table shadow-inner">
+							<table class="table shadow shadow-inner">
 								<thead>
 									<tr>
 										<th>Group</th>

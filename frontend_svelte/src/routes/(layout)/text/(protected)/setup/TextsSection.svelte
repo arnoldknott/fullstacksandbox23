@@ -156,7 +156,7 @@
 				},
 				{
 					header: countIcon('andrsrxn:text-decrease-size'),
-					cell: value<TextExtended>((entity) => entity.texts?.length ?? 0)
+					cell: value<TextExtended>((entity) => entity.text_children?.length ?? 0)
 				},
 				{
 					header: countIcon('andrsrxn:text-increase-size'),

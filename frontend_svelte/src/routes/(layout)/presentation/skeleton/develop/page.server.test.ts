@@ -33,7 +33,7 @@ test('loads the children of the Text linked with the literature label', async ()
 	backend.get.mockResolvedValueOnce(
 		Response.json({
 			id: 'presentation',
-			texts: [{ id: 'notes' }, { id: 'literature/1' }],
+			text_children: [{ id: 'notes' }, { id: 'literature/1' }],
 			hierarchies: [
 				{ parent_id: 'presentation', child_id: 'notes', label: 'notes' },
 				{ parent_id: 'presentation', child_id: 'literature/1', label: 'literature' }
@@ -56,7 +56,7 @@ test('ignores the literature label on links to anything but a Text', async () =>
 	backend.get.mockResolvedValueOnce(
 		Response.json({
 			id: 'presentation',
-			texts: [{ id: 'notes' }],
+			text_children: [{ id: 'notes' }],
 			hierarchies: [
 				{ parent_id: 'presentation', child_id: 'notes', label: 'notes' },
 				{ parent_id: 'presentation', child_id: 'some-question', label: 'literature' }

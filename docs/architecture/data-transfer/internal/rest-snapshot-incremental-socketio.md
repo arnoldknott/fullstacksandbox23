@@ -9,7 +9,7 @@ Submit-only connections also set `data-on-connect=false`, omit `parent-id`, and 
 Socket.IO submissions retain an entity identifier for updates or a temporary `new_*` identifier for correlating a creation status to a frontend draft. The backend excludes that temporary identifier before validating the create model and returns it as `submitted_id`. The frontend excludes read-only access and timestamp metadata from create and update payloads.
 
 Each Text, Link, or Number submission saves one entity. The frontend strips
-loaded relationship fields, including `links` on Text and `text_parents` on
+loaded relationship fields, including `link_children` on Text and `text_parents` on
 Link, without changing the loaded entity. To create a child under an existing
 parent, submit the child separately with `parent_id` beside its payload. To
 attach an existing child, use the `link` event.

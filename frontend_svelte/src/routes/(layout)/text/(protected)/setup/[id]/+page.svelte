@@ -77,7 +77,7 @@
 <Heading id="texts" sideBarEntry="Texts">Texts</Heading>
 <TextsSection
 	parentId={data.payload.text.id}
-	texts={data.payload.texts}
+	texts={data.payload.text_children}
 	cursor={data.payload.textsCursor}
 	identities={data.payload.identities}
 	excludeId={page.params.id}
@@ -86,7 +86,7 @@
 <Heading id="numbers" sideBarEntry="Numbers">Numbers</Heading>
 <NumbersSection
 	parentId={data.payload.text.id}
-	numbers={data.payload.numbers}
+	numbers={data.payload.number_children}
 	cursor={data.payload.numbersCursor}
 	identities={data.payload.identities}
 	excludeId={page.params.id}

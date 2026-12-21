@@ -146,10 +146,10 @@ Text         → Text | Number | Link
 Number       → Text | Number
 ```
 
-A presentation can have collections of texts and numbers. Links can stand alone
-or have one or more Text parents, but cannot have children. Text reads expose
-readable Link children in `links`, with the same one-level loading rules as
-other relationships. Resources can have multiple parents without stored
+A resource read exposes readable children in `text_children`, `number_children`,
+or `link_children`, according to the model relationships above. These fields
+follow one-level loading rules. Links can stand alone or have one or more Text
+parents, but cannot have children. Resources can have multiple parents without stored
 generation numbers. Optional labels belong to `ResourceHierarchy` relationships,
 not resource rows; standalone resources have no label, and different parents
 can label the same child differently.
@@ -228,7 +228,10 @@ Both namespaces support incremental reads,
 subscriptions, submissions, linking, unlinking, relationship changes, sharing,
 and deletion without a connect-time full collection transfer.
 
-Authenticated callers can create standalone resources. Anonymous REST creation
+Authenticated callers can create standalone resources. In the long term,
+standalone creation becomes the default for all resources and the
+`allow_standalone` option of [BaseCRUD](../../../backend/src/crud/base.py) is
+phased out; new resources enable it. Anonymous REST creation
 requires `public=true`; an omitted `public-action` grants public `read` for
 Text, Number, and Link. Socket.IO submissions require a public access policy;
 its omitted action also defaults to `read`. A parent is optional, but if
@@ -291,9 +294,10 @@ source-location and routing requirements. See the [Code plan](code-plan.md) for
 category-scoped path uniqueness and source-verification decisions.
 
 A separate [File plan](file-plan.md) covers identifier-based disk filenames,
-non-unique display names, server-detected media types, and recursive relationships
-with Text and Number. Media-specific rendering does not require separate resource
-models.
+non-unique display names, server-detected media types, streamed REST byte
+transfer with metadata-only Socket.IO events, and relationships with
+Presentation, Text, Number, Link, and File. It also allows Link to have File
+children. Media-specific rendering does not require separate resource models.
 
 ## Implementation plans
 

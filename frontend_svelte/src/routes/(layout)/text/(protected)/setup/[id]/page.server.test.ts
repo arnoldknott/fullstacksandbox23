@@ -70,7 +70,7 @@ describe('text setup snapshot', () => {
 			id: 'text-1',
 			access_policies: [{ resource_id: 'text-1', action: 'own' }]
 		});
-		expect(result.payload.texts[0]).toMatchObject({
+		expect(result.payload.text_children[0]).toMatchObject({
 			id: 'child-text-1',
 			access_policies: [{ resource_id: 'child-text-1', action: 'read' }],
 			hierarchies: [
@@ -83,7 +83,7 @@ describe('text setup snapshot', () => {
 				}
 			]
 		});
-		expect(result.payload.numbers[0]).toMatchObject({
+		expect(result.payload.number_children[0]).toMatchObject({
 			id: 'number-1',
 			access_policies: [{ resource_id: 'number-1', action: 'write' }],
 			hierarchies: [{ parent_id: 'text-1', child_id: 'number-1', label: 'count' }]

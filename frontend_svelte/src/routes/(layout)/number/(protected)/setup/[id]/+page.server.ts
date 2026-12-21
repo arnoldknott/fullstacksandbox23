@@ -25,12 +25,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		error(hierarchiesResponse.status, 'Number child hierarchies could not be loaded');
 	}
 
-	const texts = textsSnapshot.entities;
+	const childTexts = textsSnapshot.entities;
 	const childNumbers = childNumbersSnapshot.entities;
 	const [policies, myTeamsIdentities, allIdentities] = await Promise.all([
 		backendAPI.getAccessPolicies(sessionId, [
 			numberId,
-			...[...texts, ...childNumbers].map((entity) => entity.id)
+			...[...childTexts, ...childNumbers].map((entity) => entity.id)
 		]),
 		microsoftGraph.getAttachedTeamsAsIdentities(
 			sessionId,
@@ -41,7 +41,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const hierarchies: Hierarchy[] = await hierarchiesResponse.json();
 	const policiesByEntity = Object.groupBy(policies, (policy) => policy.resource_id);
 	const hierarchiesByEntity = Object.groupBy(hierarchies, (hierarchy) => hierarchy.child_id);
-	for (const entity of [...texts, ...childNumbers]) {
+	for (const entity of [...childTexts, ...childNumbers]) {
 		entity.access_policies = policiesByEntity[entity.id] ?? [];
 		entity.hierarchies = hierarchiesByEntity[entity.id] ?? [];
 	}
@@ -58,9 +58,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		payload: {
 			number,
 			numberCursor: numberSnapshot.cursor,
-			texts,
+			text_children: childTexts,
 			textsCursor: textsSnapshot.cursor,
-			numbers: childNumbers,
+			number_children: childNumbers,
 			numbersCursor: childNumbersSnapshot.cursor,
 			identities
 		}

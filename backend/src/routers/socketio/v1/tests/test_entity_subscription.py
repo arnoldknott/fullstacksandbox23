@@ -135,9 +135,13 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
     assert transferred["hierarchies"][0]["label"] == "renamed"
     assert transferred["hierarchies"][0]["parent_id"] == str(parent.id)
     children = (
-        transferred["texts"]
+        transferred["text_children"]
         if model is Text
-        else transferred["links"] if model is Link else transferred["numbers"]
+        else (
+            transferred["link_children"]
+            if model is Link
+            else transferred["number_children"]
+        )
     )
     assert children[0]["id"] == child_id
     if model is Text:

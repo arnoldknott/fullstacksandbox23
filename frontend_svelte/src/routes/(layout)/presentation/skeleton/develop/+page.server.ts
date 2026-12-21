@@ -20,7 +20,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	const payload = {
 		presentation: {} as Presentation,
 		questions: [] as Question[],
-		texts: [] as Text[],
+		text_children: [] as Text[],
 		literatureText: undefined as Text | undefined,
 		mapSnapshot: { entities: [] as MessageExtended[], cursor: 0 },
 		booksSnapshot: { entities: [] as MessageExtended[], cursor: 0 },
@@ -31,7 +31,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		const presentationData = (await presentationResponse.json()) as PresentationExtended;
 		payload.presentation = presentationData;
 		payload.questions = presentationData.questions ?? [];
-		payload.texts = presentationData.texts ?? [];
+		payload.text_children = presentationData.text_children ?? [];
 		payload.literatureText = findLiteratureText(presentationData);
 		const mapQuestion = payload.questions.find((question) => question.question.includes('map'));
 		const booksQuestion = payload.questions.find((question) =>
