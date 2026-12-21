@@ -1,12 +1,15 @@
 <script lang="ts">
 	import type { ActionResult } from '@sveltejs/kit';
 	import { type SubmitFunction } from '@sveltejs/kit';
+	import { onDestroy } from 'svelte';
 
 	import { enhance } from '$app/forms';
+	import { beforeNavigate } from '$app/navigation';
 	// import type { PageProps } from '../$types';
 	import { page } from '$app/state';
 	// import type { Attachment } from 'svelte/attachments';
 	// import { afterNavigate } from '$app/navigation';
+	import ActionButtons from '$components/ActionButtons.svelte';
 	import Card from '$components/Card.svelte';
 	import Drawer from '$components/Drawer.svelte';
 	import HorizontalRule from '$components/HorizontalRule.svelte';
@@ -16,6 +19,7 @@
 	import { AccessHandler, Action, IdentityType } from '$lib/accessHandler';
 	import { type ArtificialIntelligenceConfig, Model } from '$lib/artificialIntelligence';
 	import { createHeatMapColors } from '$lib/heatMapColors.svelte';
+	import { SocketIO } from '$lib/socketio.svelte';
 	import { type ColorConfig, Variant } from '$lib/theming';
 	import type { AccessShareOption } from '$lib/types';
 	import {
@@ -131,6 +135,61 @@
 			(a, b) => a.identity_type - b.identity_type || a.identity_name.localeCompare(b.identity_name)
 		)
 	);
+
+	// data for ActionButtons:
+	const demoActionButtonsResourceId = 'new_action_buttons_demo';
+	const demoActionButtonsSocket = new SocketIO({
+		namespace: '/text',
+		overrides: { autoConnect: false }
+	});
+	const actionButtonsSetupMessage = 'triggers redirect to further setup of entity';
+	let showActionButtonsTooltip = $state(false);
+	let actionButtonsTooltip: HTMLDivElement | null = $state(null);
+	let actionButtonsTooltipTimeout: ReturnType<typeof setTimeout> | undefined;
+
+	function dismissActionButtonsTooltip() {
+		clearTimeout(actionButtonsTooltipTimeout);
+		showActionButtonsTooltip = false;
+	}
+
+	function dismissActionButtonsTooltipOnOutsideClick(event: MouseEvent) {
+		if (actionButtonsTooltip && !event.composedPath().includes(actionButtonsTooltip)) {
+			dismissActionButtonsTooltip();
+		}
+	}
+
+	beforeNavigate(({ type, to, cancel }) => {
+		if (
+			type === 'goto' &&
+			to?.route.id === '/(layout)/text/(protected)/setup/[id]' &&
+			to.params?.id === demoActionButtonsResourceId
+		) {
+			cancel();
+			showActionButtonsTooltip = true;
+			clearTimeout(actionButtonsTooltipTimeout);
+			actionButtonsTooltipTimeout = setTimeout(dismissActionButtonsTooltip, 4000);
+		}
+	});
+
+	onDestroy(() => clearTimeout(actionButtonsTooltipTimeout));
+
+	for (const option of shareOptions) {
+		if (!option.identity_id) continue;
+
+		demoActionButtonsSocket.identities.push({
+			id: option.identity_id,
+			name: option.identity_name,
+			type: option.identity_type,
+			category: option.identity_category
+		});
+
+		if (option.action) {
+			demoActionButtonsSocket.addPendingAccessPolicy(demoActionButtonsResourceId, {
+				identity_id: option.identity_id,
+				action: option.action
+			});
+		}
+	}
 
 	// selections
 	let browser = $derived.by(() => {
@@ -423,6 +482,7 @@
 
 <!-- <svelte:window use:mapDropdown /> -->
 <svelte:window
+	onclickcapture={dismissActionButtonsTooltipOnOutsideClick}
 	onpointermove={resizeDualPanesActive ||
 	resizeLeftTriplePanesActive ||
 	resizeRightTriplePanesActive
@@ -934,6 +994,33 @@
 					<span class="icon-[tabler--link]"></span>
 				</button>
 			</a>
+			<div class="relative">
+				<ActionButtons
+					resourceId={demoActionButtonsResourceId}
+					accessRight={Action.OWN}
+					socketio={demoActionButtonsSocket}
+					entityType="text"
+				/>
+				<div class="sr-only" role="status">
+					{showActionButtonsTooltip ? actionButtonsSetupMessage : ''}
+				</div>
+				{#if showActionButtonsTooltip}
+					<div
+						class="absolute bottom-full left-0 z-10 mb-2 w-max max-w-60"
+						bind:this={actionButtonsTooltip}
+					>
+						<div class="tooltip-body pe-8">{actionButtonsSetupMessage}</div>
+						<button
+							type="button"
+							class="btn btn-text btn-circle btn-xs btn-neutral-container absolute end-1 top-1"
+							aria-label="Close setup message"
+							onclick={dismissActionButtonsTooltip}
+						>
+							<span class="icon-[tabler--x] size-3" aria-hidden="true"></span>
+						</button>
+					</div>
+				{/if}
+			</div>
 		</div>
 		<HorizontalRule />
 	</div>
