@@ -228,7 +228,10 @@ Both namespaces support incremental reads,
 subscriptions, submissions, linking, unlinking, relationship changes, sharing,
 and deletion without a connect-time full collection transfer.
 
-Authenticated callers can create standalone resources. Anonymous REST creation
+Authenticated callers can create standalone resources. In the long term,
+standalone creation becomes the default for all resources and the
+`allow_standalone` option of [BaseCRUD](../../../backend/src/crud/base.py) is
+phased out; new resources enable it. Anonymous REST creation
 requires `public=true`; an omitted `public-action` grants public `read` for
 Text, Number, and Link. Socket.IO submissions require a public access policy;
 its omitted action also defaults to `read`. A parent is optional, but if
@@ -291,9 +294,10 @@ source-location and routing requirements. See the [Code plan](code-plan.md) for
 category-scoped path uniqueness and source-verification decisions.
 
 A separate [File plan](file-plan.md) covers identifier-based disk filenames,
-non-unique display names, server-detected media types, and recursive relationships
-with Text and Number. Media-specific rendering does not require separate resource
-models.
+non-unique display names, server-detected media types, streamed REST byte
+transfer with metadata-only Socket.IO events, and relationships with
+Presentation, Text, Number, Link, and File. It also allows Link to have File
+children. Media-specific rendering does not require separate resource models.
 
 ## Implementation plans
 

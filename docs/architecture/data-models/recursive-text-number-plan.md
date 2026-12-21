@@ -10,8 +10,9 @@ The initial work is limited to:
 
 1. Shared resource and identity hierarchy cycle prevention.
 2. Parallel `Text`, `Number`, and `Link` resources and interfaces. Text and
-   Number can nest recursively; Link is a leaf. Presentations can have Text
-   and Number children.
+   Number can nest recursively. Link can have children; its only allowed child
+   type is File, added by the [File plan](file-plan.md). Presentations can have
+   Text and Number children.
 
 The next presentation will use the new resources to evaluate them. Existing
 presentations and frontend endpoints will not be migrated as part of this work.
@@ -75,7 +76,9 @@ Number       → Text | Number
 ```
 
 All three resources can be created standalone by authenticated callers. Link
-can have multiple Text parents but no children. Child collections can be empty.
+can have multiple Text parents. Link can have children: the
+[File plan](file-plan.md) adds `Link → File`, and File adds further edges to
+the other resources. Do not hard-code Link as a leaf. Child collections can be empty.
 Presentation retains its Question relationship alongside Text and Number.
 
 ### Labels for coded interactive elements
@@ -350,7 +353,8 @@ identifier reads, also return immediate outgoing edge records when
 Omitted or false preserves the ordinary response. Parent-filtered snapshots
 include their access-filtered scoped hierarchy records; incremental
 notifications do not include labels. Link identifier reads also accept
-`hierarchies=true` but return an empty array (no outgoing edges). Dedicated
+`hierarchies=true` and return Link's outgoing edges, which are empty until the
+[File plan](file-plan.md) adds File children. Dedicated
 hierarchy endpoints retain their existing authorization, and label lookup by
 parent remains available without requesting extended data.
 
