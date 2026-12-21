@@ -10,7 +10,7 @@ vi.mock('$lib/server/apis/backendApi', () => ({ backendAPI: backend }));
 const url = new URL('https://example.org/presentation/skeleton/develop/inputs');
 const presentation = {
 	id: 'presentation',
-	texts: [{ id: 'literature' }],
+	text_children: [{ id: 'literature' }],
 	hierarchies: [{ parent_id: 'presentation', child_id: 'literature', label: 'literature' }]
 };
 const microsoftSession = {

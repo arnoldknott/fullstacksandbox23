@@ -633,8 +633,8 @@ describe('SocketIO for DemoResources', () => {
 		presentations: [],
 		text_parents: [],
 		number_parents: [],
-		texts: [],
-		numbers: []
+		text_children: [],
+		number_children: []
 	};
 
 	test.each([
@@ -643,7 +643,7 @@ describe('SocketIO for DemoResources', () => {
 			fields: { content: 'Example', confidential: 'private' },
 			relationships: {
 				...recursiveRelationships,
-				links: [{ id: 'link-1', url: 'https://example.com' }]
+				link_children: [{ id: 'link-1', url: 'https://example.com' }]
 			}
 		},
 		{

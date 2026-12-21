@@ -19,9 +19,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		presentation: {} as PresentationExtended,
 		presentationCursor: 0,
 		questions: [] as QuestionExtended[],
-		texts: [] as TextExtended[],
+		text_children: [] as TextExtended[],
 		textCursor: 0,
-		numbers: [] as NumberExtended[],
+		number_children: [] as NumberExtended[],
 		numberCursor: 0,
 		cursor: 0,
 		identities: [] as Identity[]
@@ -70,9 +70,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		entity.access_policies = policiesByEntity[entity.id] ?? [];
 	}
 	payload.questions = questions;
-	payload.texts = childTexts;
+	payload.text_children = childTexts;
 	payload.textCursor = textSnapshot.cursor;
-	payload.numbers = childNumbers;
+	payload.number_children = childNumbers;
 	payload.numberCursor = numberSnapshot.cursor;
 	payload.cursor = questionSnapshot.cursor;
 	// add all linked Microsoft Teams identities:

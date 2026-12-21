@@ -70,14 +70,14 @@ describe('number setup snapshot', () => {
 			id: 'number-1',
 			access_policies: [{ resource_id: 'number-1', action: 'own' }]
 		});
-		expect(result.payload.texts[0]).toMatchObject({
+		expect(result.payload.text_children[0]).toMatchObject({
 			id: 'text-1',
 			access_policies: [{ resource_id: 'text-1', action: 'read' }],
 			hierarchies: [
 				{ parent_id: 'number-1', child_id: 'text-1', inherit: true, order: 1, label: 'heading' }
 			]
 		});
-		expect(result.payload.numbers[0]).toMatchObject({
+		expect(result.payload.number_children[0]).toMatchObject({
 			id: 'child-number-1',
 			access_policies: [{ resource_id: 'child-number-1', action: 'write' }],
 			hierarchies: [{ parent_id: 'number-1', child_id: 'child-number-1', label: 'count' }]

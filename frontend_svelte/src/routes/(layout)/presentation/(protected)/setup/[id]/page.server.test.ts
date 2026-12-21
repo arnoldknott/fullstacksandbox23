@@ -76,10 +76,10 @@ describe('presentation setup resource-specific loading', () => {
 		expect(result.payload.presentationCursor).toBe(21);
 		expect(result.payload.cursor).toBe(42);
 		expect(result.payload.questions[0].access_policies).toEqual([]);
-		expect(result.payload.texts).toEqual([
+		expect(result.payload.text_children).toEqual([
 			{ id: 'text-1', access_policies: [], hierarchies: textHierarchies }
 		]);
-		expect(result.payload.numbers).toEqual([
+		expect(result.payload.number_children).toEqual([
 			{ id: 'number-1', access_policies: [], hierarchies: numberHierarchies }
 		]);
 		expect(result.payload.textCursor).toBe(43);

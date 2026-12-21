@@ -47,7 +47,8 @@ async def test_link_rest_routes(async_client, app_override_provide_http_token_pa
     assert entity.json()["hierarchies"] == []
     assert "X-Entity-Cursor" in entity.headers
     parent_read = await async_client.get(f"/api/v1/text/{parent_id}")
-    assert [item["id"] for item in parent_read.json()["links"]] == [link_id]
+    assert [item["id"] for item in parent_read.json()["link_children"]] == [link_id]
+    assert "links" not in parent_read.json()
 
     for payload in ({"url": "invalid"}, {"url": None}, {"unexpected": True}):
         response = await async_client.put(f"/api/v1/link/{link_id}", json=payload)
@@ -335,8 +336,10 @@ async def test_recursive_data_parent_labels_and_bounded_collections(
         assert response.status_code == 200, response.text
         data = response.json()
         item = data[0] if isinstance(data, list) else data
-        assert item["texts"][0]["confidential"] == '{"answer":42}'
-        assert not item["texts"][0].get("texts")
+        assert item["text_children"][0]["confidential"] == '{"answer":42}'
+        assert [child["id"] for child in item["number_children"]] == [number_id]
+        assert not item["text_children"][0].get("text_children")
+        assert {"texts", "numbers"}.isdisjoint(item)
         assert "hierarchies" not in item
     for path in (f"/api/v1/text/{text_id}", "/api/v1/text", "/api/v1/text/snapshot"):
         response = await client.get(path)
@@ -345,16 +348,18 @@ async def test_recursive_data_parent_labels_and_bounded_collections(
             response.json() if isinstance(response.json(), list) else [response.json()]
         )
         for item in items:
-            for child in item["texts"] + item["numbers"]:
-                assert not child.get("texts")
-                assert not child.get("numbers")
+            for child in item["text_children"] + item["number_children"]:
+                assert not child.get("text_children")
+                assert not child.get("number_children")
     loaded_number = (await client.get(f"/api/v1/number/{number_id}")).json()
-    assert loaded_number["texts"][0]["confidential"] == '{"answer":42}'
+    assert loaded_number["text_children"][0]["confidential"] == '{"answer":42}'
     assert "hierarchies" not in loaded_number
     collection = (await client.get("/api/v1/text")).json()
     by_id = {item["id"]: item for item in collection}
-    assert [child["id"] for child in by_id[text_id]["texts"]] == [answer.json()["id"]]
-    assert [child["id"] for child in by_id[answer.json()["id"]]["numbers"]] == [
+    assert [child["id"] for child in by_id[text_id]["text_children"]] == [
+        answer.json()["id"]
+    ]
+    assert [child["id"] for child in by_id[answer.json()["id"]]["number_children"]] == [
         comment.json()["id"]
     ]
     stored = await get_async_test_session.get(Text, UUID(text_id))
@@ -558,7 +563,7 @@ async def test_parent_data_includes_only_accessible_children_and_labels(
         await get_async_test_session.commit()
     response = await async_client.get(f"/api/v1{path.rstrip('/')}/{parent_id}")
     assert response.status_code == 200, response.text
-    assert [row["id"] for row in response.json()["texts"]] == [
+    assert [row["id"] for row in response.json()["text_children"]] == [
         str(children["inherited"])
     ]
     assert "hierarchies" not in response.json()
@@ -640,7 +645,7 @@ async def test_parent_data_includes_only_accessible_children_and_labels(
 
 #     fresh_response = await async_client.get(f"/api/v1{path}/{parent_id}")
 #     assert fresh_response.status_code == 200, fresh_response.text
-#     assert [row["id"] for row in fresh_response.json()["numbers"]] == [
+#     assert [row["id"] for row in fresh_response.json()["number_children"]] == [
 #         str(children["inherited"])
 #     ]
 
@@ -648,15 +653,15 @@ async def test_parent_data_includes_only_accessible_children_and_labels(
 #         await get_async_test_session.exec(
 #             select(parent_model)
 #             .where(parent_model.id == parent_id)
-#             .options(selectinload(parent_model.numbers))
+#             .options(selectinload(parent_model.number_children))
 #         )
 #     ).one()
-#     assert {child.id for child in parent.numbers} == set(children.values())
+#     assert {child.id for child in parent.number_children} == set(children.values())
 
 #     crud = crud_type()
 #     crud.bind_session(get_async_test_session)
 #     result = await crud.read_by_id(parent_id, current_test_user)
-#     assert {child.id for child in result.numbers} == {children["inherited"]}
+#     assert {child.id for child in result.number_children} == {children["inherited"]}
 
 
 @pytest.mark.anyio
@@ -728,7 +733,7 @@ async def test_number_updates_metadata_and_parent_local_ordering(
     assert snapshot.status_code == 200, snapshot.text
     assert {row["id"] for row in snapshot.json()} == {second_id, first_id}
     loaded_parent = await async_client.get(f"/api/v1/number/{parent_id}")
-    assert [row["id"] for row in loaded_parent.json()["numbers"]] == [
+    assert [row["id"] for row in loaded_parent.json()["number_children"]] == [
         second_id,
         first_id,
     ]

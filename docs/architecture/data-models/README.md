@@ -146,10 +146,10 @@ Text         → Text | Number | Link
 Number       → Text | Number
 ```
 
-A presentation can have collections of texts and numbers. Links can stand alone
-or have one or more Text parents, but cannot have children. Text reads expose
-readable Link children in `links`, with the same one-level loading rules as
-other relationships. Resources can have multiple parents without stored
+A resource read exposes readable children in `text_children`, `number_children`,
+or `link_children`, according to the model relationships above. These fields
+follow one-level loading rules. Links can stand alone or have one or more Text
+parents, but cannot have children. Resources can have multiple parents without stored
 generation numbers. Optional labels belong to `ResourceHierarchy` relationships,
 not resource rows; standalone resources have no label, and different parents
 can label the same child differently.

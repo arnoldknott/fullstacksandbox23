@@ -16,14 +16,14 @@ export const isLiteratureCategory = (value: unknown): value is LiteratureCategor
 
 /** The Text linked to the presentation with the `literature` label; edges to other entity types are ignored. */
 export const findLiteratureText = (presentation: PresentationExtended): Text | undefined => {
-	const textIds = new Set(presentation.texts?.map((text) => text.id));
+	const textIds = new Set(presentation.text_children?.map((text) => text.id));
 	const edge = presentation.hierarchies?.find(
 		(hierarchy) =>
 			hierarchy.parent_id === presentation.id &&
 			hierarchy.label === literatureLabel &&
 			textIds.has(hierarchy.child_id)
 	);
-	return presentation.texts?.find((text) => text.id === edge?.child_id);
+	return presentation.text_children?.find((text) => text.id === edge?.child_id);
 };
 
 const isHttpUrl = (value: string): boolean => {

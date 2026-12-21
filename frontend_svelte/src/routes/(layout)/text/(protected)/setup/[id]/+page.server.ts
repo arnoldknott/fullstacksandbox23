@@ -26,11 +26,11 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	}
 
 	const childTexts = childTextsSnapshot.entities;
-	const numbers = numbersSnapshot.entities;
+	const childNumbers = numbersSnapshot.entities;
 	const [policies, myTeamsIdentities, allIdentities] = await Promise.all([
 		backendAPI.getAccessPolicies(sessionId, [
 			textId,
-			...[...childTexts, ...numbers].map((entity) => entity.id)
+			...[...childTexts, ...childNumbers].map((entity) => entity.id)
 		]),
 		microsoftGraph.getAttachedTeamsAsIdentities(
 			sessionId,
@@ -41,7 +41,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const hierarchies: Hierarchy[] = await hierarchiesResponse.json();
 	const policiesByEntity = Object.groupBy(policies, (policy) => policy.resource_id);
 	const hierarchiesByEntity = Object.groupBy(hierarchies, (hierarchy) => hierarchy.child_id);
-	for (const entity of [...childTexts, ...numbers]) {
+	for (const entity of [...childTexts, ...childNumbers]) {
 		entity.access_policies = policiesByEntity[entity.id] ?? [];
 		entity.hierarchies = hierarchiesByEntity[entity.id] ?? [];
 	}
@@ -58,9 +58,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		payload: {
 			text,
 			textCursor: textSnapshot.cursor,
-			texts: childTexts,
+			text_children: childTexts,
 			textsCursor: childTextsSnapshot.cursor,
-			numbers,
+			number_children: childNumbers,
 			numbersCursor: numbersSnapshot.cursor,
 			identities
 		}

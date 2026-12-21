@@ -74,13 +74,13 @@ Presentation = create_model(
     # ],
     relationships=[
         Relationship(
-            name="texts",
+            name="text_children",
             back_populates="presentations",
             related_entity=ResourceType.text,
             hierarchy_type=RelationshipHierarchyType.parent,
         ),
         Relationship(
-            name="numbers",
+            name="number_children",
             back_populates="presentations",
             related_entity=ResourceType.number,
             hierarchy_type=RelationshipHierarchyType.parent,
