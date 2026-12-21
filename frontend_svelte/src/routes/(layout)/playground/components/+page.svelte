@@ -12,7 +12,9 @@
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import Card from '$components/Card.svelte';
 	import Drawer from '$components/Drawer.svelte';
+	import FileDropZone from '$components/FileDropZone.svelte';
 	import HorizontalRule from '$components/HorizontalRule.svelte';
+	import MediaCapture from '$components/MediaCapture.svelte';
 	import NavigationCard from '$components/NavigationCard.svelte';
 	import ShareItem from '$components/ShareItem.svelte';
 	import Title from '$components/Title.svelte';
@@ -31,9 +33,7 @@
 	} from '$lib/userInterface';
 
 	import ArtificialIntelligencePicker from './ArtificialIntelligencePicker.svelte';
-	import FileDropZone from './FileDropZone.svelte';
 	import HelpTooltip from './HelpTooltip.svelte';
-	import MediaCapture from './MediaCapture.svelte';
 	import Panes, { type PaneData } from './Panes.svelte';
 	import TableDemo from './TableDemo.svelte';
 	import ThemePicker from './ThemePicker.svelte';
