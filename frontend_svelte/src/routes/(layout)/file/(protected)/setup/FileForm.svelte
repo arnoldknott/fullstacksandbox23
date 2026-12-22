@@ -61,7 +61,7 @@
 {#snippet videoBody()}<MediaCapture mediaType="video" bind:files />{/snippet}
 <div class="grid gap-x-6 lg:grid-cols-2">
 	<div class="min-w-0">
-		<FormElement title="File">
+		<FormElement title="File" mandatory>
 			<Tabs content={fileTabs} />
 			<FileList bind:files />
 			<p class="text-base-content/60 mt-2 text-sm">
