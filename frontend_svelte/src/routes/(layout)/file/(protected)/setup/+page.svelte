@@ -5,10 +5,9 @@
 	import { page } from '$app/state';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import AddEntityCard from '$components/AddEntityCard.svelte';
-	import Card from '$components/Card.svelte';
 	import Display from '$components/Display.svelte';
+	import EntitySection from '$components/EntitySection.svelte';
 	import Table, { field, snippet, text } from '$components/Table.svelte';
-	import Title from '$components/Title.svelte';
 	import { Action } from '$lib/accessHandler';
 	import { EntityType } from '$lib/entities';
 	import { SocketIO, type SocketioStatus } from '$lib/socketio.svelte';
@@ -70,60 +69,70 @@
 	</AddEntityCard>
 {/if}
 
-<Card id="existing-files" extraClasses="mt-6">
-	{#snippet header()}
-		<div class="flex items-center justify-between">
-			<Title id="existingFiles">Overview</Title>
-			{#if socketio && hideNewFile}
-				<button
-					class="btn btn-primary-container btn-gradient shadow-outline rounded-full shadow-sm"
-					onclick={() => (hideNewFile = false)}
-				>
-					<span class="icon-[fa6-solid--plus] size-5"></span>
-					Add new file
-				</button>
-			{/if}
-		</div>
-	{/snippet}
-
-	{#if socketio}
-		{#snippet fileNameCell(file: FileExtended)}
-			<IdBadge id={file.id} />
-			<a
-				href={resolve('/(layout)/file/(protected)/setup/[id]', { id: file.id })}
-				class="link link-primary link-animated block truncate"
-			>
-				{file.name}
-			</a>
+<div class="mt-6">
+	<EntitySection
+		id="existing-files"
+		title="Overview"
+		entityLabel="file"
+		bind:hideNew={hideNewFile}
+		showAdd={!!socketio && hideNewFile}
+	>
+		{#snippet preview()}
+			<p class="bg-warning text-warning-content rounded-lg p-4">
+				Preview mode is not developed yet
+			</p>
 		{/snippet}
-		{#snippet fileActionsCell(file: FileExtended)}
+		{#snippet grid()}
+			<p class="bg-warning text-warning-content rounded-lg p-4">
+				Grid view mode is not developed yet
+			</p>
+		{/snippet}
+		{#snippet list()}
+			<p class="bg-warning text-warning-content rounded-lg p-4">
+				List view mode is not developed yet
+			</p>
+		{/snippet}
+		{#snippet table()}
 			{#if socketio}
-				<ActionButtons
-					resourceId={file.id}
-					accessRight={socketio.accessRights[file.id]}
-					{socketio}
-					entityType={EntityType.FILE}
+				{#snippet fileNameCell(file: FileExtended)}
+					<IdBadge id={file.id} />
+					<a
+						href={resolve('/(layout)/file/(protected)/setup/[id]', { id: file.id })}
+						class="link link-primary link-animated block truncate"
+					>
+						{file.name}
+					</a>
+				{/snippet}
+				{#snippet fileActionsCell(file: FileExtended)}
+					{#if socketio}
+						<ActionButtons
+							resourceId={file.id}
+							accessRight={socketio.accessRights[file.id]}
+							{socketio}
+							entityType={EntityType.FILE}
+						/>
+					{/if}
+				{/snippet}
+				<Table
+					columns={[
+						{ header: text('File name'), cell: snippet(fileNameCell), cellClass: 'max-w-0' },
+						{ header: text('Category'), cell: field<FileExtended>('category') },
+						{ header: text('Language'), cell: field<FileExtended>('language') },
+						{ header: text('Media type'), cell: field<FileExtended>('media_type') },
+						{ header: text('Size (bytes)'), cell: field<FileExtended>('size') },
+						{
+							header: text('Actions'),
+							cell: snippet(fileActionsCell),
+							headerClass: 'w-px text-center',
+							cellClass: 'w-px text-center whitespace-nowrap'
+						}
+					]}
+					entityContainer={socketio}
+					selectionBoxes={false}
 				/>
+			{:else if !connectionError}
+				<p class="label">Loading files…</p>
 			{/if}
 		{/snippet}
-		<Table
-			columns={[
-				{ header: text('File name'), cell: snippet(fileNameCell), cellClass: 'max-w-0' },
-				{ header: text('Category'), cell: field<FileExtended>('category') },
-				{ header: text('Language'), cell: field<FileExtended>('language') },
-				{ header: text('Media type'), cell: field<FileExtended>('media_type') },
-				{ header: text('Size (bytes)'), cell: field<FileExtended>('size') },
-				{
-					header: text('Actions'),
-					cell: snippet(fileActionsCell),
-					headerClass: 'w-px text-center',
-					cellClass: 'w-px text-center whitespace-nowrap'
-				}
-			]}
-			entityContainer={socketio}
-			selectionBoxes={false}
-		/>
-	{:else if !connectionError}
-		<p class="label">Loading files…</p>
-	{/if}
-</Card>
+	</EntitySection>
+</div>

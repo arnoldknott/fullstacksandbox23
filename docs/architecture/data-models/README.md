@@ -240,6 +240,7 @@ Socket.IO carries File metadata and hierarchy notifications, never file bytes.
 The protected `/file/setup` and `/file/setup/[id]` pages list and manage File
 metadata. They edit the display name and category, and show the stored language
 and server-managed media type and size without uploading or downloading bytes.
+The File overview defaults to Table; Preview, Grid, and List are placeholders.
 The setup forms do not set a language for new files or change an existing language.
 The shared setup card shows Delete only when the current user has Own access
 according to the resource's Socket.IO access-right state.
