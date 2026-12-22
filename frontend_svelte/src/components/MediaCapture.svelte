@@ -11,9 +11,12 @@
 	import { onDestroy } from 'svelte';
 
 	// 'live' is only used by photo: camera preview running, waiting for the shutter
-	type Status = 'idle' | 'requesting' | 'live' | 'recording' | 'paused' | 'review' | 'error';
+	type Status = 'idle' | 'requesting' | 'live' | 'recording' | 'paused' | 'error';
 
-	let { kind }: { kind: 'audio' | 'video' | 'photo' } = $props();
+	let {
+		mediaType,
+		files = $bindable<File[]>([])
+	}: { mediaType: 'audio' | 'video' | 'photo'; files?: File[] } = $props();
 
 	const mimeTypeCandidates = {
 		video: ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'],
@@ -23,8 +26,6 @@
 	let status: Status = $state('idle');
 	let errorMessage = $state('');
 	let stream: MediaStream | undefined = $state();
-	let resultUrl: string | undefined = $state();
-	let resultFile: File | undefined = $state();
 	let elapsedMilliseconds = $state(0);
 	let facingMode: 'user' | 'environment' = $state('user');
 	let flash = $state(false);
@@ -36,10 +37,15 @@
 	let animationFrame: number | undefined;
 	let videoElement: HTMLVideoElement | undefined;
 	let discardOnStop = false;
+	// Permission and canvas callbacks can finish after the tab unmounts.
 	let destroyed = false;
 
 	const devices = $derived<PermissionName[]>(
-		kind === 'audio' ? ['microphone'] : kind === 'photo' ? ['camera'] : ['camera', 'microphone']
+		mediaType === 'audio'
+			? ['microphone']
+			: mediaType === 'photo'
+				? ['camera']
+				: ['camera', 'microphone']
 	);
 	const device = $derived(devices.join(' and '));
 	const elapsed = $derived.by(() => {
@@ -90,23 +96,15 @@
 		timer = undefined;
 	};
 
-	const resetResult = () => {
-		if (resultUrl) URL.revokeObjectURL(resultUrl);
-		resultUrl = undefined;
-		resultFile = undefined;
+	const finishCapture = (file: File) => {
+		files = [...files, file];
 		elapsedMilliseconds = 0;
+		status = 'idle';
 	};
 
-	const setResult = (file: File) => {
-		resetResult();
-		resultFile = file;
-		resultUrl = URL.createObjectURL(file);
-		status = 'review';
-	};
-
-	const startRecorder = (mediaStream: MediaStream, recordingKind: 'audio' | 'video') => {
-		const mimeType = mimeTypeCandidates[recordingKind].find((type) =>
-			MediaRecorder.isTypeSupported(type)
+	const startRecorder = (mediaStream: MediaStream, recordingType: 'audio' | 'video') => {
+		const mimeType = mimeTypeCandidates[recordingType].find((t) =>
+			MediaRecorder.isTypeSupported(t)
 		);
 		// No supported candidate: let the browser pick its default for this stream
 		recorder = new MediaRecorder(mediaStream, mimeType ? { mimeType } : undefined);
@@ -123,7 +121,9 @@
 			}
 			const type = recorder?.mimeType || chunks[0]?.type || '';
 			const extension = type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm';
-			setResult(new File(chunks, `${kind}-${new Date().toISOString()}.${extension}`, { type }));
+			finishCapture(
+				new File(chunks, `${recordingType}-${new Date().toISOString()}.${extension}`, { type })
+			);
 		};
 		recorder.start(1000);
 		timer = setInterval(() => {
@@ -134,18 +134,18 @@
 
 	const start = async () => {
 		stopStream();
-		resetResult();
+		elapsedMilliseconds = 0;
 		errorMessage = '';
 		status = 'requesting';
 		try {
 			if (!navigator.mediaDevices?.getUserMedia)
 				throw new Error(`The ${device} is not supported in this browser.`);
 			const mediaStream = await navigator.mediaDevices.getUserMedia({
-				audio: kind !== 'photo',
+				audio: mediaType !== 'photo',
 				video:
-					kind === 'audio'
+					mediaType === 'audio'
 						? false
-						: kind === 'photo'
+						: mediaType === 'photo'
 							? { facingMode, width: { ideal: 1920 }, height: { ideal: 1080 } }
 							: { facingMode }
 			});
@@ -154,8 +154,8 @@
 				return;
 			}
 			stream = mediaStream;
-			if (kind === 'photo') status = 'live';
-			else startRecorder(mediaStream, kind);
+			if (mediaType === 'photo') status = 'live';
+			else startRecorder(mediaStream, mediaType);
 		} catch (error) {
 			if (destroyed) return;
 			stopStream();
@@ -181,7 +181,7 @@
 			(blob) => {
 				if (!blob || destroyed) return;
 				stopStream();
-				setResult(
+				finishCapture(
 					new File([blob], `photo-${new Date().toISOString()}.jpg`, { type: 'image/jpeg' })
 				);
 			},
@@ -212,7 +212,7 @@
 			stopStream();
 			status = 'idle';
 		}
-		resetResult();
+		elapsedMilliseconds = 0;
 	};
 
 	// Live preview of the camera stream:
@@ -277,7 +277,6 @@
 		discardOnStop = true;
 		if (recorder && recorder.state !== 'inactive') recorder.stop();
 		stopStream();
-		resetResult();
 	});
 </script>
 
@@ -294,19 +293,12 @@
 {/snippet}
 
 <div class="bg-base-200 flex flex-col gap-3 rounded-2xl p-4">
-	<!-- Stage: live preview, waveform or result -->
-	{#if kind !== 'audio'}
+	<!-- Stage: live preview or waveform -->
+	{#if mediaType !== 'audio'}
 		<div
 			class="bg-base-150 shadow-base-shadow relative aspect-video overflow-hidden rounded-xl shadow-inner"
 		>
-			{#if status === 'review' && resultUrl}
-				{#if kind === 'photo'}
-					<img src={resultUrl} alt="Captured" class="size-full object-contain" />
-				{:else}
-					<!-- svelte-ignore a11y_media_has_caption -->
-					<video src={resultUrl} controls playsinline class="size-full object-contain"></video>
-				{/if}
-			{:else if stream}
+			{#if stream}
 				<video
 					{@attach attachStream}
 					autoplay
@@ -317,7 +309,7 @@
 				></video>
 			{:else}
 				<div class="text-base-content/50 flex size-full items-center justify-center">
-					<Icon icon={mediaCaptureIcons[kind]} class="size-12" />
+					<Icon icon={mediaCaptureIcons[mediaType]} class="size-12" />
 				</div>
 			{/if}
 			{#if status === 'recording' || status === 'paused'}
@@ -331,8 +323,6 @@
 				<div class="pointer-events-none absolute inset-0 bg-white/80"></div>
 			{/if}
 		</div>
-	{:else if status === 'review' && resultUrl}
-		<audio src={resultUrl} controls class="bg-base-150 text-base-content w-full"></audio>
 	{:else}
 		<div
 			class="bg-base-150 shadow-base-shadow flex h-20 items-center gap-3 rounded-xl px-3 shadow-inner"
@@ -402,49 +392,21 @@
 					class="size-5"
 				/>
 			</button>
-		{:else if status === 'review'}
-			<button
-				type="button"
-				class="btn btn-gradient btn-error-container btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
-				onclick={cancel}
-			>
-				<Icon icon="tabler:trash" class="size-5" />
-				<span class="hidden @sm/controls:inline">Discard</span>
-			</button>
-			<button
-				type="button"
-				class="btn btn-gradient btn-secondary-container btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
-				onclick={start}
-			>
-				<Icon icon="tabler:refresh" class="size-5" />
-				<span class="hidden @sm/controls:inline"
-					>{kind === 'photo' ? 'Retake' : 'Record again'}</span
-				>
-			</button>
-			<button
-				type="button"
-				class="btn btn-primary-container btn-gradient btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
-				// disabled
-				title="Demonstration only"
-			>
-				<Icon icon="tabler:send-2" class="size-5" />
-				<span class="hidden @sm/controls:inline">Send</span>
-			</button>
 		{:else}
 			<button
 				type="button"
 				class="btn btn-gradient btn-primary-container shadow-base-shadow btn-circle shadow-sm"
-				aria-label={kind === 'photo' ? 'Open camera' : 'Start recording'}
+				aria-label={mediaType === 'photo' ? 'Open camera' : 'Start recording'}
 				disabled={status === 'requesting'}
 				onclick={start}
 			>
 				{#if status === 'requesting'}
 					<span class="loading loading-spinner"></span>
 				{:else}
-					<Icon icon={mediaCaptureIcons[kind]} class="size-6" />
+					<Icon icon={mediaCaptureIcons[mediaType]} class="size-6" />
 				{/if}
 			</button>
-			{#if kind !== 'audio'}
+			{#if mediaType !== 'audio'}
 				{@render switchCameraButton()}
 			{/if}
 		{/if}
@@ -453,25 +415,21 @@
 	{#if status === 'idle'}
 		<!-- Fallback for mobile: native capture opens the device's camera / recorder app -->
 		<label class="link link-primary self-center text-sm">
-			{fallback[kind].text}
+			{fallback[mediaType].text}
 			<input
 				type="file"
 				class="hidden"
-				accept={fallback[kind].accept}
-				capture={fallback[kind].capture}
+				accept={fallback[mediaType].accept}
+				capture={fallback[mediaType].capture}
 				onchange={(event) => {
 					const file = event.currentTarget.files?.[0];
 					if (!file) return;
 					stopStream();
-					setResult(file);
+					finishCapture(file);
 					event.currentTarget.value = '';
 				}}
 			/>
 		</label>
-	{:else if status === 'review' && resultFile}
-		<p class="text-base-content/60 text-xs">
-			{resultFile.name} · {(resultFile.size / 1024 / 1024).toFixed(2)} MB
-		</p>
 	{:else if status === 'error'}
 		<div class="alert alert-soft alert-error text-sm" role="alert">
 			<Icon icon="tabler:alert-triangle" class="size-5 shrink-0" />
@@ -479,13 +437,3 @@
 		</div>
 	{/if}
 </div>
-
-<style>
-	audio::-webkit-media-controls-panel {
-		background-color: var(--color-base-150);
-	}
-	audio::-webkit-media-controls-current-time-display,
-	audio::-webkit-media-controls-time-remaining-display {
-		color: var(--color-base-content);
-	}
-</style>

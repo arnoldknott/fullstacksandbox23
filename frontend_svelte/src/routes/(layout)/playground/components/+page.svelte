@@ -13,6 +13,7 @@
 	import Card from '$components/Card.svelte';
 	import Drawer from '$components/Drawer.svelte';
 	import FileDropZone from '$components/FileDropZone.svelte';
+	import FileList from '$components/FileList.svelte';
 	import HorizontalRule from '$components/HorizontalRule.svelte';
 	import MediaCapture from '$components/MediaCapture.svelte';
 	import NavigationCard from '$components/NavigationCard.svelte';
@@ -472,6 +473,16 @@
 
 	// for drawers:
 	let drawerMode: 'copy' | 'link' = $state('copy');
+	const demoFiles = $state({
+		upload: [] as File[],
+		wideUpload: [] as File[],
+		photo: [] as File[],
+		audio: [] as File[],
+		video: [] as File[],
+		widePhoto: [] as File[],
+		wideAudio: [] as File[],
+		wideVideo: [] as File[]
+	});
 </script>
 
 {#snippet paneTile(color: string, content: string)}
@@ -1322,35 +1333,43 @@
 				</div>
 				<div>
 					<p class="label label-text">File drag and drop</p>
-					<FileDropZone accept="image/*,video/*,audio/*,.pdf" />
+					<FileDropZone accept="image/*,video/*,audio/*,.pdf" bind:files={demoFiles.upload} />
+					<FileList bind:files={demoFiles.upload} />
 				</div>
 				<div class="col-span-2">
 					<p class="label label-text">File drag and drop</p>
-					<FileDropZone accept="image/*,video/*,audio/*,.pdf" />
+					<FileDropZone accept="image/*,video/*,audio/*,.pdf" bind:files={demoFiles.wideUpload} />
+					<FileList bind:files={demoFiles.wideUpload} />
 				</div>
 				<div>
 					<p class="label label-text">Camera picture</p>
-					<MediaCapture kind="photo" />
+					<MediaCapture mediaType="photo" bind:files={demoFiles.photo} />
+					<FileList bind:files={demoFiles.photo} />
 				</div>
 				<div>
 					<p class="label label-text">Audio</p>
-					<MediaCapture kind="audio" />
+					<MediaCapture mediaType="audio" bind:files={demoFiles.audio} />
+					<FileList bind:files={demoFiles.audio} />
 				</div>
 				<div>
 					<p class="label label-text">Video</p>
-					<MediaCapture kind="video" />
+					<MediaCapture mediaType="video" bind:files={demoFiles.video} />
+					<FileList bind:files={demoFiles.video} />
 				</div>
 				<div class="col-span-2">
 					<p class="label label-text">Camera picture</p>
-					<MediaCapture kind="photo" />
+					<MediaCapture mediaType="photo" bind:files={demoFiles.widePhoto} />
+					<FileList bind:files={demoFiles.widePhoto} />
 				</div>
 				<div class="col-span-2">
 					<p class="label label-text">Audio</p>
-					<MediaCapture kind="audio" />
+					<MediaCapture mediaType="audio" bind:files={demoFiles.wideAudio} />
+					<FileList bind:files={demoFiles.wideAudio} />
 				</div>
 				<div class="col-span-2">
 					<p class="label label-text">Video</p>
-					<MediaCapture kind="video" />
+					<MediaCapture mediaType="video" bind:files={demoFiles.wideVideo} />
+					<FileList bind:files={demoFiles.wideVideo} />
 				</div>
 			</div>
 		</Card>

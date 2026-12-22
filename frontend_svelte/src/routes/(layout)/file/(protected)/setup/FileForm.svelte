@@ -1,6 +1,10 @@
 <script lang="ts">
+	import FileDropZone from '$components/FileDropZone.svelte';
+	import FileList from '$components/FileList.svelte';
 	import FormElement from '$components/FormElement.svelte';
+	import MediaCapture, { mediaCaptureIcons } from '$components/MediaCapture.svelte';
 	import ShareItem from '$components/ShareItem.svelte';
+	import Tabs, { type TabDefinition } from '$components/Tabs.svelte';
 	import { Action } from '$lib/accessHandler';
 	import { isKebabCase } from '$lib/entities';
 	import type { SocketIO } from '$lib/socketio.svelte';
@@ -17,14 +21,54 @@
 	} = $props();
 
 	const formId = $props.id();
+	let files = $state<File[]>([]);
+
+	const fileTabs: TabDefinition[] = [
+		{
+			name: 'upload',
+			icon: 'tabler:file-upload',
+			title: 'Upload',
+			body: uploadBody
+		},
+		{
+			name: 'audio',
+			icon: mediaCaptureIcons.audio,
+			title: 'Audio',
+			body: audioBody
+		},
+		{
+			name: 'photo',
+			icon: mediaCaptureIcons.photo,
+			title: 'Picture',
+			body: pictureBody
+		},
+		{
+			name: 'video',
+			icon: mediaCaptureIcons.video,
+			title: 'Video',
+			body: videoBody
+		}
+	];
+
 	let canShare = $derived(
 		file.id.startsWith('new_') || socketio.accessRights[file.id] === Action.OWN
 	);
 </script>
 
+{#snippet uploadBody()}<FileDropZone bind:files />{/snippet}
+{#snippet audioBody()}<MediaCapture mediaType="audio" bind:files />{/snippet}
+{#snippet pictureBody()}<MediaCapture mediaType="photo" bind:files />{/snippet}
+{#snippet videoBody()}<MediaCapture mediaType="video" bind:files />{/snippet}
 <div class="grid gap-x-6 lg:grid-cols-2">
 	<div class="min-w-0">
-		<FormElement title="File name" mandatory>
+		<FormElement title="File">
+			<Tabs content={fileTabs} />
+			<FileList bind:files />
+			<p class="text-base-content/60 mt-2 text-sm">
+				Selected or captured files stay in this browser. Save stores metadata only.
+			</p>
+		</FormElement>
+		<FormElement title="File name">
 			<div class="input-filled input-primary w-full">
 				<input id={`${formId}-name`} class="input" bind:value={file.name} required />
 				<label class="input-filled-label" for={`${formId}-name`}>File name</label>

@@ -1,26 +1,17 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
-	import { onDestroy } from 'svelte';
-
-	type SelectedFile = { id: string; file: File; previewUrl?: string };
-
 	let {
+		files = $bindable<File[]>([]),
 		accept = '',
 		multiple = true,
 		maxSizeMegaBytes = 10
-	}: { accept?: string; multiple?: boolean; maxSizeMegaBytes?: number } = $props();
+	}: { files?: File[]; accept?: string; multiple?: boolean; maxSizeMegaBytes?: number } = $props();
 
 	let fileInput: HTMLInputElement;
-	let selectedFiles: SelectedFile[] = $state([]);
 	let errors: string[] = $state([]);
 	// dragenter/dragleave also fire for child elements, so count them to avoid flickering:
 	let dragDepth = $state(0);
 	const dragging = $derived(dragDepth > 0);
-
-	const formatSize = (bytes: number) =>
-		bytes < 1024 * 1024
-			? `${(bytes / 1024).toFixed(1)} kB`
-			: `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 	const matchesAccept = (file: File) => {
 		if (!accept) return true;
@@ -32,48 +23,22 @@
 		});
 	};
 
-	const addFiles = (files: FileList | File[] | null | undefined) => {
-		if (!files) return;
+	const addFiles = (selection: FileList | undefined | null) => {
+		if (!selection) return;
 		errors = [];
-		const incoming = multiple ? Array.from(files) : Array.from(files).slice(0, 1);
-		if (!multiple) clearFiles();
+		const incoming = multiple ? Array.from(selection) : Array.from(selection).slice(0, 1);
+		const accepted: File[] = [];
 		for (const file of incoming) {
 			if (!matchesAccept(file)) {
 				errors.push(`${file.name}: file type not accepted`);
 			} else if (file.size > maxSizeMegaBytes * 1024 * 1024) {
 				errors.push(`${file.name}: larger than ${maxSizeMegaBytes} MB`);
 			} else {
-				selectedFiles.push({
-					id: crypto.randomUUID(),
-					file,
-					previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined
-				});
+				accepted.push(file);
 			}
 		}
+		if (accepted.length) files = multiple ? [...files, ...accepted] : accepted;
 	};
-
-	const removeFile = (id: string) => {
-		const index = selectedFiles.findIndex((selected) => selected.id === id);
-		if (index === -1) return;
-		const [removed] = selectedFiles.splice(index, 1);
-		if (removed.previewUrl) URL.revokeObjectURL(removed.previewUrl);
-	};
-
-	const clearFiles = () => {
-		selectedFiles.forEach((selected) => {
-			if (selected.previewUrl) URL.revokeObjectURL(selected.previewUrl);
-		});
-		selectedFiles = [];
-	};
-
-	const iconForType = (type: string) => {
-		if (type.startsWith('video/')) return 'tabler:movie';
-		if (type.startsWith('audio/')) return 'tabler:music';
-		if (type === 'application/pdf') return 'tabler:file-type-pdf';
-		return 'tabler:file';
-	};
-
-	onDestroy(clearFiles);
 </script>
 
 <div class="flex flex-col gap-2">
@@ -141,37 +106,4 @@
 			{error}
 		</p>
 	{/each}
-
-	{#if selectedFiles.length > 0}
-		<ul class="flex flex-col gap-2">
-			{#each selectedFiles as selected (selected.id)}
-				<li class="bg-base-150 flex items-center gap-3 rounded-xl p-2">
-					{#if selected.previewUrl}
-						<img
-							src={selected.previewUrl}
-							alt={selected.file.name}
-							class="size-10 rounded-lg object-cover"
-						/>
-					{:else}
-						<Icon icon={iconForType(selected.file.type)} class="text-primary size-10" />
-					{/if}
-					<div class="min-w-0 grow">
-						<p class="truncate text-sm font-medium">{selected.file.name}</p>
-						<p class="text-base-content/60 text-xs">{formatSize(selected.file.size)}</p>
-					</div>
-					<button
-						type="button"
-						class="btn btn-circle btn-text btn-sm"
-						aria-label="Remove {selected.file.name}"
-						onclick={() => removeFile(selected.id)}
-					>
-						<Icon icon="tabler:x" class="size-4" />
-					</button>
-				</li>
-			{/each}
-		</ul>
-		<button type="button" class="btn btn-text btn-sm self-end" onclick={clearFiles}
-			>Clear all</button
-		>
-	{/if}
 </div>

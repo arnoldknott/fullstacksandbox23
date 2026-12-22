@@ -240,6 +240,9 @@ Socket.IO carries File metadata and hierarchy notifications, never file bytes.
 The protected `/file/setup` and `/file/setup/[id]` pages list and manage File
 metadata. They edit the display name and category, and show the stored language
 and server-managed media type and size without uploading or downloading bytes.
+The File source tabs add local selections and completed captures to one list
+with previews for supported file types. Leaving a capture tab stops its camera
+or microphone and discards any unfinished recording. Save stores only metadata.
 The File overview defaults to Table; Preview, Grid, and List are placeholders.
 The setup forms do not set a language for new files or change an existing language.
 The shared setup card shows Delete only when the current user has Own access
