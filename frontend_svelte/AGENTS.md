@@ -51,6 +51,7 @@ Use the same docker compose handling as for validation
 ## Key conventions
 
 - Use Svelte 5 rune syntax in new Svelte files. Existing components/routes consistently use `$props`, `$state`, `$derived`, and `$effect`.
+- Render icons with `<Icon icon="set:name" />` from `@iconify/svelte`, never with new `<span class="icon-[set--name]">` elements. See the Icons section in `frontend_svelte/README.md`.
 - Use ES6 module syntax and features in `.ts` and `.svelte` files. The app is built on Bun, so top-level await, ES modules, and Bun's polyfilled APIs are all available.
 - Prefer route-group protection over ad hoc auth checks. If a page must require authentication or admin access, place it under `(protected)` or `(admin)` so `hooks.server.ts` enforces it.
 - On the client, session data is expected at `page.data.session`. On the server, it is expected at `locals.sessionData`. Reuse those surfaces instead of adding a separate session store.

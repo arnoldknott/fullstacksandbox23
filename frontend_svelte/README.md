@@ -37,6 +37,15 @@ You can preview the production build with `bun preview`.
 
 > To deploy your app, you may need to install an [adapter](https://kit.svelte.dev/docs/adapters) for your target environment.
 
+## Icons
+
+Always render icons with the `Icon` component from
+[`@iconify/svelte`](https://iconify.design/docs/icon-components/svelte/), for
+example `<Icon icon="tabler:trash" class="size-5" />`. Do not add new
+`<span class="icon-[tabler--trash]">` elements that use the Iconify Tailwind
+plugin classes. Store icon names in the `set:name` format (for example
+`tabler:microphone`) and pass dynamic icons through the `icon` prop.
+
 ## Presentation image zoom
 
 The Country Overshoot slide uses

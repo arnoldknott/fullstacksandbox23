@@ -1,4 +1,13 @@
+<script lang="ts" module>
+	export const mediaCaptureIcons = {
+		audio: 'tabler:microphone',
+		video: 'tabler:video',
+		photo: 'tabler:camera'
+	};
+</script>
+
 <script lang="ts">
+	import Icon from '@iconify/svelte';
 	import { onDestroy } from 'svelte';
 
 	// 'live' is only used by photo: camera preview running, waiting for the shutter
@@ -27,6 +36,7 @@
 	let animationFrame: number | undefined;
 	let videoElement: HTMLVideoElement | undefined;
 	let discardOnStop = false;
+	let destroyed = false;
 
 	const devices = $derived<PermissionName[]>(
 		kind === 'audio' ? ['microphone'] : kind === 'photo' ? ['camera'] : ['camera', 'microphone']
@@ -130,7 +140,7 @@
 		try {
 			if (!navigator.mediaDevices?.getUserMedia)
 				throw new Error(`The ${device} is not supported in this browser.`);
-			stream = await navigator.mediaDevices.getUserMedia({
+			const mediaStream = await navigator.mediaDevices.getUserMedia({
 				audio: kind !== 'photo',
 				video:
 					kind === 'audio'
@@ -139,9 +149,15 @@
 							? { facingMode, width: { ideal: 1920 }, height: { ideal: 1080 } }
 							: { facingMode }
 			});
+			if (destroyed) {
+				mediaStream.getTracks().forEach((track) => track.stop());
+				return;
+			}
+			stream = mediaStream;
 			if (kind === 'photo') status = 'live';
-			else startRecorder(stream, kind);
+			else startRecorder(mediaStream, kind);
 		} catch (error) {
+			if (destroyed) return;
 			stopStream();
 			errorMessage = await errorText(error);
 			status = 'error';
@@ -163,7 +179,7 @@
 		setTimeout(() => (flash = false), 150);
 		canvas.toBlob(
 			(blob) => {
-				if (!blob) return;
+				if (!blob || destroyed) return;
 				stopStream();
 				setResult(
 					new File([blob], `photo-${new Date().toISOString()}.jpg`, { type: 'image/jpeg' })
@@ -238,11 +254,6 @@
 		};
 	};
 
-	const idleIcon = {
-		audio: 'icon-[tabler--microphone]',
-		video: 'icon-[tabler--video]',
-		photo: 'icon-[tabler--camera]'
-	};
 	const fallback = {
 		audio: {
 			accept: 'audio/*',
@@ -262,6 +273,7 @@
 	} as const;
 
 	onDestroy(() => {
+		destroyed = true;
 		discardOnStop = true;
 		if (recorder && recorder.state !== 'inactive') recorder.stop();
 		stopStream();
@@ -277,7 +289,7 @@
 		title="Switch front / rear camera"
 		onclick={switchCamera}
 	>
-		<span class="icon-[tabler--camera-rotate] size-5"></span>
+		<Icon icon="tabler:camera-rotate" class="size-5" />
 	</button>
 {/snippet}
 
@@ -305,7 +317,7 @@
 				></video>
 			{:else}
 				<div class="text-base-content/50 flex size-full items-center justify-center">
-					<span class="{idleIcon[kind]} size-12"></span>
+					<Icon icon={mediaCaptureIcons[kind]} class="size-12" />
 				</div>
 			{/if}
 			{#if status === 'recording' || status === 'paused'}
@@ -333,7 +345,7 @@
 					class="text-primary h-full min-w-0 grow"
 				></canvas>
 			{:else}
-				<span class="icon-[tabler--wave-sine] text-base-content/50 size-8 grow"></span>
+				<Icon icon="tabler:wave-sine" class="text-base-content/50 size-8 grow" />
 			{/if}
 			<span class="font-mono text-sm tabular-nums" class:text-secondary={status === 'recording'}
 				>{elapsed}</span
@@ -350,7 +362,7 @@
 			aria-label="Close camera"
 			onclick={cancel}
 		>
-			<span class="icon-[tabler--x] size-5"></span>
+			<Icon icon="tabler:x" class="size-5" />
 		</button>
 		{#if status === 'live'}
 			<button
@@ -359,7 +371,7 @@
 				aria-label="Take photo"
 				onclick={takePhoto}
 			>
-				<span class="icon-[tabler--camera-filled] size-6"></span>
+				<Icon icon="tabler:camera-filled" class="size-6" />
 			</button>
 			{@render switchCameraButton()}
 		{:else if status === 'recording' || status === 'paused'}
@@ -369,7 +381,7 @@
 				aria-label="Discard"
 				onclick={cancel}
 			>
-				<span class="icon-[tabler--trash] size-5"></span>
+				<Icon icon="tabler:trash" class="size-5" />
 			</button>
 			<button
 				type="button"
@@ -377,7 +389,7 @@
 				aria-label="Stop recording"
 				onclick={stop}
 			>
-				<span class="icon-[tabler--player-stop-filled] size-6"></span>
+				<Icon icon="tabler:player-stop-filled" class="size-6" />
 			</button>
 			<button
 				type="button"
@@ -385,11 +397,10 @@
 				aria-label={status === 'paused' ? 'Resume' : 'Pause'}
 				onclick={togglePause}
 			>
-				<span
-					class="{status === 'paused'
-						? 'icon-[tabler--player-play]'
-						: 'icon-[tabler--player-pause]'} size-5"
-				></span>
+				<Icon
+					icon={status === 'paused' ? 'tabler:player-play' : 'tabler:player-pause'}
+					class="size-5"
+				/>
 			</button>
 		{:else if status === 'review'}
 			<button
@@ -397,7 +408,7 @@
 				class="btn btn-gradient btn-error-container btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
 				onclick={cancel}
 			>
-				<span class="icon-[tabler--trash] size-5"></span>
+				<Icon icon="tabler:trash" class="size-5" />
 				<span class="hidden @sm/controls:inline">Discard</span>
 			</button>
 			<button
@@ -405,7 +416,7 @@
 				class="btn btn-gradient btn-secondary-container btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
 				onclick={start}
 			>
-				<span class="icon-[tabler--refresh] size-5"></span>
+				<Icon icon="tabler:refresh" class="size-5" />
 				<span class="hidden @sm/controls:inline"
 					>{kind === 'photo' ? 'Retake' : 'Record again'}</span
 				>
@@ -416,7 +427,7 @@
 				// disabled
 				title="Demonstration only"
 			>
-				<span class="icon-[tabler--send-2] size-5"></span>
+				<Icon icon="tabler:send-2" class="size-5" />
 				<span class="hidden @sm/controls:inline">Send</span>
 			</button>
 		{:else}
@@ -430,7 +441,7 @@
 				{#if status === 'requesting'}
 					<span class="loading loading-spinner"></span>
 				{:else}
-					<span class="{idleIcon[kind]} size-6"></span>
+					<Icon icon={mediaCaptureIcons[kind]} class="size-6" />
 				{/if}
 			</button>
 			{#if kind !== 'audio'}
@@ -463,7 +474,7 @@
 		</p>
 	{:else if status === 'error'}
 		<div class="alert alert-soft alert-error text-sm" role="alert">
-			<span class="icon-[tabler--alert-triangle] size-5 shrink-0"></span>
+			<Icon icon="tabler:alert-triangle" class="size-5 shrink-0" />
 			{errorMessage}
 		</div>
 	{/if}

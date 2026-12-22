@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '@iconify/svelte';
 	import { onDestroy } from 'svelte';
 
 	type SelectedFile = { id: string; file: File; previewUrl?: string };
@@ -66,10 +67,10 @@
 	};
 
 	const iconForType = (type: string) => {
-		if (type.startsWith('video/')) return 'icon-[tabler--movie]';
-		if (type.startsWith('audio/')) return 'icon-[tabler--music]';
-		if (type === 'application/pdf') return 'icon-[tabler--file-type-pdf]';
-		return 'icon-[tabler--file]';
+		if (type.startsWith('video/')) return 'tabler:movie';
+		if (type.startsWith('audio/')) return 'tabler:music';
+		if (type === 'application/pdf') return 'tabler:file-type-pdf';
+		return 'tabler:file';
 	};
 
 	onDestroy(clearFiles);
@@ -102,7 +103,7 @@
 		}}
 		onpaste={(event) => addFiles(event.clipboardData?.files)}
 	>
-		<span class="icon-[tabler--cloud-upload] text-primary size-10"></span>
+		<Icon icon="tabler:file-upload" class="text-primary size-10" />
 		<p class="text-base-content">
 			<span class="text-primar">Click to select</span>, drag and drop, or paste
 		</p>
@@ -129,14 +130,14 @@
 			<div
 				class="bg-primary/15 text-primary pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl text-lg font-semibold backdrop-blur-[2px]"
 			>
-				<span class="icon-[tabler--download] me-2 size-6"></span>Drop files here
+				<Icon icon="tabler:download" class="me-2 size-6" />Drop files here
 			</div>
 		{/if}
 	</div>
 
 	{#each errors as error (error)}
 		<p class="text-error text-sm">
-			<span class="icon-[tabler--alert-triangle] size-4 align-middle"></span>
+			<Icon icon="tabler:alert-triangle" class="size-4 align-middle" />
 			{error}
 		</p>
 	{/each}
@@ -152,7 +153,7 @@
 							class="size-10 rounded-lg object-cover"
 						/>
 					{:else}
-						<span class="{iconForType(selected.file.type)} text-primary size-10"></span>
+						<Icon icon={iconForType(selected.file.type)} class="text-primary size-10" />
 					{/if}
 					<div class="min-w-0 grow">
 						<p class="truncate text-sm font-medium">{selected.file.name}</p>
@@ -164,7 +165,7 @@
 						aria-label="Remove {selected.file.name}"
 						onclick={() => removeFile(selected.id)}
 					>
-						<span class="icon-[tabler--x] size-4"></span>
+						<Icon icon="tabler:x" class="size-4" />
 					</button>
 				</li>
 			{/each}
