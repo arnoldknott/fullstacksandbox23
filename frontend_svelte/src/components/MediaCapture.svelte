@@ -309,10 +309,10 @@
 				</div>
 			{/if}
 			{#if status === 'recording' || status === 'paused'}
-				<span class="badge badge-error absolute top-2 left-2 gap-1">
+				<span class="badge badge-info absolute top-2 left-2 gap-1 rounded-full">
 					<span class="size-2 rounded-full bg-current" class:animate-pulse={status === 'recording'}
 					></span>
-					{status === 'paused' ? 'Paused' : 'REC'} · {elapsed}
+					{status === 'paused' ? 'Paused' : 'Recording'} · {elapsed}
 				</span>
 			{/if}
 			{#if flash}
@@ -320,7 +320,7 @@
 			{/if}
 		</div>
 	{:else if status === 'review' && resultUrl}
-		<audio src={resultUrl} controls class="w-full"></audio>
+		<audio src={resultUrl} controls class="bg-base-150 text-base-content w-full"></audio>
 	{:else}
 		<div
 			class="bg-base-150 shadow-base-shadow flex h-20 items-center gap-3 rounded-xl px-3 shadow-inner"
@@ -339,19 +339,6 @@
 				>{elapsed}</span
 			>
 		</div>
-	{/if}
-
-	{#if status === 'error'}
-		<div class="alert alert-soft alert-error text-sm" role="alert">
-			<span class="icon-[tabler--alert-triangle] size-5 shrink-0"></span>
-			{errorMessage}
-		</div>
-	{/if}
-
-	{#if status === 'review' && resultFile}
-		<p class="text-base-content/60 text-xs">
-			{resultFile.name} · {(resultFile.size / 1024 / 1024).toFixed(2)} MB
-		</p>
 	{/if}
 
 	<!-- Controls -->
@@ -407,7 +394,7 @@
 		{:else if status === 'review'}
 			<button
 				type="button"
-				class="btn btn-gradient btn-error-container btn-sm sm:btn-md shadow-outline rounded-full shadow-sm"
+				class="btn btn-gradient btn-error-container btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
 				onclick={cancel}
 			>
 				<span class="icon-[tabler--trash] size-5"></span>
@@ -415,7 +402,7 @@
 			</button>
 			<button
 				type="button"
-				class="btn btn-gradient btn-secondary-container btn-sm sm:btn-md shadow-outline rounded-full shadow-sm"
+				class="btn btn-gradient btn-secondary-container btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
 				onclick={start}
 			>
 				<span class="icon-[tabler--refresh] size-5"></span>
@@ -425,8 +412,8 @@
 			</button>
 			<button
 				type="button"
-				class="btn btn-primary-container btn-gradient btn-sm sm:btn-md shadow-outline rounded-full shadow-sm"
-				disabled
+				class="btn btn-primary-container btn-gradient btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
+				// disabled
 				title="Demonstration only"
 			>
 				<span class="icon-[tabler--send-2] size-5"></span>
@@ -452,21 +439,42 @@
 		{/if}
 	</div>
 
-	<!-- Fallback for mobile: native capture opens the device's camera / recorder app -->
-	<label class="link link-primary self-center text-sm">
-		{fallback[kind].text}
-		<input
-			type="file"
-			class="hidden"
-			accept={fallback[kind].accept}
-			capture={fallback[kind].capture}
-			onchange={(event) => {
-				const file = event.currentTarget.files?.[0];
-				if (!file) return;
-				stopStream();
-				setResult(file);
-				event.currentTarget.value = '';
-			}}
-		/>
-	</label>
+	{#if status === 'idle'}
+		<!-- Fallback for mobile: native capture opens the device's camera / recorder app -->
+		<label class="link link-primary self-center text-sm">
+			{fallback[kind].text}
+			<input
+				type="file"
+				class="hidden"
+				accept={fallback[kind].accept}
+				capture={fallback[kind].capture}
+				onchange={(event) => {
+					const file = event.currentTarget.files?.[0];
+					if (!file) return;
+					stopStream();
+					setResult(file);
+					event.currentTarget.value = '';
+				}}
+			/>
+		</label>
+	{:else if status === 'review' && resultFile}
+		<p class="text-base-content/60 text-xs">
+			{resultFile.name} · {(resultFile.size / 1024 / 1024).toFixed(2)} MB
+		</p>
+	{:else if status === 'error'}
+		<div class="alert alert-soft alert-error text-sm" role="alert">
+			<span class="icon-[tabler--alert-triangle] size-5 shrink-0"></span>
+			{errorMessage}
+		</div>
+	{/if}
 </div>
+
+<style>
+	audio::-webkit-media-controls-panel {
+		background-color: var(--color-base-150);
+	}
+	audio::-webkit-media-controls-current-time-display,
+	audio::-webkit-media-controls-time-remaining-display {
+		color: var(--color-base-content);
+	}
+</style>

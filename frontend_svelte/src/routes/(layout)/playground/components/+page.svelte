@@ -1324,11 +1324,27 @@
 					<p class="label label-text">File drag and drop</p>
 					<FileDropZone accept="image/*,video/*,audio/*,.pdf" />
 				</div>
+				<div class="col-span-2">
+					<p class="label label-text">File drag and drop</p>
+					<FileDropZone accept="image/*,video/*,audio/*,.pdf" />
+				</div>
 				<div>
 					<p class="label label-text">Camera picture</p>
 					<MediaCapture kind="photo" />
 				</div>
 				<div>
+					<p class="label label-text">Audio</p>
+					<MediaCapture kind="audio" />
+				</div>
+				<div>
+					<p class="label label-text">Video</p>
+					<MediaCapture kind="video" />
+				</div>
+				<div class="col-span-2">
+					<p class="label label-text">Camera picture</p>
+					<MediaCapture kind="photo" />
+				</div>
+				<div class="col-span-2">
 					<p class="label label-text">Audio</p>
 					<MediaCapture kind="audio" />
 				</div>
