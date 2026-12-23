@@ -17,6 +17,7 @@ vi.mock('socket.io-client', () => ({
 vi.mock('$lib/contexts/sidebar.svelte', () => ({ getOnThisPageLinks: () => [] }));
 vi.mock('$lib/userInterface', () => ({
 	initDropdown: vi.fn(),
+	initOverlay: vi.fn(),
 	initTabs: vi.fn(),
 	initTooltip: vi.fn()
 }));
