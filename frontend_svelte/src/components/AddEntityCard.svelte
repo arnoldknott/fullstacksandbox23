@@ -8,7 +8,8 @@
 	import { AccessHandler, Action } from '$lib/accessHandler';
 	import { EntityType, isKebabCase } from '$lib/entities';
 	import type { SocketIO } from '$lib/socketio.svelte';
-	import type { AccessShareOption, AnyEntityExtended } from '$lib/types';
+	import { StagedFiles } from '$lib/stagedFiles.svelte';
+	import type { AccessShareOption, AnyEntityExtended, FileExtended } from '$lib/types';
 
 	import AddDataTabs from './AddDataTabs.svelte';
 
@@ -35,7 +36,8 @@
 		hidden?: boolean;
 		title?: (entity: T) => string | undefined;
 		beforeSubmit?: (entity: T) => void;
-		form: Snippet<[T, AccessShareOption[]]>;
+		// Files additionally receive their staged local files:
+		form: Snippet<[T, AccessShareOption[], StagedFiles | undefined]>;
 		existing?: Snippet;
 	} = $props();
 
@@ -56,39 +58,111 @@
 	);
 	let bulk = $derived(entityType !== EntityType.PRESENTATION && entityType !== EntityType.FILE);
 	let validationError = $state('');
+	let uploading = $state(false);
+	let staged = $derived(
+		entityType === EntityType.FILE
+			? new StagedFiles(isNew ? undefined : () => entity as FileExtended | undefined)
+			: undefined
+	);
 
-	const submit = () => {
-		if (!entity) return;
+	const validationMessage = (categories: (string | null | undefined)[], label?: string) => {
+		if (categories.some((category) => category && !isKebabCase(category))) {
+			return 'Category must contain only lowercase letters, digits and hyphens.';
+		}
+		if (label !== undefined && !isKebabCase(label)) {
+			return 'Label must contain only lowercase letters, digits and hyphens.';
+		}
+		return '';
+	};
+
+	const submitFiles = async (file: FileExtended, files: StagedFiles) => {
 		validationError = '';
-		const targets = isNew && bulk ? [...socketio.pendingEntities] : [entity];
-		const hasCategory =
-			entityType === EntityType.TEXT ||
-			entityType === EntityType.NUMBER ||
-			entityType === EntityType.FILE;
-		if (
-			entityType === EntityType.FILE &&
-			targets.some(
-				(target) =>
-					!('name' in target) || typeof target.name !== 'string' || target.name.trim().length === 0
-			)
-		) {
+		const items = isNew ? files.items.filter((item) => item.file) : files.items;
+		if (isNew && items.length === 0) {
+			validationError = 'Add at least one file.';
+			return;
+		}
+		if (items.some((item) => item.name.trim().length === 0)) {
 			validationError = 'File name is required.';
 			return;
 		}
-		if (
-			hasCategory &&
-			targets.some(
-				(target) => 'category' in target && target.category && !isKebabCase(target.category)
-			)
-		) {
-			validationError = 'Category must contain only lowercase letters, digits and hyphens.';
-			return;
-		}
 		const label = isNew && parentId ? labelPending || undefined : undefined;
-		if (label !== undefined && !isKebabCase(label)) {
-			validationError = 'Label must contain only lowercase letters, digits and hyphens.';
+		validationError = validationMessage(
+			[file.category, ...items.map((item) => item.category)],
+			label
+		);
+		if (validationError) return;
+		if (label !== undefined && items.length > 1) {
+			validationError = 'Create one resource at a time when assigning a parent-specific label.';
 			return;
 		}
+		if (file.category === '') file.category = null;
+		beforeSubmit?.(entity as T);
+		uploading = true;
+		try {
+			if (!isNew) {
+				socketio.submitEntity(entity as T);
+				if (items[0]?.file && !(await files.replace(items[0]))) {
+					validationError = 'The file content could not be replaced.';
+				}
+				return;
+			}
+			const inherit = parentId ? inheritPending : false;
+			const pendingPolicies = socketio.accessPolicies[file.id] ?? [];
+			const results = await Promise.all(
+				items.map(async (item) => {
+					const created = await files.create(item, {
+						category: file.category,
+						language: file.language,
+						parentId,
+						inherit,
+						label
+					});
+					// REST uploads cannot carry the pending shares, so apply them afterwards:
+					if (created) {
+						for (const { identity_id, action, public: isPublic } of pendingPolicies) {
+							socketio.shareEntity({
+								resource_id: created.id,
+								identity_id,
+								action,
+								public: isPublic
+							});
+						}
+					}
+					return created;
+				})
+			);
+			if (results.some((created) => !created)) {
+				validationError = 'Some files could not be uploaded. Retry or remove them.';
+				return;
+			}
+			socketio.deleteEntity(file.id);
+			delete socketio.accessPolicies[file.id];
+			socketio.createPending();
+			labelPending = '';
+			hidden = true;
+		} finally {
+			uploading = false;
+		}
+	};
+
+	const submit = () => {
+		if (!entity) return;
+		if (staged) {
+			submitFiles(entity as FileExtended, staged);
+			return;
+		}
+		validationError = '';
+		const targets = isNew && bulk ? [...socketio.pendingEntities] : [entity];
+		const hasCategory = entityType === EntityType.TEXT || entityType === EntityType.NUMBER;
+		const label = isNew && parentId ? labelPending || undefined : undefined;
+		validationError = validationMessage(
+			hasCategory
+				? targets.map((target) => ('category' in target ? target.category : undefined))
+				: [],
+			label
+		);
+		if (validationError) return;
 		if (label !== undefined && targets.length > 1) {
 			validationError = 'Create one resource at a time when assigning a parent-specific label.';
 			return;
@@ -129,10 +203,10 @@
 	>
 		{#if parentId}
 			<AddDataTabs {entityType} {existing}>
-				{@render form(entity, shareOptions)}
+				{@render form(entity, shareOptions, staged)}
 			</AddDataTabs>
 		{:else}
-			{@render form(entity, shareOptions)}
+			{@render form(entity, shareOptions, staged)}
 		{/if}
 		{#snippet footer()}
 			{#if validationError}
@@ -157,6 +231,7 @@
 				<button
 					class="btn btn-primary-container btn-gradient shadow-outline rounded-full shadow"
 					aria-label={`Save ${entityType}`}
+					disabled={uploading}
 					onclick={submit}><span class="icon-[tabler--send-2] size-5"></span>Save</button
 				>
 			</div>

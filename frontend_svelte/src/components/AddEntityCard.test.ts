@@ -1,14 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { Action } from '$lib/accessHandler';
 import { EntityType } from '$lib/entities';
 import { SocketIO } from '$lib/socketio.svelte';
+import type { StagedFiles } from '$lib/stagedFiles.svelte';
 import type { AccessShareOption, AnyEntityExtended, FileExtended, TextExtended } from '$lib/types';
 
+import { stubXMLHttpRequest } from '../test/mocks/xmlHttpRequest';
 import AddEntityCard from './AddEntityCard.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -25,12 +27,17 @@ vi.mock('$lib/socketio.svelte', () => ({
 		submitBulk = vi.fn();
 		createPending = vi.fn();
 		deleteEntity = vi.fn();
+		shareEntity = vi.fn();
 	}
 }));
 
-const form = createRawSnippet<[AnyEntityExtended, AccessShareOption[]]>(() => ({
-	render: () => '<p>Text form</p>'
-}));
+let staged: StagedFiles | undefined;
+const form = createRawSnippet<[AnyEntityExtended, AccessShareOption[], StagedFiles | undefined]>(
+	(_entity, _shareOptions, getStaged) => {
+		staged = getStaged();
+		return { render: () => '<p>Text form</p>' };
+	}
+);
 
 describe('AddEntityCard delete action', () => {
 	test('redirects to the File setup page after requesting deletion', async () => {
@@ -68,23 +75,99 @@ describe('AddEntityCard delete action', () => {
 	);
 });
 
-describe('AddEntityCard validation', () => {
-	test('blocks blank file names and saves after the name is corrected', async () => {
+describe('AddEntityCard File uploads', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	test('requires content and a file name before uploading', async () => {
+		const requests = stubXMLHttpRequest();
 		const socketio = new SocketIO<FileExtended>({});
-		const file = socketio.pendingEntities[0] as FileExtended;
-		file.name = '  ';
 		render(AddEntityCard, { socketio, entityType: EntityType.FILE, form });
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
-		expect(screen.getByRole('alert')).toHaveTextContent('File name is required.');
-		expect(socketio.submitEntity).not.toHaveBeenCalled();
-		expect(socketio.submitBulk).not.toHaveBeenCalled();
+		expect(screen.getByRole('alert')).toHaveTextContent('Add at least one file.');
 
-		file.name = 'report.pdf';
+		staged!.files = [new File(['x'], 'notes.txt')];
+		staged!.items[0].name = '  ';
 		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
-		expect(socketio.submitEntity).toHaveBeenCalledWith(file, undefined, false);
+		expect(screen.getByRole('alert')).toHaveTextContent('File name is required.');
+		expect(requests).toHaveLength(0);
+		expect(socketio.submitEntity).not.toHaveBeenCalled();
 	});
 
+	test('uploads each staged file over REST, applies pending shares and resets the draft', async () => {
+		const requests = stubXMLHttpRequest();
+		const socketio = new SocketIO<FileExtended>({});
+		const draft = socketio.pendingEntities[0] as FileExtended;
+		draft.category = 'shared';
+		socketio.accessPolicies[draft.id] = [
+			{ resource_id: draft.id, identity_id: 'team-1', action: Action.READ }
+		];
+		render(AddEntityCard, { socketio, entityType: EntityType.FILE, form });
+		staged!.files = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')];
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
+		expect(screen.getByRole('button', { name: 'Save file' })).toBeDisabled();
+		expect(requests.map(({ url }) => url)).toEqual([
+			'/api/files?name=a.txt&category=shared',
+			'/api/files?name=b.txt&category=shared'
+		]);
+		requests[0].respond(201, { id: 'file-a' });
+		requests[1].respond(201, { id: 'file-b' });
+
+		await vi.waitFor(() => expect(socketio.createPending).toHaveBeenCalledOnce());
+		expect(socketio.submitEntity).not.toHaveBeenCalled();
+		for (const id of ['file-a', 'file-b']) {
+			expect(socketio.shareEntity).toHaveBeenCalledWith({
+				resource_id: id,
+				identity_id: 'team-1',
+				action: Action.READ,
+				public: undefined
+			});
+		}
+		expect(socketio.deleteEntity).toHaveBeenCalledWith(draft.id);
+		expect(staged!.items).toEqual([]);
+	});
+
+	test('keeps the draft open when an upload fails', async () => {
+		const requests = stubXMLHttpRequest();
+		const socketio = new SocketIO<FileExtended>({});
+		render(AddEntityCard, { socketio, entityType: EntityType.FILE, form });
+		staged!.files = [new File(['a'], 'a.txt')];
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
+		requests[0].respond(500, 'Server error');
+
+		expect(await screen.findByRole('alert')).toHaveTextContent('Some files could not be uploaded');
+		expect(socketio.createPending).not.toHaveBeenCalled();
+		expect(staged!.items[0].status).toBe('error');
+	});
+
+	test('saves metadata over Socket.IO and replaces the stored content', async () => {
+		const requests = stubXMLHttpRequest();
+		const socketio = new SocketIO<FileExtended>({});
+		const file: FileExtended = {
+			id: '6f1c1a4e-2b1d-4f5a-9b7c-1d2e3f4a5b6c',
+			name: 'photo.jpg',
+			media_type: 'image/jpeg',
+			size: 1,
+			category: null,
+			language: null
+		};
+		socketio.entities.push(file);
+		render(AddEntityCard, { socketio, entityType: EntityType.FILE, entityId: file.id, form });
+		staged!.files = [new File(['video'], 'video.webm', { type: 'video/webm' })];
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
+		expect(socketio.submitEntity).toHaveBeenCalledWith(file);
+		expect(file.name).toBe('video.webm');
+		expect(requests[0].method).toBe('PUT');
+		expect(requests[0].url).toBe(`/api/files/${file.id}/content`);
+		requests[0].respond(200, { ...file, media_type: 'video/webm' });
+		await vi.waitFor(() => expect(staged!.items[0].file).toBeUndefined());
+	});
+});
+
+describe('AddEntityCard validation', () => {
 	test('blocks invalid category saves without clearing the pending entity and allows correction', async () => {
 		const socketio = new SocketIO<TextExtended>({});
 		socketio.pendingEntities[0].category = 'Bad';

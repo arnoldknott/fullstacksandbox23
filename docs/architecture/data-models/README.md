@@ -237,12 +237,20 @@ standalone creation becomes the default for all resources and the
 `allow_standalone` option of [BaseCRUD](../../../backend/src/crud/base.py) is
 phased out; new resources enable it. File bytes are uploaded through REST only;
 Socket.IO carries File metadata and hierarchy notifications, never file bytes.
-The protected `/file/setup` and `/file/setup/[id]` pages list and manage File
-metadata. They edit the display name and category, and show the stored language
-and server-managed media type and size without uploading or downloading bytes.
-The File source tabs add local selections and completed captures to one list
-with previews for supported file types. Leaving a capture tab stops its camera
-or microphone and discards any unfinished recording. Save stores only metadata.
+The protected `/file/setup` and `/file/setup/[id]` pages manage Files. The File
+source tabs add local selections and completed captures to one staged list with
+previews for supported file types. Leaving a capture tab stops its camera or
+microphone and discards any unfinished recording. In the staged list, each file
+can be renamed and, on the overview, given its own category; the form's category
+prefills every file, and a category edited on a file, including an emptied one,
+overrides it. Save uploads each staged file as a separate File
+through the SvelteKit `/api/files` proxy, with per-file progress reported by
+`XMLHttpRequest`, then applies the draft's pending shares to every created File.
+On the detail page the list holds the stored File; one new upload or capture
+replaces its content through `PUT /api/files/[id]/content` (the media type may
+change), while name and category are saved over Socket.IO. Stored images, audio
+and video are previewed from the content endpoint; stored PDFs, which the
+backend serves as downloads, are previewed from an in-memory copy.
 The File overview defaults to Table; Preview, Grid, and List are placeholders.
 The setup forms do not set a language for new files or change an existing language.
 The shared setup card shows Delete only when the current user has Own access

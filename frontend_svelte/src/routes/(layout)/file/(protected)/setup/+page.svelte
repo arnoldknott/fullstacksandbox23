@@ -63,8 +63,10 @@
 {#if socketio}
 	{@const files = socketio}
 	<AddEntityCard socketio={files} entityType={EntityType.FILE} bind:hidden={hideNewFile}>
-		{#snippet form(file, shareOptions)}
-			<FileForm {file} {shareOptions} socketio={files} />
+		{#snippet form(file, shareOptions, staged)}
+			{#if staged}
+				<FileForm {file} {shareOptions} socketio={files} {staged} />
+			{/if}
 		{/snippet}
 	</AddEntityCard>
 {/if}

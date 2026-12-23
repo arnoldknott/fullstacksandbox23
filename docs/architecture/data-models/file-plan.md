@@ -266,6 +266,11 @@ Detect once on upload and again when bytes are replaced. Renaming `name` does no
 change the detected media type. Treat unexpected detector failures as explicit
 operational errors, distinct from an unidentified format.
 
+libmagic reports every WebM file as `video/webm`. When the detection sample holds
+the complete WebM track list and it contains only audio tracks, the backend stores
+`audio/webm` instead, which matches browser audio recordings. Otherwise, including
+when the track list is not inside the sample, `video/webm` stays.
+
 Accepted risk: libmagic parses uploaded bytes inside the API process. It only
 reads signature bytes; keep the package updated.
 

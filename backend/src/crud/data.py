@@ -26,6 +26,89 @@ DETECTION_SAMPLE_SIZE = 8192
 REPLACE_RETRIES = 3
 REPLACE_RETRY_DELAY = 0.1
 
+# Extensible Binary Meta Language (EBML) element identifiers used by WebM:
+EBML_SEGMENT = 0x18538067
+EBML_TRACKS = 0x1654AE6B
+EBML_TRACK_ENTRY = 0xAE
+EBML_TRACK_TYPE = 0x83
+EBML_CLUSTER = 0x1F43B675
+WEBM_VIDEO_TRACK = 1
+WEBM_AUDIO_TRACK = 2
+
+
+def _read_ebml_number(data: bytes, offset: int, keep_marker: bool) -> tuple[int, int]:
+    """Reads an EBML variable-length number; returns (value, next offset)."""
+    if offset >= len(data) or data[offset] == 0:
+        raise ValueError("Invalid or truncated EBML number.")
+    length = 8 - data[offset].bit_length() + 1
+    if offset + length > len(data):
+        raise ValueError("Truncated EBML number.")
+    value = int.from_bytes(data[offset : offset + length], "big")
+    if not keep_marker:
+        value &= (1 << (7 * length)) - 1
+        if value == (1 << (7 * length)) - 1:
+            value = -1  # unknown size
+    return value, offset + length
+
+
+def _ebml_children(data: bytes, start: int, end: int):
+    """Yields (element id, payload start, payload end) for the elements in a range."""
+    offset = start
+    while offset < end:
+        element_id, offset = _read_ebml_number(data, offset, keep_marker=True)
+        size, offset = _read_ebml_number(data, offset, keep_marker=False)
+        payload_end = end if size < 0 else offset + size
+        yield element_id, offset, payload_end
+        offset = payload_end
+
+
+def _track_types(sample: bytes, start: int, end: int) -> set[int]:
+    types: set[int] = set()
+    for entry_id, entry_start, entry_end in _ebml_children(sample, start, end):
+        if entry_id != EBML_TRACK_ENTRY:
+            continue
+        for child_id, child_start, child_end in _ebml_children(
+            sample, entry_start, min(entry_end, end)
+        ):
+            if child_id == EBML_TRACK_TYPE:
+                types.add(int.from_bytes(sample[child_start:child_end], "big"))
+    return types
+
+
+def _webm_track_types(sample: bytes) -> set[int] | None:
+    """
+    Returns the track types of a WebM sample, or None if the complete track list
+    is not inside the sample.
+    """
+    try:
+        for element_id, start, end in _ebml_children(sample, 0, len(sample)):
+            if element_id != EBML_SEGMENT:
+                continue
+            segment_end = min(end, len(sample))
+            for child_id, child_start, child_end in _ebml_children(
+                sample, start, segment_end
+            ):
+                if child_id == EBML_CLUSTER:
+                    return None
+                if child_id == EBML_TRACKS:
+                    if child_end > len(sample):
+                        return None
+                    return _track_types(sample, child_start, child_end)
+            return None
+    except ValueError:
+        return None
+    return None
+
+
+def _refine_webm_media_type(media_type: str, sample: bytes) -> str:
+    """libmagic reports every WebM as video; audio-only recordings become audio/webm."""
+    if media_type != "video/webm":
+        return media_type
+    types = _webm_track_types(sample)
+    if types and WEBM_VIDEO_TRACK not in types and WEBM_AUDIO_TRACK in types:
+        return "audio/webm"
+    return media_type
+
 
 class DataCRUD(BaseCRUD):
     async def update(self, current_user, object_id, new):
@@ -264,7 +347,7 @@ class FileCRUD(DataCRUD):
             raise HTTPException(
                 status_code=500, detail="File media-type detection failed."
             ) from error
-        return detected or "application/octet-stream"
+        return _refine_webm_media_type(detected or "application/octet-stream", sample)
 
     async def _require_write_access(self, file_id: UUID, current_user: CurrentUserData):
         statement = select(File).where(col(File.id) == file_id)

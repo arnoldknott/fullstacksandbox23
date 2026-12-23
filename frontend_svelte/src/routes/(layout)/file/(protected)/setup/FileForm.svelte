@@ -8,20 +8,24 @@
 	import { Action } from '$lib/accessHandler';
 	import { isKebabCase } from '$lib/entities';
 	import type { SocketIO } from '$lib/socketio.svelte';
+	import type { StagedFiles } from '$lib/stagedFiles.svelte';
 	import type { AccessShareOption, FileExtended } from '$lib/types';
 
 	let {
 		file,
 		shareOptions,
-		socketio
+		socketio,
+		staged
 	}: {
 		file: FileExtended;
 		shareOptions: AccessShareOption[];
 		socketio: SocketIO<FileExtended>;
+		staged: StagedFiles;
 	} = $props();
 
 	const formId = $props.id();
-	let files = $state<File[]>([]);
+	// Matches the frontend server's BODY_SIZE_LIMIT of 2G:
+	const maxSizeMegaBytes = 2048;
 
 	const fileTabs: TabDefinition[] = [
 		{
@@ -55,28 +59,37 @@
 	);
 </script>
 
-{#snippet uploadBody()}<FileDropZone bind:files />{/snippet}
-{#snippet audioBody()}<MediaCapture mediaType="audio" bind:files />{/snippet}
-{#snippet pictureBody()}<MediaCapture mediaType="photo" bind:files />{/snippet}
-{#snippet videoBody()}<MediaCapture mediaType="video" bind:files />{/snippet}
+{#snippet uploadBody()}
+	<FileDropZone bind:files={staged.files} multiple={!staged.single} {maxSizeMegaBytes} />
+{/snippet}
+{#snippet audioBody()}<MediaCapture mediaType="audio" bind:files={staged.files} />{/snippet}
+{#snippet pictureBody()}<MediaCapture mediaType="photo" bind:files={staged.files} />{/snippet}
+{#snippet videoBody()}<MediaCapture mediaType="video" bind:files={staged.files} />{/snippet}
 <div class="grid gap-x-6 lg:grid-cols-2">
 	<div class="min-w-0">
-		<FormElement title="File" mandatory>
+		<FormElement title={staged.single ? 'File content' : 'Files'}>
 			<Tabs content={fileTabs} />
-			<FileList bind:files />
+			<FileList {staged} editable sharedCategory={file.category} />
 			<p class="text-base-content/60 mt-2 text-sm">
-				Selected or captured files stay in this browser. Save stores metadata only.
+				{staged.single
+					? 'A new upload or capture replaces the stored content when you save.'
+					: 'Each file is uploaded as a separate File when you save.'}
 			</p>
 		</FormElement>
-		<FormElement title="File name">
-			<div class="input-filled input-primary w-full">
-				<input id={`${formId}-name`} class="input" bind:value={file.name} required />
-				<label class="input-filled-label" for={`${formId}-name`}>File name</label>
+		<FormElement title="Language">
+			<div class="label">
+				<span class="icon-[fluent-color--warning-24] size-4"></span>
+				Language selection is not implemented yet. New files have no language by default.
 			</div>
 		</FormElement>
+	</div>
+	<div class="min-w-0">
 		<FormElement title="Category">
 			{#snippet description()}
-				Optional. Use lowercase letters, digits and hyphens only.
+				Enables grouping of several data under one category.Use lowercase letters, digits and
+				hyphens only.{staged.single
+					? ''
+					: ' Prefills every file; a category edited on a file overrides it.'}
 			{/snippet}
 			<div class="input-filled input-secondary w-full">
 				<input
@@ -88,26 +101,20 @@
 				<label class="input-filled-label" for={`${formId}-category`}>Category</label>
 			</div>
 		</FormElement>
-		<FormElement title="Language">
-			<div class="label">
-				<span class="icon-[fluent-color--warning-24] size-4"></span>
-				Language selection is not implemented yet. New files have no language by default.
-			</div>
-		</FormElement>
+		{#if canShare}
+			<FormElement title="Access">
+				<ul class="bg-base-150 shadow-base-shadow overflow-y-auto rounded-lg p-2 shadow-inner">
+					{#each shareOptions as shareOption, i (i)}
+						<ShareItem
+							resourceId={file.id}
+							{shareOption}
+							{socketio}
+							actions={[Action.OWN, Action.WRITE, Action.CONNECT, Action.READ, undefined]}
+							wide
+						/>
+					{/each}
+				</ul>
+			</FormElement>
+		{/if}
 	</div>
-	{#if canShare}
-		<FormElement title="Access">
-			<ul class="bg-base-150 shadow-base-shadow overflow-y-auto rounded-lg p-2 shadow-inner">
-				{#each shareOptions as shareOption, i (i)}
-					<ShareItem
-						resourceId={file.id}
-						{shareOption}
-						{socketio}
-						actions={[Action.OWN, Action.WRITE, Action.CONNECT, Action.READ, undefined]}
-						wide
-					/>
-				{/each}
-			</ul>
-		</FormElement>
-	{/if}
 </div>

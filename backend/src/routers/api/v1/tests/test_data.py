@@ -853,6 +853,60 @@ async def test_file_rest_streaming_ranges_and_hierarchy(
         await async_client.delete(f"/api/v1/link/{link_id}")
 
 
+def _ebml_element(element_id: bytes, payload: bytes) -> bytes:
+    return element_id + bytes([0x80 | len(payload)]) + payload
+
+
+def _webm(track_types: list[int]) -> bytes:
+    header = _ebml_element(
+        b"\x1a\x45\xdf\xa3",
+        _ebml_element(b"\x42\x86", b"\x01") + _ebml_element(b"\x42\x82", b"webm"),
+    )
+    tracks = _ebml_element(
+        b"\x16\x54\xae\x6b",
+        b"".join(
+            _ebml_element(
+                b"\xae",
+                _ebml_element(b"\xd7", bytes([number]))
+                + _ebml_element(b"\x83", bytes([track_type])),
+            )
+            for number, track_type in enumerate(track_types, start=1)
+        ),
+    )
+    info = _ebml_element(b"\x15\x49\xa9\x66", _ebml_element(b"\x2a\xd7\xb1", b"\x0f"))
+    # Browser recorders write the Segment with an unknown size:
+    segment = b"\x18\x53\x80\x67\x01\xff\xff\xff\xff\xff\xff\xff" + info + tracks
+    return header + segment + b"\x1f\x43\xb6\x75\x01\xff\xff\xff\xff\xff\xff\xff"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True
+)
+@pytest.mark.parametrize(
+    "track_types, media_type",
+    [([2], "audio/webm"), ([1], "video/webm"), ([1, 2], "video/webm")],
+)
+async def test_file_webm_media_type_follows_tracks(
+    async_client, app_override_provide_http_token_payload, track_types, media_type
+):
+    created = await async_client.post(
+        "/api/v1/file?name=recording.webm", content=_webm(track_types)
+    )
+    assert created.status_code == 201, created.text
+    file_id = created.json()["id"]
+    try:
+        assert created.json()["media_type"] == media_type
+        replaced = await async_client.put(
+            f"/api/v1/file/{file_id}/content", content=_webm([2])
+        )
+        assert replaced.status_code == 200, replaced.text
+        assert replaced.json()["media_type"] == "audio/webm"
+    finally:
+        deleted = await async_client.delete(f"/api/v1/file/{file_id}")
+        assert deleted.status_code == 200, deleted.text
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     "mocked_provide_http_token_payload", [token_admin_read_write], indirect=True

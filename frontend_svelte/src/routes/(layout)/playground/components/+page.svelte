@@ -23,6 +23,7 @@
 	import { type ArtificialIntelligenceConfig, Model } from '$lib/artificialIntelligence';
 	import { createHeatMapColors } from '$lib/heatMapColors.svelte';
 	import { SocketIO } from '$lib/socketio.svelte';
+	import { StagedFiles } from '$lib/stagedFiles.svelte';
 	import { type ColorConfig, Variant } from '$lib/theming';
 	import type { AccessShareOption } from '$lib/types';
 	import {
@@ -473,16 +474,16 @@
 
 	// for drawers:
 	let drawerMode: 'copy' | 'link' = $state('copy');
-	const demoFiles = $state({
-		upload: [] as File[],
-		wideUpload: [] as File[],
-		photo: [] as File[],
-		audio: [] as File[],
-		video: [] as File[],
-		widePhoto: [] as File[],
-		wideAudio: [] as File[],
-		wideVideo: [] as File[]
-	});
+	const demoFiles = {
+		upload: new StagedFiles(),
+		wideUpload: new StagedFiles(),
+		photo: new StagedFiles(),
+		audio: new StagedFiles(),
+		video: new StagedFiles(),
+		widePhoto: new StagedFiles(),
+		wideAudio: new StagedFiles(),
+		wideVideo: new StagedFiles()
+	};
 </script>
 
 {#snippet paneTile(color: string, content: string)}
@@ -1333,43 +1334,46 @@
 				</div>
 				<div>
 					<p class="label label-text">File drag and drop</p>
-					<FileDropZone accept="image/*,video/*,audio/*,.pdf" bind:files={demoFiles.upload} />
-					<FileList bind:files={demoFiles.upload} />
+					<FileDropZone accept="image/*,video/*,audio/*,.pdf" bind:files={demoFiles.upload.files} />
+					<FileList staged={demoFiles.upload} />
 				</div>
 				<div class="col-span-2">
 					<p class="label label-text">File drag and drop</p>
-					<FileDropZone accept="image/*,video/*,audio/*,.pdf" bind:files={demoFiles.wideUpload} />
-					<FileList bind:files={demoFiles.wideUpload} />
+					<FileDropZone
+						accept="image/*,video/*,audio/*,.pdf"
+						bind:files={demoFiles.wideUpload.files}
+					/>
+					<FileList staged={demoFiles.wideUpload} />
 				</div>
 				<div>
 					<p class="label label-text">Camera picture</p>
-					<MediaCapture mediaType="photo" bind:files={demoFiles.photo} />
-					<FileList bind:files={demoFiles.photo} />
+					<MediaCapture mediaType="photo" bind:files={demoFiles.photo.files} />
+					<FileList staged={demoFiles.photo} />
 				</div>
 				<div>
 					<p class="label label-text">Audio</p>
-					<MediaCapture mediaType="audio" bind:files={demoFiles.audio} />
-					<FileList bind:files={demoFiles.audio} />
+					<MediaCapture mediaType="audio" bind:files={demoFiles.audio.files} />
+					<FileList staged={demoFiles.audio} />
 				</div>
 				<div>
 					<p class="label label-text">Video</p>
-					<MediaCapture mediaType="video" bind:files={demoFiles.video} />
-					<FileList bind:files={demoFiles.video} />
+					<MediaCapture mediaType="video" bind:files={demoFiles.video.files} />
+					<FileList staged={demoFiles.video} />
 				</div>
 				<div class="col-span-2">
 					<p class="label label-text">Camera picture</p>
-					<MediaCapture mediaType="photo" bind:files={demoFiles.widePhoto} />
-					<FileList bind:files={demoFiles.widePhoto} />
+					<MediaCapture mediaType="photo" bind:files={demoFiles.widePhoto.files} />
+					<FileList staged={demoFiles.widePhoto} />
 				</div>
 				<div class="col-span-2">
 					<p class="label label-text">Audio</p>
-					<MediaCapture mediaType="audio" bind:files={demoFiles.wideAudio} />
-					<FileList bind:files={demoFiles.wideAudio} />
+					<MediaCapture mediaType="audio" bind:files={demoFiles.wideAudio.files} />
+					<FileList staged={demoFiles.wideAudio} />
 				</div>
 				<div class="col-span-2">
 					<p class="label label-text">Video</p>
-					<MediaCapture mediaType="video" bind:files={demoFiles.wideVideo} />
-					<FileList bind:files={demoFiles.wideVideo} />
+					<MediaCapture mediaType="video" bind:files={demoFiles.wideVideo.files} />
+					<FileList staged={demoFiles.wideVideo} />
 				</div>
 			</div>
 		</Card>

@@ -2,11 +2,12 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { SocketIO } from '$lib/socketio.svelte';
+import { StagedFiles } from '$lib/stagedFiles.svelte';
 import type { FileExtended } from '$lib/types';
 
 import FileForm from './FileForm.svelte';
 
-vi.mock('$lib/userInterface', () => ({ initTooltip: vi.fn() }));
+vi.mock('$lib/userInterface', () => ({ initTooltip: vi.fn(), initTabs: vi.fn() }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -19,7 +20,12 @@ const renderForm = () => {
 		category: null,
 		language: null
 	});
-	return render(FileForm, { file, shareOptions: [], socketio: {} as SocketIO<FileExtended> });
+	return render(FileForm, {
+		file,
+		shareOptions: [],
+		socketio: {} as SocketIO<FileExtended>,
+		staged: new StagedFiles()
+	});
 };
 
 test('opens the upload drop zone by default and switches to the matching capture controls', async () => {

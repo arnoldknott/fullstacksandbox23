@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '@iconify/svelte';
 	import { onMount } from 'svelte';
 
 	import { resolve } from '$app/paths';
@@ -83,6 +84,14 @@
 				<dd>{file.language ?? 'Not set'}</dd>
 			</div>
 		</dl>
+		<a
+			href={resolve('/api/files/[fileId]/content', { fileId: file.id })}
+			download={file.name}
+			class="btn btn-secondary-container btn-gradient shadow-outline mt-4 rounded-full shadow"
+		>
+			<Icon icon="tabler:download" class="size-5" />
+			Download
+		</a>
 	</Card>
 	{#if socketio && canEdit}
 		{@const files = socketio}
@@ -92,8 +101,10 @@
 			entityId={file.id}
 			title={() => 'Edit file metadata'}
 		>
-			{#snippet form(entity, shareOptions)}
-				<FileForm file={entity} {shareOptions} socketio={files} />
+			{#snippet form(entity, shareOptions, staged)}
+				{#if staged}
+					<FileForm file={entity} {shareOptions} socketio={files} {staged} />
+				{/if}
 			{/snippet}
 		</AddEntityCard>
 	{/if}
