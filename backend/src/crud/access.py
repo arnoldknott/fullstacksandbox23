@@ -115,9 +115,7 @@ class AccessPolicyCRUD:
         if not public or action not in (Action.write, Action.own):
             return
         result = await self._session().exec(
-            select(IdentifierTypeLink.type).where(
-                IdentifierTypeLink.id == resource_id
-            )
+            select(IdentifierTypeLink.type).where(IdentifierTypeLink.id == resource_id)
         )
         if result.one_or_none() == ResourceType.file.value:
             raise HTTPException(
