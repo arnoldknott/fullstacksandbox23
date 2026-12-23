@@ -1,6 +1,6 @@
 # Data user interface
 
-This page describes how the [frontend_svelte](../../frontend_svelte/) app presents and edits data entities. The data model and the REST and Socket.IO contracts are described in the [data-model architecture](../architecture/data-models/README.md).
+This page describes how the [frontend_svelte](../../../frontend_svelte/) app presents and edits data entities. The data model and the REST and Socket.IO contracts are described in the [data-model architecture](../../architecture/data-models/README.md).
 
 ## Common patterns
 
@@ -8,7 +8,7 @@ These patterns are shared, or are meant to be shared, by all entity types.
 
 ### Action buttons
 
-`ActionButton` is the single source of the action button look. It renders one button of a kind (`preview`, `edit`, `connect`, `share`, `delete`) with its icon, accessible name and colour. Its `position` (`single`, `first`, `middle`, `last`) rounds the outer corners of a joined row, and `positionOf(index, count)` computes it. All other button attributes, such as `onclick` or `disabled`, pass through.
+`ActionButton` is the single source of the action button look. It renders one button of a kind (`preview`, `edit`, `connect`, `disconnect`, `reorder`, `share`, `inherit`, `inherited`, `delete`) with its icon, accessible name and colour. A toggling action uses a pair of kinds, such as `connect`/`disconnect` or `inherit`/`inherited`. Its `position` (`single`, `first`, `middle`, `last`) rounds the outer corners of a joined row, and `positionOf(index, count)` computes it. Its `size` is `small` (default, `btn-sm`), `medium` (`btn-md`) or `large` (`btn-lg`). All other button attributes, such as `onclick` or `disabled`, pass through.
 
 - `ActionButtons` builds a row of `ActionButton`s from the user's access right on a stored entity: Edit with Own or Write access (when the entity type has a setup page), Connect with Own, Write or Connect access, Share and Delete with Own access. It owns the share menu, the connect dialog and the Socket.IO delete.
 - Components without stored access rights, such as the staged `FileList`, place `ActionButton`s directly inside a `join` row and wire their own callbacks.
@@ -21,7 +21,7 @@ The shared setup card (`AddEntityCard`) shows Delete only when the user has Own 
 
 ### Category badge
 
-`CategoryBadge` shows the category of one item and opens an inline input on click. Enter or leaving the field saves, Escape cancels. The input is drawn inside the same badge with a secondary border, so the badge keeps its height and the surrounding layout does not move.
+`CategoryBadge` shows the category of one item and opens an inline input on click. Enter or leaving the field saves, Escape cancels. The input is drawn inside the same badge with a secondary border, so the badge keeps its height and the surrounding layout does not move. Its `size` is `small` (`badge-sm`), `medium` (`badge-md`) or `large` (default, `badge-lg`). In narrow places the displayed value is truncated with an ellipsis.
 
 | State | Look |
 | --- | --- |
@@ -29,9 +29,9 @@ The shared setup card (`AddEntityCard`) shows Delete only when the user has Own 
 | No category | dashed outline badge, "Add category" |
 | Not kebab-case | `badge-error`, "(invalid)" in its accessible name; the input sets `aria-invalid` while typing |
 
-When a form has a shared category, every item without its own category shows the shared value, with the same look. Editing an item gives it its own category, which no longer follows the shared one; to have none, the user clears the text. There is no reset or remove button. With `alwaysEditing`, the badge is a permanent input that writes every keystroke; the form's shared category uses it with the placeholder "Add category to all". Categories are validated with the shared [`isKebabCase`](../../frontend_svelte/src/lib/entities.ts) helper; invalid values block saving, and empty optional categories are sent as null.
+When a form has a shared category, every item without its own category shows the shared value, with the same look. Editing an item gives it its own category, which no longer follows the shared one; to have none, the user clears the text. There is no reset or remove button. With `alwaysEditing`, the badge is a permanent input that writes every keystroke; the form's shared category uses it with the placeholder "Add category to all". Categories are validated with the shared [`isKebabCase`](../../../frontend_svelte/src/lib/entities.ts) helper; invalid values block saving, and empty optional categories are sent as null.
 
-Only the File setup uses `CategoryBadge` so far.
+The File setup uses `CategoryBadge`; the [connection dialog](./connection-dialog.md) shows it read-only on its tiles.
 
 ### Label badge
 
@@ -39,7 +39,7 @@ A label is the name of a child within one parent. It belongs to the parent–chi
 
 The planned label badge is a neutral, square-cornered badge with a tag icon, so it looks different from the rounded category badge. It gets its own place in a row, because label and category are unrelated.
 
-**TBD:** A parent-link editor for setting the label of each parent–child relationship when linking or copying existing resources. The design and placement are not decided.
+The [connection dialog](./connection-dialog.md) edits the label and the access inheritance of each parent–child relationship on its connection line. **TBD:** Setting the label when copying existing resources.
 
 ## Presentation
 
@@ -74,7 +74,7 @@ The source tabs (Upload, Audio, Picture, Video) add local selections and complet
 - `ActionButton`s on the right: Edit renames the file inline (Enter keeps the new name, Escape restores the old one). Connect opens a dialog for the file's own connections; it appears for each of several new files when the user may connect, and its content is not implemented yet. Share opens the file's own access menu (see below). Delete appears only for local files, such as new selections, captures or a pending replacement, and removes them from the list. All are disabled during the upload.
 - On the overview, the [category badge](#category-badge) sits underneath the action buttons. The shared category input sits above Access in the form. The [label badge](#label-badge) will follow.
 
-With several new files, the form's Category, Connections and Access sections are titled "Common Category", "Common Connections" and "Common Access" and apply to every file. When a single stored File is edited, the titles drop "Common".
+With several new files, the form's Category, Connections and Access sections are titled "Common Category", "Common Connections" and "Common Access" and apply to every file. When a single stored File is edited, the titles drop "Common". The Connections section holds the [connection dialog](./connection-dialog.md) for users who may link.
 
 Each staged file is a pending File entity in the page's `EntityContainer` (the Socket.IO instance), with its own `new_` id, name and category, next to the pending draft that holds the common values. Its Share menu lists the same identities through `ShareItem`s with an `onshare` callback. Until its first change, a file follows Common Access. The first change copies the common policies into pending access policies under the file's `new_` id; from then on these replace Common Access for that file, including removals. When a file has its own access, its Share menu offers "Use common access", which discards them. Removing a file, clearing the list or a successful upload removes its pending entity and policies (`removePending`).
 

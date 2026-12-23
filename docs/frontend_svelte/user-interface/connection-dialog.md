@@ -1,0 +1,65 @@
+# Connection dialog
+
+[`ConnectDialog`](../../../frontend_svelte/src/components/ConnectDialog.svelte) visually connects one entity, the current entity, to its parents and children. The parent–child relationships, their `label`, `inherit` and `order`, are described in the [data-model architecture](../../architecture/data-models/README.md). Shared building blocks such as `ActionButton` and `CategoryBadge` are described in the [data user interface](./data-user-interface.md).
+
+## Interface
+
+```svelte
+<ConnectDialog {socketio} {resourceId} related={{ text: textSocketio, number: true }} />
+```
+
+| Property | Meaning |
+| --- | --- |
+| `socketio` | The Socket.IO instance of the current entity's type. Its namespace decides the entity type. |
+| `resourceId` | The id of the current entity within `socketio`. |
+| `related` | Optional. Per related type, either an existing Socket.IO instance, which is used as is (for example pre-loaded from a REST snapshot), or `true`, which makes the dialog open and close its own connection. Unlisted types are not offered. |
+
+Only types that can be a parent or a child of the current type are offered. `resourceRelations` mirrors `ResourceHierarchy.relations` in the backend and must stay aligned with it. Without explicit `true`, the dialog opens no connections of its own, to avoid loading data the page did not ask for.
+
+The File setup form ([`FileForm`](../../../frontend_svelte/src/routes/%28layout%29/file/%28protected%29/setup/FileForm.svelte)) shows it in its Connections section for users who may link. The [components playground](../../../frontend_svelte/src/routes/%28layout%29/playground/components/+page.svelte) shows it with offline demo data from [`connectDialogFixtures.ts`](../../../frontend_svelte/src/routes/%28layout%29/playground/components/connectDialogFixtures.ts) in the development section.
+
+## Layout
+
+Three horizontal carousels are stacked vertically:
+
+1. **Parents:** connected parents first, in the order they were connected, then all other possible parents.
+2. **Middle:** the current entity. When a connected parent is in the middle of the parents row, this row shows all children of that parent (the siblings of the current entity) in their order, with the current entity among them.
+3. **Children:** connected children first, in their order, then all other possible children.
+
+On the left, two vertical icon groups select which parent types and which child types are shown. They use the same type icons as the sidebar and appear only when more than one type is possible.
+
+### Tiles
+
+A tile shows the type icon and, if set, a read-only medium `CategoryBadge` in its header, and the entity's name, content, URL or value in its body. The body is cut after three lines with an ellipsis; lines wrap evenly, words are hyphenated, and long strings such as URLs break anywhere. The current entity uses the primary-container colours, all other tiles the base colours.
+
+Parent tiles carry a medium connect `ActionButton` centred on their bottom edge, child tiles centred on their top edge, half inside and half outside the tile. It shows `connect` for possible and `disconnect` for connected entities. New connections start without access inheritance and are appended at the end of the connected tiles.
+
+### Connection lines
+
+Curved secondary-coloured lines join the current entity with each connected parent and child. They end on the outer tip of the connect button. A solid line inherits access, a dotted one does not. While a connected parent is in the middle, thinner secondary-container lines join it with the siblings.
+
+In the middle of each line to a fully visible tile sits a small chip that shows the inheritance icon and the label, if set. Clicking it opens an options pill on the line:
+
+- **Label:** a text input; leaving it saves, an empty value removes the label.
+- **Inherit:** an `ActionButton` toggling between `inherit` (`fmicon:copy-outline`) and `inherited` (`fmicon:copy-success`). Its tooltip explains the effect: it shows on hover and keyboard focus, and on touch devices a tap pins it open until the user taps elsewhere.
+
+Escape, moving the focus elsewhere or a click outside closes the pill.
+
+## Carousel behaviour
+
+- Each row scrolls freely and stops anywhere: dragging a tile, a horizontal wheel or touchpad gesture, the chevrons on both sides (one tile per press), or clicking a tile, which centres it.
+- The tile closest to the middle is the selected one. On small screens one tile is fully visible, on wider screens more, always an odd number, at least 160 px per tile.
+- Tiles beyond the visible ones stack up at both ends of the row, following FlyonUI's `stack-bottom-start` and `stack-bottom-end` look: each layer moves 7 % of the tile size outwards and down and gets 5 % smaller. Three stacked tiles are visible per end; the ones behind fade out.
+- Connection lines to stacked tiles fade per layer, from front to back. All connected tiles hidden behind a stack share a single faintest line: solid if any of them inherits, otherwise dotted; without hidden connections there is no line.
+
+## Re-ordering
+
+Connected children and the siblings in the middle row carry a medium `reorder` `ActionButton` (`tabler:grip-horizontal`) centred on their bottom edge. Only dragging this handle re-orders; dragging anywhere else scrolls the row.
+
+While a tile is lifted, it follows the pointer and keeps its connection line. A secondary-coloured landing line marks the gap between two tiles where it will land; it is hidden when the drop would not change the order. Holding the tile near either end of the row scrolls the row. With the handle focused, the left and right arrow keys move the tile by one position. Children hidden by the type selector keep their place in the full order.
+
+## Persistence
+
+Connecting, disconnecting and changing label or inheritance go through the Socket.IO instance of the child's type (`link`, `unlink`, `changeLink`). Afterwards the dialog re-reads both ends of the relationship, so every instance holding one of them receives the changed hierarchy.
+
+**TBD:** Re-ordering changes only the local order so far. It will be persisted through `SocketIO.move()` once the backend supports re-ordering children.
