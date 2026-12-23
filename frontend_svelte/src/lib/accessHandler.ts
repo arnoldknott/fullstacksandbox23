@@ -106,7 +106,7 @@ export class AccessHandler {
 			case Action.WRITE:
 				return `icon-[material-symbols--edit-outline-rounded] bg-${this.rightsIconColor(right)}`;
 			case Action.CONNECT:
-				return `icon-[fa7-solid--link] bg-${this.rightsIconColor(right)}`;
+				return `icon-[tabler--social] bg-${this.rightsIconColor(right)}`;
 			case Action.READ:
 				return `icon-[tabler--eye] bg-${this.rightsIconColor(right)}`;
 			default:

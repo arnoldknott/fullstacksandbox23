@@ -14,7 +14,7 @@
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import Card from '$components/Card.svelte';
 	import CategoryBadge from '$components/CategoryBadge.svelte';
-	import ConnectDialog from '$components/ConnectDialog.svelte';
+	import ConnectDialog, { type ConnectableType } from '$components/ConnectDialog.svelte';
 	import Drawer from '$components/Drawer.svelte';
 	import FileDropZone from '$components/FileDropZone.svelte';
 	import FileList from '$components/FileList.svelte';
@@ -41,6 +41,11 @@
 
 	import IdBadge from '../../(protected)/IdBadge.svelte';
 	import ArtificialIntelligencePicker from './ArtificialIntelligencePicker.svelte';
+	import {
+		connectDialogEntities,
+		connectDialogHierarchies,
+		connectDialogResourceId
+	} from './connectDialogFixtures';
 	import HelpTooltip from './HelpTooltip.svelte';
 	import Panes, { type PaneData } from './Panes.svelte';
 	import TableDemo from './TableDemo.svelte';
@@ -153,6 +158,63 @@
 		overrides: { autoConnect: false }
 	});
 	const actionButtonsSetupMessage = 'triggers redirect to further setup of entity';
+
+	// data for ConnectDialog: offline connections per type, links stored per entity like the backend sends them:
+	const connectDialogSockets: Partial<Record<ConnectableType, SocketIO>> = {};
+	for (const [type, entities] of Object.entries(connectDialogEntities)) {
+		const socket = new SocketIO({ namespace: `/${type}`, overrides: { autoConnect: false } });
+		socket.entities = entities;
+		for (const entity of entities)
+			socket.hierarchies[entity.id] = connectDialogHierarchies
+				.filter((link) => link.parent_id === entity.id || link.child_id === entity.id)
+				.map((link) => ({ ...link }));
+		connectDialogSockets[type as ConnectableType] = socket;
+	}
+	// Simulates server-confirmed link changes for the offline demo:
+	const connectDialogDemoSockets = Object.values(connectDialogSockets).filter(
+		(socket) => socket !== undefined
+	);
+	for (const socket of connectDialogDemoSockets) {
+		socket.link = (childId, parentId = '', inherit = false) => {
+			const order =
+				Math.max(
+					0,
+					...connectDialogDemoSockets.flatMap((other) =>
+						(other.hierarchies[parentId] ?? [])
+							.filter((link) => link.parent_id === parentId)
+							.map((link) => link.order ?? 0)
+					)
+				) + 1;
+			for (const other of connectDialogDemoSockets)
+				for (const id of [childId, parentId])
+					if (other.entities.some((entity) => entity.id === id))
+						(other.hierarchies[id] ??= []).push({
+							parent_id: parentId,
+							child_id: childId,
+							inherit,
+							order,
+							label: null
+						});
+		};
+		socket.unlink = (childId, parentId = '') => {
+			for (const other of connectDialogDemoSockets)
+				for (const id of [childId, parentId])
+					if (other.hierarchies[id])
+						other.hierarchies[id] = other.hierarchies[id].filter(
+							(link) => !(link.parent_id === parentId && link.child_id === childId)
+						);
+		};
+		socket.changeLink = (childId, parentId = '', changes = {}) => {
+			for (const other of connectDialogDemoSockets)
+				for (const id of [childId, parentId])
+					if (other.hierarchies[id])
+						other.hierarchies[id] = other.hierarchies[id].map((link) =>
+							link.parent_id === parentId && link.child_id === childId
+								? { ...link, ...changes }
+								: link
+						);
+		};
+	}
 	let showActionButtonsTooltip = $state(false);
 	let actionButtonsTooltip: HTMLDivElement | null = $state(null);
 	let actionButtonsTooltipTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -1008,9 +1070,15 @@
 		{@render underConstruction()}
 	</div>
 
-	<div class={develop ? 'block' : 'hidden'}>
+	<div class={[develop ? 'block' : 'hidden', 'col-span-2']}>
 		<Title id="connection-dialog-dev">🚧 Connect Dialog 🚧</Title>
-		<ConnectDialog />
+		{#if connectDialogSockets.text}
+			<ConnectDialog
+				socketio={connectDialogSockets.text}
+				resourceId={connectDialogResourceId}
+				related={connectDialogSockets}
+			/>
+		{/if}
 		<HorizontalRule />
 	</div>
 
