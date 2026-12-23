@@ -2629,7 +2629,7 @@
 			{@attach initOverlay}
 		>
 			<div class="modal-dialog overlay-open:opacity-100">
-				<div class="modal-content bg-base-300">
+				<div class="modal-content bg-base-300 shadow-outline shadow">
 					<div class="modal-header">
 						<h3 class="modal-title">First Dialog Title</h3>
 						<button
@@ -2680,7 +2680,7 @@
 			tabindex="-1"
 		>
 			<div class="modal-dialog overlay-open:opacity-100">
-				<div class="modal-content bg-base-300">
+				<div class="modal-content bg-base-300 shadow-outline shadow">
 					<div class="modal-header">
 						<h3 class="modal-title">Centered Dialog Title</h3>
 						<button
