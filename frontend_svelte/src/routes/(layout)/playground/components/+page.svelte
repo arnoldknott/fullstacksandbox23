@@ -1068,7 +1068,7 @@
 		<Title id="badges-dev">🚧 Badges 🚧</Title>
 		<div class="flex flex-row gap-4">
 			<IdBadge id="12345678" />
-			<div class="badge badge-neutral label shadow-outline rounded-full shadow-inner">
+			<div class="badge badge-secondary label shadow-outline rounded-full shadow-inner">
 				<Icon icon="tabler:cube" class="size-4" />
 				Category
 			</div>
