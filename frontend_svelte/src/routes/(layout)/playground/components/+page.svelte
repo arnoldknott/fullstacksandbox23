@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '@iconify/svelte';
 	import type { ActionResult } from '@sveltejs/kit';
 	import { type SubmitFunction } from '@sveltejs/kit';
 	import { onDestroy } from 'svelte';
@@ -16,6 +17,7 @@
 	import FileList from '$components/FileList.svelte';
 	import HorizontalRule from '$components/HorizontalRule.svelte';
 	import MediaCapture from '$components/MediaCapture.svelte';
+	import Modal from '$components/Modal.svelte';
 	import NavigationCard from '$components/NavigationCard.svelte';
 	import ShareItem from '$components/ShareItem.svelte';
 	import Title from '$components/Title.svelte';
@@ -2673,45 +2675,23 @@
 			Open centered modal
 		</button>
 
-		<div
-			id="centered-modal"
-			class="overlay modal modal-middle overlay-open:opacity-100 hidden"
-			role="dialog"
-			tabindex="-1"
-		>
-			<div class="modal-dialog overlay-open:opacity-100">
-				<div class="modal-content bg-base-300 shadow-outline shadow">
-					<div class="modal-header">
-						<h3 class="modal-title">Centered Dialog Title</h3>
-						<button
-							type="button"
-							class="btn btn-circle btn-text btn-sm absolute end-3 top-3"
-							aria-label="Close"
-							data-overlay="#centered-modal"
-						>
-							<span class="icon-[tabler--x] size-4"></span>
-						</button>
-					</div>
-					<div class="modal-body">
-						This is some placeholder content to show the scrolling behavior for modals. Instead of
-						repeating the text in the modal, we use an inline style to set a minimum height, thereby
-						extending the length of the overall modal and demonstrating the overflow scrolling. When
-						content becomes longer than the height of the viewport, scrolling will move the modal as
-						needed.
-					</div>
-					<div class="modal-footer">
-						<button
-							type="button"
-							class="btn btn-secondary btn-gradient shadow-outline"
-							data-overlay="#centered-modal">Close</button
-						>
-						<button type="button" class="btn btn-primary btn-gradient shadow-outline"
-							>Save changes</button
-						>
-					</div>
-				</div>
-			</div>
-		</div>
+		<Modal id="centered-modal" title="Centered Dialog Title">
+			This is some placeholder content to show the scrolling behavior for modals. Instead of
+			repeating the text in the modal, we use an inline style to set a minimum height, thereby
+			extending the length of the overall modal and demonstrating the overflow scrolling. When
+			content becomes longer than the height of the viewport, scrolling will move the modal as
+			needed.
+			{#snippet footer()}
+				<button
+					type="button"
+					class="btn btn-secondary btn-gradient shadow-outline"
+					data-overlay="#centered-modal">Close</button
+				>
+				<button type="button" class="btn btn-primary btn-gradient shadow-outline"
+					>Save changes</button
+				>
+			{/snippet}
+		</Modal>
 
 		<button
 			type="button"
@@ -2724,7 +2704,54 @@
 			Open share modal
 		</button>
 
-		<div
+		<Modal id="share-modal" title="Share">
+			<div class="w-full overflow-x-auto">
+				TBD: add dropdown for selecting new groups here<br />
+				TBD: add a heading for the table: existing permissions<br />
+				TBD: make existing permissions clickable / editable with dropdowns on click and add delete button<br
+				/>
+				<table class="table shadow shadow-inner">
+					<thead>
+						<tr>
+							<th>Group</th>
+							<th>Rights</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td class="text-nowrap">First group's name here </td>
+							<td class="text-center"><span class="icon-[tabler--eye]"></span></td>
+						</tr>
+						<tr>
+							<td class="text-nowrap">Another groups name comes here </td>
+							<td class="text-center"><span class="icon-[tabler--eye]"></span></td>
+						</tr>
+						<tr>
+							<td class="text-nowrap">And one more groups name here, so group3 </td>
+							<td class="text-center"
+								><span class="icon-[material-symbols--edit-outline-rounded]"></span></td
+							>
+						</tr>
+						<tr>
+							<td class="text-nowrap">Group 4</td>
+							<td class="text-center"><span class="icon-[tabler--key-filled]"></span></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			<div class="modal-footer">
+				<button
+					type="button"
+					class="btn btn-secondary btn-gradient shadow-outline"
+					data-overlay="#share-modal">Close</button
+				>
+				<button type="button" class="btn btn-primary btn-gradient shadow-outline"
+					>Save changes</button
+				>
+			</div>
+		</Modal>
+
+		<!-- <div
 			id="share-modal"
 			class="overlay modal modal-middle overlay-open:opacity-100 hidden"
 			role="dialog"
@@ -2791,7 +2818,7 @@
 					</div>
 				</div>
 			</div>
-		</div>
+		</div> -->
 
 		<button
 			type="button"
@@ -2805,7 +2832,41 @@
 			Create new element
 		</button>
 
-		<div
+		<Modal id="add-element-modal" title="Add an Element">
+			<div class="w-full overflow-x-auto">
+				<div class="input-filled input-base-content mb-2 w-fit grow">
+					<input
+						type="text"
+						placeholder="Name the demo resource"
+						class="input input-sm md:input-md shadow-shadow shadow-inner"
+						id="name_id_new_element"
+						name="name"
+					/>
+					<label class="input-filled-label" for="name_id_new_element">Name</label>
+				</div>
+				<div class="textarea-filled textarea-base-content w-full">
+					<textarea
+						class="textarea shadow-shadow shadow-inner"
+						placeholder="Describe the demo resource here."
+						id="description_id_new_element"
+						name="description"></textarea>
+					<label class="textarea-filled-label" for="description_id_new_element">
+						Description
+					</label>
+				</div>
+			</div>
+
+			{#snippet footer()}
+				<button
+					class="btn-warning-container btn btn-circle btn-gradient"
+					aria-label="Send Icon Button"
+				>
+					<Icon icon="tabler:send-2"></Icon>
+				</button>
+			{/snippet}
+		</Modal>
+
+		<!-- <div
 			id="add-element-modal"
 			class="overlay modal modal-middle overlay-open:opacity-100 hidden"
 			role="dialog"
@@ -2858,7 +2919,7 @@
 					</div>
 				</div>
 			</div>
-		</div>
+		</div> -->
 
 		<HorizontalRule />
 	</div>
