@@ -82,11 +82,6 @@
 	{#snippet form(text, shareOptions)}
 		<TextForm {text} {shareOptions} {socketio} {parentId} bind:inheritPending bind:labelPending />
 	{/snippet}
-	{#snippet existing()}
-		{#each notLinkedTexts as existingText (existingText.id)}
-			<p>{existingText.content || existingText.id}</p>
-		{/each}
-	{/snippet}
 </AddEntityCard>
 
 <EntitySection

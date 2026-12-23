@@ -79,11 +79,6 @@
 	{#snippet form(question, shareOptions)}
 		<QuestionForm {question} {shareOptions} {socketio} {parentId} bind:inheritPending />
 	{/snippet}
-	{#snippet existing()}
-		{#each notLinkedQuestions as question (question.id)}
-			<p>Q: {question.question}</p>
-		{/each}
-	{/snippet}
 </AddEntityCard>
 
 <EntitySection

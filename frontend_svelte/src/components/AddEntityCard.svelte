@@ -11,8 +11,6 @@
 	import { StagedFiles } from '$lib/stagedFiles.svelte';
 	import type { AccessShareOption, AnyEntityExtended, FileExtended } from '$lib/types';
 
-	import AddDataTabs from './AddDataTabs.svelte';
-
 	let {
 		socketio,
 		entityType,
@@ -23,8 +21,7 @@
 		hidden = $bindable(false),
 		title,
 		beforeSubmit,
-		form,
-		existing
+		form
 	}: {
 		socketio: SocketIO<T>;
 		entityType: EntityType;
@@ -38,7 +35,6 @@
 		beforeSubmit?: (entity: T) => void;
 		// Files additionally receive their staged local files:
 		form: Snippet<[T, AccessShareOption[], StagedFiles | undefined]>;
-		existing?: Snippet;
 	} = $props();
 
 	let isNew = $derived(entityId === undefined);
@@ -197,17 +193,11 @@
 {#if entity}
 	<Card
 		id={entity.id}
-		title={title?.(entity) || (isNew ? `New ${entityType}` : entity.id)}
+		title={title?.(entity) || (isNew ? `New ${entityType}s` : entity.id)}
 		closeButton={isNew}
 		bind:hidden
 	>
-		{#if parentId}
-			<AddDataTabs {entityType} {existing}>
-				{@render form(entity, shareOptions, staged)}
-			</AddDataTabs>
-		{:else}
-			{@render form(entity, shareOptions, staged)}
-		{/if}
+		{@render form(entity, shareOptions, staged)}
 		{#snippet footer()}
 			{#if validationError}
 				<p class="label text-error mb-2" role="alert">{validationError}</p>

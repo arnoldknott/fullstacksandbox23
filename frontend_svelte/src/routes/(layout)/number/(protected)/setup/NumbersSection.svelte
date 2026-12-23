@@ -89,11 +89,6 @@
 			bind:labelPending
 		/>
 	{/snippet}
-	{#snippet existing()}
-		{#each notLinkedNumbers as existingNumber (existingNumber.id)}
-			<p>{existingNumber.value}</p>
-		{/each}
-	{/snippet}
 </AddEntityCard>
 
 <EntitySection
