@@ -923,23 +923,24 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
-	test.todo('changeLink emits "change_link" event with correct payload', async () => {
-		testSocketio.changeLink('child-1', 'parent-2', false);
+	test('changeLink emits "changelink" event with correct payload', async () => {
+		testSocketio.changeLink('child-1', 'parent-2', { inherit: false, label: 'Opening' });
 
-		// await vi.waitFor(() => {
-		// 	expect(serverMessages.length).toBe(1);
-		// });
+		await vi.waitFor(() => {
+			expect(serverMessages.length).toBe(1);
+		});
 
-		// expect(serverMessages).toContainEqual({
-		// 	event: 'change_link',
-		// 	data: [
-		// 		expect.objectContaining({
-		// 			childId: 'child-1',
-		// 			parentId: 'parent-2',
-		// 			inherit: false
-		// 		})
-		// 	]
-		// });
+		expect(serverMessages).toContainEqual({
+			event: 'changelink',
+			data: [
+				expect.objectContaining({
+					child_id: 'child-1',
+					parent_id: 'parent-2',
+					inherit: false,
+					label: 'Opening'
+				})
+			]
+		});
 	});
 
 	test.todo('move emits "move" event with correct payload', async () => {

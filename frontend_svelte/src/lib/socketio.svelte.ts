@@ -88,12 +88,12 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 	private static readonly subscriptionBatchLimit = 500;
 	public client: Socket;
 	private readonly sessionLifecycle: SessionLifecycle;
-	private readonly namespace: string | undefined;
+	readonly #namespace: string | undefined;
 	private readonly subscriptionStatusHandler: SocketioHandlers<T>['status'];
 
 	constructor(connection: SocketioConnection, configuration: SocketioConfiguration<T> = {}) {
 		super({ parentId: connection.parentId, ...configuration });
-		this.namespace = connection.namespace;
+		this.#namespace = connection.namespace;
 		this.subscriptionStatusHandler = configuration.status;
 		this.sessionLifecycle = getSessionLifecycleContext();
 		if (configuration.snapshot) this.seedSnapshot(configuration.snapshot);
@@ -210,6 +210,10 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 				this.handleStatus(status);
 			}
 		});
+	}
+
+	get namespace(): string | undefined {
+		return this.#namespace;
 	}
 
 	private handleProtocolStatus(status: SocketioStatus): void {
@@ -443,9 +447,18 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 		// Reconciliation happens in the `status:unlinked` handler.
 	}
 	/**
-	 * TBD: implement changeLink() - also missing in backend!
+	 * Updates the inherit flag and/or label of an existing hierarchy link.
+	 * Reconciliation happens in the `status:link-updated` handler.
 	 */
-	changeLink(_childId: string, _parentId?: string, _inherit?: boolean): void {}
+	changeLink(
+		childId: string,
+		parentId: string = this.parentId ?? '',
+		changes: Pick<Hierarchy, 'inherit' | 'label'> = {}
+	): void {
+		if (parentId) {
+			this.client.emit('changelink', { child_id: childId, parent_id: parentId, ...changes });
+		}
+	}
 
 	/**
 	 * TBD: Re-order children - also missing in backend!
