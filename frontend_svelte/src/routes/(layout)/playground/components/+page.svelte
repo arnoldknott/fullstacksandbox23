@@ -36,6 +36,7 @@
 		initTooltip
 	} from '$lib/userInterface';
 
+	import IdBadge from '../../(protected)/IdBadge.svelte';
 	import ArtificialIntelligencePicker from './ArtificialIntelligencePicker.svelte';
 	import HelpTooltip from './HelpTooltip.svelte';
 	import Panes, { type PaneData } from './Panes.svelte';
@@ -1044,6 +1045,26 @@
 			</div>
 		</div>
 		<HorizontalRule />
+	</div>
+
+	<div class={prod ? 'block' : 'hidden'}>
+		<Title id="buttons">Badges</Title>
+		{@render underConstruction()}
+	</div>
+
+	<div class={develop ? 'block' : 'hidden'}>
+		<Title id="badges-dev">🚧 Badges 🚧</Title>
+		<div class="flex flex-row gap-4">
+			<IdBadge id="12345678" />
+			<div class="badge badge-neutral label shadow-outline rounded-full shadow-inner">
+				<Icon icon="tabler:cube" class="size-4" />
+				Category
+			</div>
+			<div class="badge badge-neutral label shadow-outline shadow-inner">
+				<Icon icon="ion:pricetag-outline" class="size-4" />
+				Label
+			</div>
+		</div>
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
