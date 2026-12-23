@@ -201,7 +201,7 @@
 									aria-expanded="false"
 									aria-label="Share with"
 								>
-									<span class="icon-[tabler--share-2]"></span>
+									<span class="icon-[tabler--heart-handshake]"></span>
 									Share
 									<span
 										class="icon-[tabler--chevron-right] dropdown-open:rotate-180 size-4 rtl:rotate-180"

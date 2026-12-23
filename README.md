@@ -12,6 +12,10 @@ Sandbox to experiment with a full stack applications using
 
 See the [repository documentation](docs/README.md) for component and architecture references.
 
+Standalone resource creation is supported. Long term, the application plans to
+phase out the `allow_standalone` option and allow standalone creation for all
+resources.
+
 # License
 
 see [license file](LICENSE)

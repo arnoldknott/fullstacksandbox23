@@ -172,6 +172,7 @@ class ResourceType(EntityType):
     text = "Text"
     link = "Link"
     number = "Number"
+    file = "File"
     # quiz = "Quiz"
     question = "Question"
     # Messages are useful anywhere:

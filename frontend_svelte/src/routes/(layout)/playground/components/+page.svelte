@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '@iconify/svelte';
 	import type { ActionResult } from '@sveltejs/kit';
 	import { type SubmitFunction } from '@sveltejs/kit';
 	import { onDestroy } from 'svelte';
@@ -9,10 +10,17 @@
 	import { page } from '$app/state';
 	// import type { Attachment } from 'svelte/attachments';
 	// import { afterNavigate } from '$app/navigation';
+	import ActionButton, { positionOf } from '$components/ActionButton.svelte';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import Card from '$components/Card.svelte';
+	import CategoryBadge from '$components/CategoryBadge.svelte';
+	import ConnectDialog from '$components/ConnectDialog.svelte';
 	import Drawer from '$components/Drawer.svelte';
+	import FileDropZone from '$components/FileDropZone.svelte';
+	import FileList from '$components/FileList.svelte';
 	import HorizontalRule from '$components/HorizontalRule.svelte';
+	import MediaCapture from '$components/MediaCapture.svelte';
+	import Modal from '$components/Modal.svelte';
 	import NavigationCard from '$components/NavigationCard.svelte';
 	import ShareItem from '$components/ShareItem.svelte';
 	import Title from '$components/Title.svelte';
@@ -20,6 +28,7 @@
 	import { type ArtificialIntelligenceConfig, Model } from '$lib/artificialIntelligence';
 	import { createHeatMapColors } from '$lib/heatMapColors.svelte';
 	import { SocketIO } from '$lib/socketio.svelte';
+	import { StagedFiles } from '$lib/stagedFiles.svelte';
 	import { type ColorConfig, Variant } from '$lib/theming';
 	import type { AccessShareOption } from '$lib/types';
 	import {
@@ -30,6 +39,7 @@
 		initTooltip
 	} from '$lib/userInterface';
 
+	import IdBadge from '../../(protected)/IdBadge.svelte';
 	import ArtificialIntelligencePicker from './ArtificialIntelligencePicker.svelte';
 	import HelpTooltip from './HelpTooltip.svelte';
 	import Panes, { type PaneData } from './Panes.svelte';
@@ -146,6 +156,15 @@
 	let showActionButtonsTooltip = $state(false);
 	let actionButtonsTooltip: HTMLDivElement | null = $state(null);
 	let actionButtonsTooltipTimeout: ReturnType<typeof setTimeout> | undefined;
+	let lastActionButtonsHandler = $state('');
+
+	// data for CategoryBadge states:
+	let demoCategories = $state<{ category: string | null; inherited: string | null }[]>([
+		{ category: null, inherited: 'shared-category' },
+		{ category: 'Not Kebab', inherited: null },
+		{ category: null, inherited: null }
+	]);
+	let demoCommonCategory = $state<string | null>(null);
 
 	function dismissActionButtonsTooltip() {
 		clearTimeout(actionButtonsTooltipTimeout);
@@ -470,6 +489,19 @@
 
 	// for drawers:
 	let drawerMode: 'copy' | 'link' = $state('copy');
+	const demoFiles = {
+		upload: new StagedFiles(),
+		wideUpload: new StagedFiles(),
+		photo: new StagedFiles(),
+		audio: new StagedFiles(),
+		video: new StagedFiles(),
+		photoPreview: new StagedFiles(),
+		audioPreview: new StagedFiles(),
+		videoPreview: new StagedFiles(),
+		photoWide: new StagedFiles(),
+		audioWide: new StagedFiles(),
+		videoWide: new StagedFiles()
+	};
 </script>
 
 {#snippet paneTile(color: string, content: string)}
@@ -807,13 +839,15 @@
 	</div>
 
 	<div class={develop ? 'block' : 'hidden'}>
-		<Title id="card-with-dropdown-menu-dev">🚧 Card with dropdown menu 🚧</Title>
+		<Title id="card-with-dropdown-menu-dev">🚧 Card with dropdown menu and editable text 🚧</Title>
 		<div class="mb-5 grid justify-items-center">
 			<Card id="cardEdit" extraClasses="md:w-4/5">
 				{#snippet header()}
 					<div class="flex justify-between">
 						<div>
-							<h5 class="title md:title-large card-title">Card with editable text</h5>
+							<h5 class="title md:title-large card-title">
+								Card with dropdown menu and editable text
+							</h5>
 						</div>
 						<div class="flex flex-row items-start gap-4">
 							<div class="dropdown relative inline-flex rtl:[--placement:bottom-end]">
@@ -852,7 +886,7 @@
 					</div>
 				{/snippet}
 				<div
-					class="bg-base-150 shadow-outline max-h-96 min-h-44 overflow-y-auto rounded-lg p-2 shadow-inner"
+					class="bg-base-150 shadow-base-shadow max-h-96 min-h-44 overflow-y-auto rounded-lg p-2 shadow-inner"
 				>
 					Some text
 				</div>
@@ -970,13 +1004,24 @@
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
+		<Title id="connection-dialog">Connect Dialog</Title>
+		{@render underConstruction()}
+	</div>
+
+	<div class={develop ? 'block' : 'hidden'}>
+		<Title id="connection-dialog-dev">🚧 Connect Dialog 🚧</Title>
+		<ConnectDialog />
+		<HorizontalRule />
+	</div>
+
+	<div class={prod ? 'block' : 'hidden'}>
 		<Title id="buttons">Buttons</Title>
 		{@render underConstruction()}
 	</div>
 
 	<div class={develop ? 'block' : 'hidden'}>
 		<Title id="buttons-dev">🚧 Buttons 🚧</Title>
-		<div class="flex flex-row gap-4">
+		<div class="flex flex-wrap gap-4">
 			<button class="btn btn-accent-container btn-gradient shadow-outline rounded-full shadow-sm"
 				><span class="icon-[tabler--chevron-right]"></span>Big button</button
 			>
@@ -1021,6 +1066,57 @@
 					</div>
 				{/if}
 			</div>
+			<div class="flex items-center gap-2">
+				<div class="join inline-flex">
+					{#each ['edit', 'connect', 'share', 'delete'] as const as kind, index (kind)}
+						<ActionButton
+							{kind}
+							position={positionOf(index, 4)}
+							onclick={() => (lastActionButtonsHandler = kind)}
+						/>
+					{/each}
+				</div>
+				<span class="text-base-content/60 text-sm" role="status">
+					{lastActionButtonsHandler ? `handler: ${lastActionButtonsHandler}` : 'custom handlers'}
+				</span>
+			</div>
+			<div class="join inline-flex">
+				<ActionButton kind="edit" position="first" disabled />
+				<ActionButton kind="delete" position="last" disabled />
+			</div>
+			<ActionButton kind="preview" onclick={() => (lastActionButtonsHandler = 'preview')} />
+		</div>
+		<HorizontalRule />
+	</div>
+
+	<div class={prod ? 'block' : 'hidden'}>
+		<Title id="badges">Badges</Title>
+		{@render underConstruction()}
+	</div>
+
+	<div class={develop ? 'block' : 'hidden'}>
+		<Title id="badges-dev">🚧 Badges 🚧</Title>
+		<div class="flex flex-row gap-4">
+			<IdBadge id="12345678" />
+			<div class="badge badge-secondary label shadow-outline rounded-full shadow-inner">
+				<Icon icon="tabler:cube" class="size-4" />
+				Category
+			</div>
+			<div class="badge badge-neutral label shadow-outline shadow-inner">
+				<Icon icon="ion:pricetag-outline" class="size-4" />
+				Label
+			</div>
+		</div>
+		<div class="mt-4 flex flex-row flex-wrap items-center gap-4">
+			{#each demoCategories as demo, index (index)}
+				<CategoryBadge bind:category={demo.category} inherited={demo.inherited} />
+			{/each}
+			<CategoryBadge category="uploading" disabled />
+			<CategoryBadge
+				bind:category={demoCommonCategory}
+				alwaysEditing
+				placeholder="Add category to all"
+			/>
 		</div>
 		<HorizontalRule />
 	</div>
@@ -1295,6 +1391,87 @@
 			</select>
 		</div> -->
 		</div>
+		<HorizontalRule />
+	</div>
+
+	<div class={prod ? 'block' : 'hidden'}>
+		<Title id="status-sliders">Media uploads</Title>
+		{@render underConstruction()}
+	</div>
+
+	<div class={develop ? 'block' : 'hidden'}>
+		<Title id="status-sliders-dev">🚧 Media uploads 🚧</Title>
+		<Card id="mediaUploads">
+			<div class="grid grid-cols-2 gap-4">
+				<div>
+					<p class="label label-text">File</p>
+					<div class="input-floating">
+						<input type="file" class="input" placeholder="Select a file" id="fileInput" />
+						<label class="label-text input-floating-label" for="fileInput"
+							>Add your file here:
+						</label>
+					</div>
+				</div>
+				<div>
+					<p class="label label-text">File drag and drop</p>
+					<FileDropZone accept="image/*,video/*,audio/*,.pdf" bind:files={demoFiles.upload.files} />
+					<FileList staged={demoFiles.upload} />
+				</div>
+				<div class="col-span-2">
+					<p class="label label-text">File drag and drop</p>
+					<FileDropZone
+						accept="image/*,video/*,audio/*,.pdf"
+						bind:files={demoFiles.wideUpload.files}
+					/>
+					<FileList staged={demoFiles.wideUpload} editable sharedCategory="shared-category" />
+				</div>
+				<div>
+					<p class="label label-text">Camera picture</p>
+					<MediaCapture mediaType="photo" bind:files={demoFiles.photo.files} />
+					<FileList staged={demoFiles.photo} />
+				</div>
+				<div>
+					<p class="label label-text">Camera picture with preview</p>
+					<MediaCapture mediaType="photo" bind:files={demoFiles.photoPreview.files} preview />
+					<FileList staged={demoFiles.photoPreview} />
+				</div>
+				<div>
+					<p class="label label-text">Audio</p>
+					<MediaCapture mediaType="audio" bind:files={demoFiles.audio.files} />
+					<FileList staged={demoFiles.audio} />
+				</div>
+				<div>
+					<p class="label label-text">Audio with preview</p>
+					<MediaCapture mediaType="audio" bind:files={demoFiles.audioPreview.files} preview />
+					<FileList staged={demoFiles.audioPreview} />
+				</div>
+				<div>
+					<p class="label label-text">Video</p>
+					<MediaCapture mediaType="video" bind:files={demoFiles.video.files} />
+					<FileList staged={demoFiles.video} />
+				</div>
+				<div>
+					<p class="label label-text">Video with preview</p>
+					<MediaCapture mediaType="video" bind:files={demoFiles.videoPreview.files} preview />
+					<FileList staged={demoFiles.videoPreview} />
+				</div>
+				<div class="col-span-2">
+					<p class="label label-text">Camera picture - big</p>
+					<MediaCapture mediaType="photo" bind:files={demoFiles.photoWide.files} />
+					<FileList staged={demoFiles.photoWide} />
+				</div>
+				<div class="col-span-2">
+					<p class="label label-text">Audio - big</p>
+					<MediaCapture mediaType="audio" bind:files={demoFiles.audioWide.files} />
+					<FileList staged={demoFiles.audioWide} />
+				</div>
+				<div class="col-span-2">
+					<p class="label label-text">Video - big</p>
+					<MediaCapture mediaType="video" bind:files={demoFiles.videoWide.files} />
+					<FileList staged={demoFiles.videoWide} />
+				</div>
+			</div>
+		</Card>
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
@@ -2547,7 +2724,7 @@
 			{@attach initOverlay}
 		>
 			<div class="modal-dialog overlay-open:opacity-100">
-				<div class="modal-content bg-base-300">
+				<div class="modal-content bg-base-300 shadow-outline shadow">
 					<div class="modal-header">
 						<h3 class="modal-title">First Dialog Title</h3>
 						<button
@@ -2591,45 +2768,23 @@
 			Open centered modal
 		</button>
 
-		<div
-			id="centered-modal"
-			class="overlay modal modal-middle overlay-open:opacity-100 hidden"
-			role="dialog"
-			tabindex="-1"
-		>
-			<div class="modal-dialog overlay-open:opacity-100">
-				<div class="modal-content bg-base-300">
-					<div class="modal-header">
-						<h3 class="modal-title">Centered Dialog Title</h3>
-						<button
-							type="button"
-							class="btn btn-circle btn-text btn-sm absolute end-3 top-3"
-							aria-label="Close"
-							data-overlay="#centered-modal"
-						>
-							<span class="icon-[tabler--x] size-4"></span>
-						</button>
-					</div>
-					<div class="modal-body">
-						This is some placeholder content to show the scrolling behavior for modals. Instead of
-						repeating the text in the modal, we use an inline style to set a minimum height, thereby
-						extending the length of the overall modal and demonstrating the overflow scrolling. When
-						content becomes longer than the height of the viewport, scrolling will move the modal as
-						needed.
-					</div>
-					<div class="modal-footer">
-						<button
-							type="button"
-							class="btn btn-secondary btn-gradient shadow-outline"
-							data-overlay="#centered-modal">Close</button
-						>
-						<button type="button" class="btn btn-primary btn-gradient shadow-outline"
-							>Save changes</button
-						>
-					</div>
-				</div>
-			</div>
-		</div>
+		<Modal id="centered-modal" title="Centered Dialog Title">
+			This is some placeholder content to show the scrolling behavior for modals. Instead of
+			repeating the text in the modal, we use an inline style to set a minimum height, thereby
+			extending the length of the overall modal and demonstrating the overflow scrolling. When
+			content becomes longer than the height of the viewport, scrolling will move the modal as
+			needed.
+			{#snippet footer()}
+				<button
+					type="button"
+					class="btn btn-secondary btn-gradient shadow-outline"
+					data-overlay="#centered-modal">Close</button
+				>
+				<button type="button" class="btn btn-primary btn-gradient shadow-outline"
+					>Save changes</button
+				>
+			{/snippet}
+		</Modal>
 
 		<button
 			type="button"
@@ -2642,7 +2797,54 @@
 			Open share modal
 		</button>
 
-		<div
+		<Modal id="share-modal" title="Share">
+			<div class="w-full overflow-x-auto">
+				TBD: add dropdown for selecting new groups here<br />
+				TBD: add a heading for the table: existing permissions<br />
+				TBD: make existing permissions clickable / editable with dropdowns on click and add delete button<br
+				/>
+				<table class="table shadow shadow-inner">
+					<thead>
+						<tr>
+							<th>Group</th>
+							<th>Rights</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td class="text-nowrap">First group's name here </td>
+							<td class="text-center"><span class="icon-[tabler--eye]"></span></td>
+						</tr>
+						<tr>
+							<td class="text-nowrap">Another groups name comes here </td>
+							<td class="text-center"><span class="icon-[tabler--eye]"></span></td>
+						</tr>
+						<tr>
+							<td class="text-nowrap">And one more groups name here, so group3 </td>
+							<td class="text-center"
+								><span class="icon-[material-symbols--edit-outline-rounded]"></span></td
+							>
+						</tr>
+						<tr>
+							<td class="text-nowrap">Group 4</td>
+							<td class="text-center"><span class="icon-[tabler--key-filled]"></span></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			<div class="modal-footer">
+				<button
+					type="button"
+					class="btn btn-secondary btn-gradient shadow-outline"
+					data-overlay="#share-modal">Close</button
+				>
+				<button type="button" class="btn btn-primary btn-gradient shadow-outline"
+					>Save changes</button
+				>
+			</div>
+		</Modal>
+
+		<!-- <div
 			id="share-modal"
 			class="overlay modal modal-middle overlay-open:opacity-100 hidden"
 			role="dialog"
@@ -2709,7 +2911,7 @@
 					</div>
 				</div>
 			</div>
-		</div>
+		</div> -->
 
 		<button
 			type="button"
@@ -2723,7 +2925,41 @@
 			Create new element
 		</button>
 
-		<div
+		<Modal id="add-element-modal" title="Add an Element">
+			<div class="w-full overflow-x-auto">
+				<div class="input-filled input-base-content mb-2 w-fit grow">
+					<input
+						type="text"
+						placeholder="Name the demo resource"
+						class="input input-sm md:input-md shadow-shadow shadow-inner"
+						id="name_id_new_element"
+						name="name"
+					/>
+					<label class="input-filled-label" for="name_id_new_element">Name</label>
+				</div>
+				<div class="textarea-filled textarea-base-content w-full">
+					<textarea
+						class="textarea shadow-shadow shadow-inner"
+						placeholder="Describe the demo resource here."
+						id="description_id_new_element"
+						name="description"></textarea>
+					<label class="textarea-filled-label" for="description_id_new_element">
+						Description
+					</label>
+				</div>
+			</div>
+
+			{#snippet footer()}
+				<button
+					class="btn-warning-container btn btn-circle btn-gradient"
+					aria-label="Send Icon Button"
+				>
+					<Icon icon="tabler:send-2"></Icon>
+				</button>
+			{/snippet}
+		</Modal>
+
+		<!-- <div
 			id="add-element-modal"
 			class="overlay modal modal-middle overlay-open:opacity-100 hidden"
 			role="dialog"
@@ -2776,7 +3012,7 @@
 					</div>
 				</div>
 			</div>
-		</div>
+		</div> -->
 
 		<HorizontalRule />
 	</div>

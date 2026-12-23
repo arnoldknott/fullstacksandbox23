@@ -27,7 +27,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	const childTexts = childTextsSnapshot.entities;
 	const childNumbers = numbersSnapshot.entities;
-	const [policies, myTeamsIdentities, allIdentities] = await Promise.all([
+	const [policies, myTeamsIdentities, allIdentities, accessRight] = await Promise.all([
 		backendAPI.getAccessPolicies(sessionId, [
 			textId,
 			...[...childTexts, ...childNumbers].map((entity) => entity.id)
@@ -36,7 +36,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			sessionId,
 			locals.sessionData.currentUser?.azure_token_groups
 		),
-		backendAPI.getAllIdentities(sessionId)
+		backendAPI.getAllIdentities(sessionId),
+		backendAPI.getResourceAccessRight(sessionId, textId)
 	]);
 	const hierarchies: Hierarchy[] = await hierarchiesResponse.json();
 	const policiesByEntity = Object.groupBy(policies, (policy) => policy.resource_id);
@@ -46,6 +47,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		entity.hierarchies = hierarchiesByEntity[entity.id] ?? [];
 	}
 	const text = textSnapshot.entity;
+	text.access_right = accessRight ?? undefined;
 	text.access_policies = policiesByEntity[textId] ?? [];
 	text.hierarchies = hierarchiesByEntity[textId] ?? [];
 

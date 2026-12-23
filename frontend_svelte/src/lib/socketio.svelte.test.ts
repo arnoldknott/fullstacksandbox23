@@ -85,7 +85,7 @@ beforeAll(async () => {
 		});
 	});
 
-	for (const namespace of ['/demo-resource', '/text', '/link', '/number', '/group']) {
+	for (const namespace of ['/demo-resource', '/text', '/link', '/number', '/file', '/group']) {
 		socketioServer.of(namespace).on('connection', async (socket) => {
 			// console.log('✅ Client connected'); // your "life sign"
 			serverSocket = await new Promise<ServerSocket>((resolve) => {
@@ -652,6 +652,19 @@ describe('SocketIO for DemoResources', () => {
 			relationships: { text_parents: [{ id: 'text-1', content: 'Example' }] }
 		},
 		{ namespace: '/number', fields: { value: 42 }, relationships: recursiveRelationships },
+		{
+			namespace: '/file',
+			fields: { name: 'report.pdf', category: null, language: 'en' },
+			relationships: {
+				...recursiveRelationships,
+				media_type: 'application/pdf',
+				size: 512,
+				link_parents: [],
+				link_children: [],
+				file_parents: [],
+				file_children: []
+			}
+		},
 		{
 			namespace: '/group',
 			fields: { name: 'Group' },

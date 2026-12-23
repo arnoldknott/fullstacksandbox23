@@ -6,6 +6,7 @@ ARG UV_VERSION
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv-base
 
 FROM python:${PYTHON_VERSION}-alpine${ALPINE_VERSION} AS base
+RUN apk add --no-cache libmagic
 COPY --from=uv-base /uv /uvx /bin/
 COPY . /app
 WORKDIR /app

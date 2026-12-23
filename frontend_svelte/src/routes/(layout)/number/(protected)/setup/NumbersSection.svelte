@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import AddEntityCard from '$components/AddEntityCard.svelte';
@@ -89,11 +88,6 @@
 			bind:labelPending
 		/>
 	{/snippet}
-	{#snippet existing()}
-		{#each notLinkedNumbers as existingNumber (existingNumber.id)}
-			<p>{existingNumber.value}</p>
-		{/each}
-	{/snippet}
 </AddEntityCard>
 
 <EntitySection
@@ -118,13 +112,7 @@
 	{#snippet table()}
 		{#snippet numberIdCell(number: NumberExtended)}
 			<IdBadge id={number.id} />
-			<a
-				href={resolve('/(layout)/number/(protected)/setup/[id]', { id: number.id })}
-				aria-label={`Setup number ${number.value}`}
-				class="link link-primary link-animated block truncate"
-			>
-				{number.value}
-			</a>
+			<span class="block truncate">{number.value}</span>
 		{/snippet}
 		{#snippet actionsCell(number: NumberExtended)}
 			<ActionButtons

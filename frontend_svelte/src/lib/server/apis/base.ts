@@ -3,12 +3,13 @@ import type { OAuthProvider } from '$lib/server/oauth/base';
 export type RequestBody =
 	| string
 	| Blob
-	| DataView
-	| BufferSource
-	| File
+	| ArrayBuffer
+	| ArrayBufferView<ArrayBuffer>
 	| FormData
 	| URLSearchParams
 	| ReadableStream<Uint8Array>;
+
+type StreamingRequestInit = RequestInit & { duplex?: 'half' };
 
 export class BaseAPI {
 	// needs to have a method getAccessToken(session_id: string, scopes: string[]): Promise<string>;
@@ -24,17 +25,18 @@ export class BaseAPI {
 	private constructRequest(
 		path: string,
 		accessToken: string | null,
-		requestOptions: RequestInit = {},
+		requestOptions: StreamingRequestInit = {},
 		headers: HeadersInit = {}
 	): Request {
+		const requestHeaders = new Headers({
+			'content-type': 'application/json',
+			Authorization: accessToken ? `Bearer ${accessToken}` : ''
+		});
+		new Headers(requestOptions.headers).forEach((value, name) => requestHeaders.set(name, value));
+		new Headers(headers).forEach((value, name) => requestHeaders.set(name, value));
 		return new Request(`${this.apiBaseURL}${path}`, {
 			...requestOptions,
-			headers: {
-				'content-type': 'application/json',
-				Authorization: accessToken ? `Bearer ${accessToken}` : '',
-				...requestOptions.headers,
-				...headers
-			}
+			headers: requestHeaders
 		});
 	}
 
@@ -59,18 +61,17 @@ export class BaseAPI {
 		const accessToken = session_id
 			? await this.oauthProvider.getAccessToken(session_id, scopes)
 			: null;
-		// options.body = JSON.stringify(body);
+		const requestOptions: StreamingRequestInit = {
+			...options,
+			method: 'POST'
+		};
 		if (body instanceof FormData) {
-			options.body = JSON.stringify(Object.fromEntries(body));
-		} else if (typeof body === 'string') {
-			options.body = body;
+			requestOptions.body = JSON.stringify(Object.fromEntries(body));
 		} else {
-			console.error('Invalid body type or not yet implemented: ' + typeof body);
-			throw new Error('Invalid body type');
+			requestOptions.body = body;
+			if (body instanceof ReadableStream) requestOptions.duplex = 'half';
 		}
-		// options.body = body;
-		options.method = 'POST';
-		const request = this.constructRequest(path, accessToken, options, headers);
+		const request = this.constructRequest(path, accessToken, requestOptions, headers);
 		return await fetch(request);
 		// const response = await fetch(`${this.apiBaseURL}${path}`, {
 		// 	method: 'POST',
@@ -123,16 +124,17 @@ export class BaseAPI {
 		const accessToken = session_id
 			? await this.oauthProvider.getAccessToken(session_id, scopes)
 			: null;
+		const requestOptions: StreamingRequestInit = {
+			...options,
+			method: 'PUT'
+		};
 		if (body instanceof FormData) {
-			options.body = JSON.stringify(Object.fromEntries(body));
-		} else if (typeof body === 'string') {
-			options.body = body;
+			requestOptions.body = JSON.stringify(Object.fromEntries(body));
 		} else {
-			console.error('Invalid body type or not yet implemented: ' + typeof body);
-			throw new Error('Invalid body type');
+			requestOptions.body = body;
+			if (body instanceof ReadableStream) requestOptions.duplex = 'half';
 		}
-		options.method = 'PUT';
-		const request = this.constructRequest(path, accessToken, options, headers);
+		const request = this.constructRequest(path, accessToken, requestOptions, headers);
 		return await fetch(request);
 		// } catch (error) {
 		// 	return this.errorHandler(error);

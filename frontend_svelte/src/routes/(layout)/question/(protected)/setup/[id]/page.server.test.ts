@@ -5,6 +5,7 @@ import { IdentityType } from '$lib/accessHandler';
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	getEntity: vi.fn(),
+	getResourceAccessRight: vi.fn().mockResolvedValue('own'),
 	getSnapshot: vi.fn(),
 	getAccessPolicies: vi.fn(),
 	getAllIdentities: vi.fn()

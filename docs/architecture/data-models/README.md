@@ -9,7 +9,7 @@ Entity = Resource | Identity
 ```
 
 - A **Resource** represents application content or another managed object, such
-  as a Presentation, Text, Link, Number, Question, Message, or Numerical.
+  as a Presentation, Text, Link, Number, File, Question, Message, or Numerical.
 - An **Identity** represents an application user, group, or related identity
   record. Users and groups receive access grants.
 
@@ -78,9 +78,11 @@ Current examples include:
 ```text
 Resource hierarchy:
 Presentation → Question → Message | Numerical
-Presentation → Text | Number
-Text | Number → Text | Number
-Text → Link
+Presentation → Text | Number | File
+Text | Number → Text | Number | File
+Text         → Link
+Link         → File
+File         → Text | Number | Link | File
 ProtectedResource → ProtectedChild → ProtectedGrandChild
 
 Identity hierarchy:
@@ -124,7 +126,7 @@ See [inner access control](../security/inner-access-control.md) and
 [collection child loading](../security/collection-child-loading.md) for the
 authoritative permission and loading contracts.
 
-## Generic resources: Text, Number, and Link
+## Generic resources: Text, Number, Link, and File
 
 Generic resources are defined in [`models/data.py`](../../../backend/src/models/data.py),
 with matching [`crud/data.py`](../../../backend/src/crud/data.py),
@@ -137,19 +139,22 @@ Application-specific resources such as Presentation retain their own modules.
 | `Text` | Required `content`; optional `category`, `language`, and encrypted-at-rest `confidential` |
 | `Number` | Required finite floating-point `value`; optional `category`; no language or tolerance |
 | `Link` | Required `url`, validated as a URL and stored as the original string; no category |
+| `File` | Required display `name`; server-detected `media_type`; server-calculated byte `size`; optional `category` and `language` |
 
 All three belong to the Resource family and reuse `ResourceHierarchy`:
 
 ```text
-Presentation → Text | Number
-Text         → Text | Number | Link
-Number       → Text | Number
+Presentation → Text | Number | File
+Text         → Text | Number | Link | File
+Number       → Text | Number | File
+Link         → File
+File         → Text | Number | Link | File
 ```
 
 A resource read exposes readable children in `text_children`, `number_children`,
-or `link_children`, according to the model relationships above. These fields
+`link_children`, or `file_children`, according to the model relationships above. These fields
 follow one-level loading rules. Links can stand alone or have one or more Text
-parents, but cannot have children. Resources can have multiple parents without stored
+parents and can have File children. Resources can have multiple parents without stored
 generation numbers. Optional labels belong to `ResourceHierarchy` relationships,
 not resource rows; standalone resources have no label, and different parents
 can label the same child differently.
@@ -159,11 +164,10 @@ unlabeled. Labels must be unique within each parent and child type. Children of
 different types under the same parent, or children under different parents,
 can reuse the same label.
 
-The `/api/v1/text`, `/api/v1/number`, and `/api/v1/link` collection endpoints
+The `/api/v1/text`, `/api/v1/number`, `/api/v1/link`, and `/api/v1/file` collection endpoints
 support lookup by `parent-id` and `label`. Default entity responses omit
-relationship labels. Text and Number identifier reads can request outgoing edge metadata
-with `hierarchies=true`; for a Link, that option returns an empty array because
-it has no children. A parent-scoped Link snapshot can include its incoming
+relationship labels. Text, Number, Link, and File identifier reads can request outgoing edge metadata
+with `hierarchies=true`. A parent-scoped snapshot can include its incoming
 edges. Extended Socket.IO reads requested with `request-access-data=true`
 return accessible labels alongside `order` in `hierarchies`. See
 [REST snapshots and incremental Socket.IO](../data-transfer/internal/rest-snapshot-incremental-socketio.md)
@@ -195,22 +199,14 @@ Link content is submitted separately from its Text parent. To create a Link
 under an existing Text, submit it to `/link` over Socket.IO with `parent_id`
 beside the payload. To attach an existing Link, use the `link` event.
 
-The Text and Number setup forms validate categories and parent-specific labels
-using the shared frontend [`isKebabCase`](../../../frontend_svelte/src/lib/entities.ts)
-helper. Invalid values block saving;
-cleared optional categories are sent as null. Creation forms with a known parent
-offer an optional relationship label and send it separately from the resource
-payload. A label does not become a Text or Number attribute.
-The linked Text and Number tables show the label for the current parent, or `—`
-for an unlabeled relationship. Socket.IO notifications for a new link or a link
-update under that parent trigger an authorized re-read of the child to refresh its label. REST
-relationship updates do not emit a Socket.IO status; a reload or subsequent read
-refreshes the display.
-
-**TBD (vague idea; pending frontend user interface design):** When the frontend
-supports linking existing resources or copying them under a parent, consider
-providing a parent-link editor where users can set the label for each
-parent-child relationship. The design and placement are not decided.
+Categories and parent-specific labels must be kebab-case. A label belongs to
+the parent–child relationship and is sent separately from the resource payload;
+it does not become a Text or Number attribute. Socket.IO notifications for a new
+link or a link update under a parent trigger an authorized re-read of the child
+to refresh its label. REST relationship updates do not emit a Socket.IO status;
+a reload or subsequent read refreshes the display. How forms, badges and tables
+present categories and labels is described in the
+[data user interface](../../frontend_svelte/data-user-interface.md).
 
 **TBD:** Replace `DemoResource` with `Text` in the long run. At that point,
 convert existing demo resource language values such as `en-US`, `da-DK`, and
@@ -231,7 +227,13 @@ and deletion without a connect-time full collection transfer.
 Authenticated callers can create standalone resources. In the long term,
 standalone creation becomes the default for all resources and the
 `allow_standalone` option of [BaseCRUD](../../../backend/src/crud/base.py) is
-phased out; new resources enable it. Anonymous REST creation
+phased out; new resources enable it. File bytes are uploaded through REST only;
+Socket.IO carries File metadata and hierarchy notifications, never file bytes.
+The frontend creates one File per staged file through the SvelteKit
+`/api/files` proxy and replaces stored content through
+`PUT /api/files/[id]/content`; the File pages are described in the
+[data user interface](../../frontend_svelte/data-user-interface.md).
+Anonymous REST creation
 requires `public=true`; an omitted `public-action` grants public `read` for
 Text, Number, and Link. Socket.IO submissions require a public access policy;
 its omitted action also defaults to `read`. A parent is optional, but if
@@ -286,18 +288,18 @@ identity listing and detail page remain administrator-only.
 
 Shared cycle prevention applies to Group relationships.
 
-## Future Code and File resources
+## Future Code resource
 
 Presentation retains its existing interfaces. A later Code resource could classify
 code-backed functionality through frontend-defined categories while preserving
 source-location and routing requirements. See the [Code plan](code-plan.md) for
 category-scoped path uniqueness and source-verification decisions.
 
-A separate [File plan](file-plan.md) covers identifier-based disk filenames,
-non-unique display names, server-detected media types, streamed REST byte
-transfer with metadata-only Socket.IO events, and relationships with
-Presentation, Text, Number, Link, and File. It also allows Link to have File
-children. Media-specific rendering does not require separate resource models.
+The [File resource contract](file-plan.md) covers identifier-based disk
+filenames, non-unique display names, server-detected media types, streamed REST
+byte transfer with metadata-only Socket.IO events, and relationships with
+Presentation, Text, Number, Link, and File. Media-specific rendering does not
+require separate resource models.
 
 ## Implementation plans
 

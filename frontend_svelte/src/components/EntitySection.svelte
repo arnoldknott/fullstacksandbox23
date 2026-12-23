@@ -14,6 +14,7 @@
 		viewMode = $bindable<EntityView>('table'),
 		hideNew = $bindable(true),
 		hasPending = false,
+		showAdd,
 		children,
 		table,
 		grid,
@@ -26,6 +27,7 @@
 		viewMode?: EntityView;
 		hideNew?: boolean;
 		hasPending?: boolean;
+		showAdd?: boolean;
 		children?: Snippet;
 		table?: Snippet;
 		grid?: Snippet;
@@ -53,7 +55,7 @@
 		<div class="flex justify-between">
 			<Title id={`${id}-overview`} class="grow">Overview</Title>
 			<div class="flex flex-row items-center justify-center">
-				{#if hideNew || !hasPending}
+				{#if showAdd ?? (hideNew || !hasPending)}
 					<button
 						class="btn btn-primary-container btn-gradient label btn shadow-outline mx-4 rounded-full shadow-sm"
 						aria-label={`Add new ${entityLabel}`}
@@ -69,6 +71,7 @@
 						{#each availableViews as view, index (view)}
 							<button
 								aria-label={view.charAt(0).toUpperCase() + view.slice(1)}
+								aria-pressed={viewMode === view}
 								class="btn join-item btn-secondary btn-gradient btn-sm shadow-outline py-4 shadow"
 								class:rounded-l-full={index === 0}
 								class:rounded-r-full={index === availableViews.length - 1}

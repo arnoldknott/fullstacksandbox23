@@ -126,6 +126,10 @@ resource "azurerm_container_app" "FrontendSvelteContainer" {
         name  = "REDIS_SESSION_DB"
         value = var.redis_session_db
       }
+      env {
+        name  = "BODY_SIZE_LIMIT"
+        value = "2G"
+      }
     }
     min_replicas = terraform.workspace == "prod" ? 1 : 0
     http_scale_rule {

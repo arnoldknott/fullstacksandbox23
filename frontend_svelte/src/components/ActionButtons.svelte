@@ -1,10 +1,13 @@
 <script lang="ts">
+	import Icon from '@iconify/svelte';
+
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { AccessHandler, Action } from '$lib/accessHandler';
 	import type { SocketIO } from '$lib/socketio.svelte';
-	import { initDropdown } from '$lib/userInterface';
+	import { initDropdown, initOverlay } from '$lib/userInterface';
 
+	import ActionButton, { type ActionKind, positionOf } from './ActionButton.svelte';
 	import ShareItem from './ShareItem.svelte';
 
 	let {
@@ -17,63 +20,71 @@
 		resourceId: string;
 		accessRight: Action | undefined;
 		socketio: SocketIO;
-		entityType?: 'presentation' | 'text' | 'number' | 'question';
+		entityType?: 'presentation' | 'text' | 'number' | 'question' | 'file';
 		actions?: (Action | undefined)[];
 	} = $props();
+
+	// Order of this array is the rendering order of the buttons
+	let kinds: ActionKind[] = $derived([
+		...(entityType && (accessRight === Action.OWN || accessRight === Action.WRITE)
+			? (['edit'] as const)
+			: []),
+		...(accessRight === Action.OWN || accessRight === Action.WRITE || accessRight === Action.CONNECT
+			? (['connect'] as const)
+			: []),
+		...(accessRight === Action.OWN ? (['share', 'delete'] as const) : [])
+	]);
+
+	// Prefixed, so the selector stays valid for ids starting with a digit (UUIDs)
+	let connectModalId = $derived(`connect-modal-${resourceId}`);
 
 	let actionButtonShareMenu: HTMLElement | null = $state(null);
 </script>
 
 <div class="join inline-flex flex-row">
-	<!-- <a
-			href={resolve('/(layout)/presentation/(protected)/setup/[id]', {
-				id: path || resourceId
-			})}
-			aria-label={`Setup presentation ${path || resourceId}`}
-			class=""
-		> -->
-	<!-- TBD: hide the buttons, where the access_right for the logged in user are not enough to execute the action -->
-	{#if accessRight === Action.OWN || accessRight === Action.WRITE}
-		{#if entityType}
-			<button
-				class="btn btn-secondary-container btn-gradient btn-sm text-secondary-container-content join-item shadow-outline {accessRight ===
-				Action.OWN
-					? 'rounded-l-full'
-					: 'rounded-full'} shadow-sm"
-				aria-label="Edit"
-				// TBD: pass setup page as a parameter to the component, so that it can be used here
+	{#each kinds as kind, index (kind)}
+		{@const position = positionOf(index, kinds.length)}
+		{#if kind === 'edit'}
+			<!-- TBD: pass setup page as a parameter to the component, so that it can be used here -->
+			<ActionButton
+				{kind}
+				{position}
 				onclick={() =>
+					entityType &&
 					goto(resolve(`/(layout)/${entityType}/(protected)/setup/[id]`, { id: resourceId }))}
 			>
-				<span class="icon-[tabler--settings] size-4"></span>
 				<!-- <span
 					class="hidden 2xl:block">Edit</span
 				> -->
-			</button>
-		{/if}
-
-		<!-- </a> -->
-		{#if accessRight === Action.OWN}
+			</ActionButton>
+		{:else if kind === 'connect'}
+			<ActionButton
+				{kind}
+				{position}
+				aria-haspopup="dialog"
+				aria-expanded="false"
+				aria-controls={connectModalId}
+				data-overlay="#{connectModalId}"
+			/>
+		{:else if kind === 'share'}
 			<div
 				class="dropdown join-item relative inline-flex [--auto-close:inside] [--placement:top]"
 				bind:this={actionButtonShareMenu}
 				{@attach initDropdown}
 			>
-				<button
+				<ActionButton
+					{kind}
+					{position}
 					id="action-share"
-					class="dropdown-toggle btn btn-secondary-container btn-gradient btn-sm text-secondary-container-content shadow-outline w-full shadow-sm"
-					class:rounded-none={entityType}
-					class:rounded-l-full={!entityType}
+					class="dropdown-toggle w-full"
 					aria-haspopup="menu"
 					aria-expanded="false"
-					aria-label="Share with"
 				>
-					<span class="icon-[tabler--share-2] size-4"></span>
 					<!-- <span class="hidden 2xl:block"
 					>Share</span
 				> -->
-					<span class="icon-[tabler--chevron-up] dropdown-open:rotate-180 size-3"></span>
-				</button>
+					<Icon icon="tabler:chevron-up" class="dropdown-open:rotate-180 size-3" />
+				</ActionButton>
 				<ul
 					class="dropdown-menu bg-base-300 shadow-outline dropdown-open:opacity-100 hidden min-w-[15rem] shadow-xs"
 					role="menu"
@@ -97,15 +108,49 @@
 							</li> -->
 				</ul>
 			</div>
-			<button
-				class="btn btn-error-container btn-gradient btn-sm bg-error-container/70 hover:bg-error-container/50 focus:bg-error-container/50 text-error-container-content join-item shadow-outline rounded-r-full border-0 shadow-sm"
-				aria-label="Delete"
+		{:else}
+			<ActionButton
+				{kind}
+				{position}
 				name="id"
 				onclick={() => !resourceId || socketio.deleteEntity(resourceId)}
 			>
-				<span class="icon-[tabler--trash] size-4"></span>
 				<!-- <span class="hidden 2xl:block">Delete</span> -->
-			</button>
+			</ActionButton>
 		{/if}
-	{/if}
+	{/each}
 </div>
+
+{#if kinds.includes('connect')}
+	<div
+		id={connectModalId}
+		class="overlay modal modal-middle overlay-open:opacity-100 hidden"
+		role="dialog"
+		tabindex="-1"
+		{@attach initOverlay}
+	>
+		<div class="modal-dialog overlay-open:opacity-100">
+			<div class="modal-content bg-base-300 shadow-outline shadow">
+				<div class="modal-header">
+					<h3 class="modal-title">Connect</h3>
+					<button
+						type="button"
+						class="btn btn-circle btn-text btn-sm absolute end-3 top-3"
+						aria-label="Close"
+						data-overlay="#{connectModalId}"
+					>
+						<Icon icon="tabler:x" class="size-4" />
+					</button>
+				</div>
+				<div class="modal-body"></div>
+				<div class="modal-footer">
+					<button
+						type="button"
+						class="btn btn-secondary btn-gradient shadow-outline"
+						data-overlay="#{connectModalId}">Close</button
+					>
+				</div>
+			</div>
+		</div>
+	</div>
+{/if}

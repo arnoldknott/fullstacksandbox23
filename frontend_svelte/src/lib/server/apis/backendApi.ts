@@ -79,7 +79,10 @@ class BackendAPI extends BaseAPI {
 	) {
 		const request = () =>
 			super.post(sessionId, path, body, scopes, options, this.sessionHeaders(sessionId, headers));
-		return this.retryAfterProviderRefresh(sessionId, await request(), request);
+		const response = await request();
+		return body instanceof ReadableStream
+			? response
+			: this.retryAfterProviderRefresh(sessionId, response, request);
 	}
 
 	async get(
@@ -121,6 +124,18 @@ class BackendAPI extends BaseAPI {
 		return { entities: (await response.json()) as T[], cursor };
 	}
 
+	async getResourceAccessRight(
+		sessionId: string | null,
+		resourceId: string
+	): Promise<Action | null> {
+		const response = await this.get(
+			sessionId,
+			'/access/right/resource/' + encodeURIComponent(resourceId)
+		);
+		if (!response.ok) error(response.status, 'Resource access right could not be loaded');
+		return (await response.json()) as Action | null;
+	}
+
 	async getAccessPolicies(
 		sessionId: string | null,
 		resourceIds: string[]
@@ -145,7 +160,10 @@ class BackendAPI extends BaseAPI {
 	) {
 		const request = () =>
 			super.put(sessionId, path, body, scopes, options, this.sessionHeaders(sessionId, headers));
-		return this.retryAfterProviderRefresh(sessionId, await request(), request);
+		const response = await request();
+		return body instanceof ReadableStream
+			? response
+			: this.retryAfterProviderRefresh(sessionId, response, request);
 	}
 
 	async delete(

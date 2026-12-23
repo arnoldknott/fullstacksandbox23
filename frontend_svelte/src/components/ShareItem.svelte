@@ -1,8 +1,10 @@
 <script lang="ts">
+	import type { HSTooltip } from 'flyonui/flyonui';
+
 	import { AccessHandler, Action } from '$lib/accessHandler';
 	import { type SocketIO } from '$lib/socketio.svelte';
 	import type { AccessShareOption } from '$lib/types';
-	import { initDropdown } from '$lib/userInterface';
+	import { initDropdown, initTooltip } from '$lib/userInterface';
 
 	let {
 		resourceId,
@@ -12,7 +14,8 @@
 		socketio,
 		closeShareMenu,
 		actions = [Action.OWN, Action.WRITE, Action.READ, undefined],
-		wide
+		wide,
+		onshare
 		// handleRightsChangeResponse
 	}: {
 		resourceId: string;
@@ -24,9 +27,47 @@
 		closeShareMenu?: () => void;
 		wide?: boolean;
 		actions?: (Action | undefined)[];
+		// Replaces the Socket.IO handling, e.g. for access that is only applied later:
+		onshare?: (action?: Action) => void;
 	} = $props();
 
-	let truncate = $derived(wide === true ? 24 : 12);
+	// Unique per instance, as the same identity appears in several share menus:
+	const uid = $props.id();
+	const compactNameLimit = 12;
+	let wideNameWidths = $state({ available: 0, content: 0 });
+	let showNameTooltip = $derived(
+		wide
+			? wideNameWidths.content > wideNameWidths.available
+			: shareOption.identity_name.length > compactNameLimit
+	);
+
+	const observeWideName = (label: HTMLSpanElement) => {
+		// Track the name so the attachment also remeasures text changes that don't resize the label.
+		if (!shareOption.identity_name) {
+			wideNameWidths = { available: 0, content: 0 };
+			return;
+		}
+
+		const measure = () => {
+			wideNameWidths = { available: label.clientWidth, content: label.scrollWidth };
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(label);
+		return () => observer.disconnect();
+	};
+
+	const attachNameTooltip = (node: HTMLDivElement) => {
+		initTooltip(node);
+		const tooltip: ReturnType<typeof HSTooltip.getInstance> | null = window.HSTooltip.getInstance(
+			node,
+			true
+		);
+		if (!tooltip || !('element' in tooltip)) {
+			throw new Error('Could not initialize the share name tooltip');
+		}
+		return () => tooltip.element.destroy();
+	};
 
 	// let selectedAction = $state(shareOption.action);
 	// let selectionFocused = $state(false);
@@ -91,7 +132,9 @@
 				? `?${shareFormActionEndpoint}&identity-id=${shareOption.identity_id}&action=${desiredActions(selectedAction).action}&new-action=${desiredActions(selectedAction).new_action}`
 				: undefined}
 			onclick={() => {
-				if (socketio) {
+				if (onshare) {
+					onshare(selectedAction);
+				} else if (socketio) {
 					if (resourceId.startsWith('new_')) {
 						// Pending policies are created with the entity, so store the final choice.
 						if (selectedAction) {
@@ -119,7 +162,7 @@
 					closeShareMenu();
 				}
 			}}
-			aria-label={String(selectedAction) || 'remove'}
+			aria-label={selectedAction ?? 'remove'}
 		>
 			<span class={AccessHandler.rightsIcon(selectedAction)}></span>
 		</button>
@@ -156,11 +199,16 @@
 <!-- TBD: Create two or three size version: (narrow) - medium - wide -->
 
 <li>
-	<div class="tooltip relative flex items-center [--placement:top]">
+	<div
+		class="relative flex items-center text-center [--placement:top]"
+		class:tooltip={showNameTooltip}
+		{@attach showNameTooltip ? attachNameTooltip : undefined}
+	>
 		<div
-			class="dropdown-item text-secondary tooltip-toggle w-full {wide
-				? 'max-w-96'
+			class="dropdown-item text-secondary w-full {wide
+				? 'max-w-full min-w-0'
 				: 'max-w-48'} content-center"
+			class:tooltip-toggle={showNameTooltip}
 			aria-label={shareOption.identity_name}
 		>
 			<span
@@ -169,10 +217,17 @@
 					shareOption.identity_category
 				)} shrink-0"
 			></span>
-			{shareOption.identity_name.slice(0, truncate)}{shareOption.identity_name.length > truncate + 1
-				? ' ...'
-				: null}
-			{#if shareOption.identity_name.length > truncate}
+			{#if wide}
+				<span class="min-w-0 truncate" {@attach observeWideName}>
+					{shareOption.identity_name}
+				</span>
+			{:else}
+				{shareOption.identity_name.slice(0, compactNameLimit)}{shareOption.identity_name.length >
+				compactNameLimit + 1
+					? ' ...'
+					: null}
+			{/if}
+			{#if showNameTooltip}
 				<span
 					class="tooltip-content tooltip-shown:visible tooltip-shown:opacity-100 bg-base-300 rounded-xl outline"
 					role="tooltip"
@@ -181,15 +236,16 @@
 				</span>
 			{/if}
 		</div>
-		<div class="mr-2">
+		<div class="mr-2" class:shrink-0={wide}>
 			<span class="{AccessHandler.rightsIcon(shareOption.action)} ml-2 size-4"></span>
 		</div>
 		<div
 			class="dropdown relative inline-flex [--offset:0] [--placement:left-start]"
+			class:shrink-0={wide}
 			{@attach initDropdown}
 		>
 			<button
-				id="rights-{shareOption.identity_id}"
+				id="{uid}-rights"
 				type="button"
 				class="dropdown-toggle btn btn-text bg-base-300"
 				aria-haspopup="menu"
@@ -202,7 +258,7 @@
 				class="dropdown-menu outline-outline bg-base-300 dropdown-open:opacity-100 hidden outline-2"
 				role="menu"
 				aria-orientation="vertical"
-				aria-labelledby="rights-{shareOption.identity_id}"
+				aria-labelledby="{uid}-rights"
 			>
 				{#each actions as action (action)}
 					{@render shareButton(action)}

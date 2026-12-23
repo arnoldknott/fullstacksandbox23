@@ -1,10 +1,9 @@
-# File resource plan
+# File resource
 
-This is a separate future plan based on the existing
-[DemoFile model](../../../backend/src/models/demo_file.py) and
-[file operations](../../../backend/src/crud/base.py). It extends the
-[Text, Number, and Link contracts](recursive-text-number-plan.md) with a File
-resource and follows them unless this plan states otherwise.
+This document describes the File resource contract implemented alongside the
+[Text, Number, and Link contracts](recursive-text-number-plan.md). The existing
+[DemoFile model](../../../backend/src/models/demo_file.py) remains available
+until its consumers are replaced.
 
 Use the generic `data.py` modules at each backend layer described in
 [source organization](recursive-text-number-plan.md#source-organization).
@@ -97,8 +96,9 @@ the files are access-controlled and their bytes can be replaced under the same
 identifier. Clients revalidate and receive `304 Not Modified` when the bytes are
 unchanged.
 
-Exact paths and parameter names are decided during implementation and follow the
-kebab-case query parameter convention.
+The metadata and byte-transfer paths are `/api/v1/file` and
+`/api/v1/file/{file_id}/content`. The frontend proxy uses `/api/files` and
+`/api/files/{fileId}/content`; first-party query parameters use kebab case.
 
 Read uploads with FastAPI's `request.stream()` and write each chunk directly to
 the partial file. Do not use `UploadFile`: its multipart parser first copies the
@@ -119,11 +119,13 @@ metadata such as `name`, `category`, and `language`, not bytes or `media_type`.
 A byte replacement emits the same `updated` notification as a metadata change,
 with the new `media_type` and `size`. A client that receives a created, updated,
 or linked File loads the bytes through REST, so files can still be pushed to a
-client's screen. The frontend chooses a viewer from `media_type`.
+client's screen. A File created through Socket.IO starts as an empty file;
+clients upload its bytes through the REST content endpoint. The frontend chooses
+a viewer from `media_type`.
 
 ### Frontend proxy and limits
 
-The frontend scope of this plan is the proxy route only. Upload components and
+The frontend scope is the proxy route only. Upload components and
 media-type-specific viewers are decided separately.
 
 The browser fetches and uploads bytes through a SvelteKit server route that
@@ -263,6 +265,11 @@ inline rendering; the download headers above apply.
 Detect once on upload and again when bytes are replaced. Renaming `name` does not
 change the detected media type. Treat unexpected detector failures as explicit
 operational errors, distinct from an unidentified format.
+
+libmagic reports every WebM file as `video/webm`. When the detection sample holds
+the complete WebM track list and it contains only audio tracks, the backend stores
+`audio/webm` instead, which matches browser audio recordings. Otherwise, including
+when the track list is not inside the sample, `video/webm` stays.
 
 Accepted risk: libmagic parses uploaded bytes inside the API process. It only
 reads signature bytes; keep the package updated.

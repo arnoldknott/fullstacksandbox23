@@ -87,6 +87,8 @@ services:
       target: setup
     env_file:
       - ./frontend_svelte/src/.env
+    environment:
+      - BODY_SIZE_LIMIT=2G
     ports:
       - "8661:80"
     volumes:

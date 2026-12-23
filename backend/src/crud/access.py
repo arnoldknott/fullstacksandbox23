@@ -109,6 +109,20 @@ class AccessPolicyCRUD:
     def _session(self) -> AsyncSession:
         return cast(AsyncSession, self.session)
 
+    async def _reject_public_file_write(
+        self, resource_id: UUID, action: Action, public: bool
+    ) -> None:
+        if not public or action not in (Action.write, Action.own):
+            return
+        result = await self._session().exec(
+            select(IdentifierTypeLink.type).where(IdentifierTypeLink.id == resource_id)
+        )
+        if result.one_or_none() == ResourceType.file.value:
+            raise HTTPException(
+                status_code=403,
+                detail="Public write access is not allowed for Files.",
+            )
+
     def __get_resource_inheritance_common_table_expression(
         self,
         base_resource_ids: Any,  # TBD: change this to List[UUID]?
@@ -478,6 +492,9 @@ class AccessPolicyCRUD:
                         status_code=404, detail="Access policy not found."
                     )
 
+            await self._reject_public_file_write(
+                policy.resource_id, policy.action, policy.public
+            )
             session.add(policy)
             await finish_write(session)
             # TBD: consider gathering all the commits in one transaction:
@@ -685,6 +702,11 @@ class AccessPolicyCRUD:
                         status_code=404, detail="Access policy not found."
                     )
 
+                await self._reject_public_file_write(
+                    access_policy.resource_id,
+                    access_policy.new_action,
+                    access_policy.public,
+                )
                 await self.delete(
                     current_user, AccessPolicyDelete.model_validate(old_policy)
                 )
@@ -1202,6 +1224,7 @@ class BaseHierarchyCRUD(
                 ResourceType.text.value,
                 ResourceType.link.value,
                 ResourceType.number.value,
+                ResourceType.file.value,
             ]
         elif self.hierarchy is IdentityHierarchy:
             types = [IdentityType.group.value]

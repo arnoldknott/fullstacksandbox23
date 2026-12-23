@@ -2,8 +2,10 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { fade, slide } from 'svelte/transition';
 
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import ActionButton from '$components/ActionButton.svelte';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import AddEntityCard from '$components/AddEntityCard.svelte';
 	import Card from '$components/Card.svelte';
@@ -273,16 +275,22 @@
 	</div>
 	<div class="w-full {viewMode !== 'table' ? 'hidden' : ''}">
 		{#snippet presentationIdCell(presentation: PresentationExtended)}
-			<IdBadge id={presentation.id} />
-			<a
-				href={resolve('/(layout)/presentation/[slug]', {
-					slug: presentation.path?.substring(1) || presentation.id
-				})}
-				aria-label={`Setup presentation ${presentation.path || presentation.id}`}
-				class="link link-primary link-animated block truncate"
-			>
-				{presentation.path || presentation.id}
-			</a>
+			<div class="flex items-center gap-2">
+				<ActionButton
+					kind="preview"
+					aria-label={`Show presentation ${presentation.path || presentation.id}`}
+					onclick={() =>
+						goto(
+							resolve('/(layout)/presentation/[slug]', {
+								slug: presentation.path?.substring(1) || presentation.id
+							})
+						)}
+				/>
+				<div class="min-w-0">
+					<IdBadge id={presentation.id} />
+					<span class="block truncate">{presentation.path || presentation.id}</span>
+				</div>
+			</div>
 		{/snippet}
 
 		{#snippet sourceCell()}
