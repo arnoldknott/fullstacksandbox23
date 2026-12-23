@@ -482,9 +482,12 @@
 		photo: new StagedFiles(),
 		audio: new StagedFiles(),
 		video: new StagedFiles(),
-		widePhoto: new StagedFiles(),
-		wideAudio: new StagedFiles(),
-		wideVideo: new StagedFiles()
+		photoPreview: new StagedFiles(),
+		audioPreview: new StagedFiles(),
+		videoPreview: new StagedFiles(),
+		photoWide: new StagedFiles(),
+		audioWide: new StagedFiles(),
+		videoWide: new StagedFiles()
 	};
 </script>
 
@@ -1353,29 +1356,44 @@
 					<FileList staged={demoFiles.photo} />
 				</div>
 				<div>
+					<p class="label label-text">Camera picture with preview</p>
+					<MediaCapture mediaType="photo" bind:files={demoFiles.photoPreview.files} preview />
+					<FileList staged={demoFiles.photoPreview} />
+				</div>
+				<div>
 					<p class="label label-text">Audio</p>
 					<MediaCapture mediaType="audio" bind:files={demoFiles.audio.files} />
 					<FileList staged={demoFiles.audio} />
+				</div>
+				<div>
+					<p class="label label-text">Audio with preview</p>
+					<MediaCapture mediaType="audio" bind:files={demoFiles.audioPreview.files} preview />
+					<FileList staged={demoFiles.audioPreview} />
 				</div>
 				<div>
 					<p class="label label-text">Video</p>
 					<MediaCapture mediaType="video" bind:files={demoFiles.video.files} />
 					<FileList staged={demoFiles.video} />
 				</div>
-				<div class="col-span-2">
-					<p class="label label-text">Camera picture</p>
-					<MediaCapture mediaType="photo" bind:files={demoFiles.widePhoto.files} />
-					<FileList staged={demoFiles.widePhoto} />
+				<div>
+					<p class="label label-text">Video with preview</p>
+					<MediaCapture mediaType="video" bind:files={demoFiles.videoPreview.files} preview />
+					<FileList staged={demoFiles.videoPreview} />
 				</div>
 				<div class="col-span-2">
-					<p class="label label-text">Audio</p>
-					<MediaCapture mediaType="audio" bind:files={demoFiles.wideAudio.files} />
-					<FileList staged={demoFiles.wideAudio} />
+					<p class="label label-text">Camera picture - big</p>
+					<MediaCapture mediaType="photo" bind:files={demoFiles.photoWide.files} />
+					<FileList staged={demoFiles.photoWide} />
 				</div>
 				<div class="col-span-2">
-					<p class="label label-text">Video</p>
-					<MediaCapture mediaType="video" bind:files={demoFiles.wideVideo.files} />
-					<FileList staged={demoFiles.wideVideo} />
+					<p class="label label-text">Audio - big</p>
+					<MediaCapture mediaType="audio" bind:files={demoFiles.audioWide.files} />
+					<FileList staged={demoFiles.audioWide} />
+				</div>
+				<div class="col-span-2">
+					<p class="label label-text">Video - big</p>
+					<MediaCapture mediaType="video" bind:files={demoFiles.videoWide.files} />
+					<FileList staged={demoFiles.videoWide} />
 				</div>
 			</div>
 		</Card>

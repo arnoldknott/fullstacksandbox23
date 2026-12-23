@@ -11,12 +11,14 @@
 	import { onDestroy } from 'svelte';
 
 	// 'live' is only used by photo: camera preview running, waiting for the shutter
-	type Status = 'idle' | 'requesting' | 'live' | 'recording' | 'paused' | 'error';
+	// 'review' is only used with preview: the result is shown before it is added to files
+	type Status = 'idle' | 'requesting' | 'live' | 'recording' | 'paused' | 'review' | 'error';
 
 	let {
 		mediaType,
-		files = $bindable<File[]>([])
-	}: { mediaType: 'audio' | 'video' | 'photo'; files?: File[] } = $props();
+		files = $bindable<File[]>([]),
+		preview = false
+	}: { mediaType: 'audio' | 'video' | 'photo'; files?: File[]; preview?: boolean } = $props();
 
 	const mimeTypeCandidates = {
 		video: ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'],
@@ -26,6 +28,8 @@
 	let status: Status = $state('idle');
 	let errorMessage = $state('');
 	let stream: MediaStream | undefined = $state();
+	let resultUrl: string | undefined = $state();
+	let resultFile: File | undefined = $state();
 	let elapsedMilliseconds = $state(0);
 	let facingMode: 'user' | 'environment' = $state('user');
 	let flash = $state(false);
@@ -96,10 +100,28 @@
 		timer = undefined;
 	};
 
-	const finishCapture = (file: File) => {
-		files = [...files, file];
+	const resetResult = () => {
+		if (resultUrl) URL.revokeObjectURL(resultUrl);
+		resultUrl = undefined;
+		resultFile = undefined;
 		elapsedMilliseconds = 0;
+	};
+
+	const addFile = (file: File) => {
+		files = [...files, file];
+		resetResult();
 		status = 'idle';
+	};
+
+	const finishCapture = (file: File) => {
+		if (!preview) {
+			addFile(file);
+			return;
+		}
+		resetResult();
+		resultFile = file;
+		resultUrl = URL.createObjectURL(file);
+		status = 'review';
 	};
 
 	const startRecorder = (mediaStream: MediaStream, recordingType: 'audio' | 'video') => {
@@ -134,7 +156,7 @@
 
 	const start = async () => {
 		stopStream();
-		elapsedMilliseconds = 0;
+		resetResult();
 		errorMessage = '';
 		status = 'requesting';
 		try {
@@ -212,7 +234,7 @@
 			stopStream();
 			status = 'idle';
 		}
-		elapsedMilliseconds = 0;
+		resetResult();
 	};
 
 	// Live preview of the camera stream:
@@ -277,6 +299,7 @@
 		discardOnStop = true;
 		if (recorder && recorder.state !== 'inactive') recorder.stop();
 		stopStream();
+		resetResult();
 	});
 </script>
 
@@ -293,12 +316,19 @@
 {/snippet}
 
 <div class="bg-base-200 flex flex-col gap-3 rounded-2xl p-4">
-	<!-- Stage: live preview or waveform -->
+	<!-- Stage: live preview, waveform or result -->
 	{#if mediaType !== 'audio'}
 		<div
 			class="bg-base-150 shadow-base-shadow relative aspect-video overflow-hidden rounded-xl shadow-inner"
 		>
-			{#if stream}
+			{#if status === 'review' && resultUrl}
+				{#if mediaType === 'photo'}
+					<img src={resultUrl} alt="Captured" class="size-full object-contain" />
+				{:else}
+					<!-- svelte-ignore a11y_media_has_caption -->
+					<video src={resultUrl} controls playsinline class="size-full object-contain"></video>
+				{/if}
+			{:else if stream}
 				<video
 					{@attach attachStream}
 					autoplay
@@ -323,6 +353,8 @@
 				<div class="pointer-events-none absolute inset-0 bg-white/80"></div>
 			{/if}
 		</div>
+	{:else if status === 'review' && resultUrl}
+		<audio src={resultUrl} controls class="bg-base-150 text-base-content w-full"></audio>
 	{:else}
 		<div
 			class="bg-base-150 shadow-base-shadow flex h-20 items-center gap-3 rounded-xl px-3 shadow-inner"
@@ -392,6 +424,36 @@
 					class="size-5"
 				/>
 			</button>
+		{:else if status === 'review'}
+			<button
+				type="button"
+				class="btn btn-gradient btn-error-container btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
+				aria-label="Discard"
+				onclick={cancel}
+			>
+				<Icon icon="tabler:trash" class="size-5" />
+				<span class="hidden @sm/controls:inline">Discard</span>
+			</button>
+			<button
+				type="button"
+				class="btn btn-gradient btn-secondary-container btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
+				aria-label={mediaType === 'photo' ? 'Retake' : 'Record again'}
+				onclick={start}
+			>
+				<Icon icon="tabler:refresh" class="size-5" />
+				<span class="hidden @sm/controls:inline"
+					>{mediaType === 'photo' ? 'Retake' : 'Record again'}</span
+				>
+			</button>
+			<button
+				type="button"
+				class="btn btn-primary-container btn-gradient btn-sm sm:btn-md shadow-outline @max-xs/controls:btn-circle shadow-sm @sm/controls:rounded-full"
+				aria-label="Send"
+				onclick={() => resultFile && addFile(resultFile)}
+			>
+				<Icon icon="tabler:send-2" class="size-5" />
+				<span class="hidden @sm/controls:inline">Send</span>
+			</button>
 		{:else}
 			<button
 				type="button"
@@ -430,6 +492,10 @@
 				}}
 			/>
 		</label>
+	{:else if status === 'review' && resultFile}
+		<p class="text-base-content/60 text-xs">
+			{resultFile.name} · {(resultFile.size / 1024 / 1024).toFixed(2)} MB
+		</p>
 	{:else if status === 'error'}
 		<div class="alert alert-soft alert-error text-sm" role="alert">
 			<Icon icon="tabler:alert-triangle" class="size-5 shrink-0" />
@@ -437,3 +503,13 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	audio::-webkit-media-controls-panel {
+		background-color: var(--color-base-150);
+	}
+	audio::-webkit-media-controls-current-time-display,
+	audio::-webkit-media-controls-time-remaining-display {
+		color: var(--color-base-content);
+	}
+</style>
