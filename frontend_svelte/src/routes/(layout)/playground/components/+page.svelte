@@ -12,6 +12,7 @@
 	// import { afterNavigate } from '$app/navigation';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import Card from '$components/Card.svelte';
+	import ConnectDialog from '$components/ConnectDialog.svelte';
 	import Drawer from '$components/Drawer.svelte';
 	import FileDropZone from '$components/FileDropZone.svelte';
 	import FileList from '$components/FileList.svelte';
@@ -992,6 +993,17 @@
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
+		<Title id="buttons">Connect Dialog</Title>
+		{@render underConstruction()}
+	</div>
+
+	<div class={develop ? 'block' : 'hidden'}>
+		<Title id="badges-dev">🚧 Connect Dialog 🚧</Title>
+		<ConnectDialog />
+		<HorizontalRule />
+	</div>
+
+	<div class={prod ? 'block' : 'hidden'}>
 		<Title id="buttons">Buttons</Title>
 		{@render underConstruction()}
 	</div>
@@ -1065,6 +1077,7 @@
 				Label
 			</div>
 		</div>
+		<HorizontalRule />
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>

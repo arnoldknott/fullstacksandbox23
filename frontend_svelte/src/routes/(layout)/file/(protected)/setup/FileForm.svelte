@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConnectDialog from '$components/ConnectDialog.svelte';
 	import FileDropZone from '$components/FileDropZone.svelte';
 	import FileList from '$components/FileList.svelte';
 	import FormElement from '$components/FormElement.svelte';
@@ -57,6 +58,12 @@
 	let canShare = $derived(
 		file.id.startsWith('new_') || socketio.accessRights[file.id] === Action.OWN
 	);
+	let canLink = $derived(
+		file.id.startsWith('new_') ||
+			socketio.accessRights[file.id] === Action.OWN ||
+			socketio.accessRights[file.id] === Action.WRITE ||
+			socketio.accessRights[file.id] === Action.CONNECT
+	);
 </script>
 
 {#snippet uploadBody()}
@@ -84,7 +91,7 @@
 		</FormElement>
 	</div>
 	<div class="min-w-0">
-		<FormElement title="Category">
+		<FormElement title="Common Category">
 			{#snippet description()}
 				Enables grouping of several data under one category.Use lowercase letters, digits and
 				hyphens only.{staged.single
@@ -101,8 +108,13 @@
 				<label class="input-filled-label" for={`${formId}-category`}>Category</label>
 			</div>
 		</FormElement>
+		{#if canLink}
+			<FormElement title="Common Connections">
+				<ConnectDialog />
+			</FormElement>
+		{/if}
 		{#if canShare}
-			<FormElement title="Access">
+			<FormElement title="Common Access">
 				<ul class="bg-base-150 shadow-base-shadow overflow-y-auto rounded-lg p-2 shadow-inner">
 					{#each shareOptions as shareOption, i (i)}
 						<ShareItem
