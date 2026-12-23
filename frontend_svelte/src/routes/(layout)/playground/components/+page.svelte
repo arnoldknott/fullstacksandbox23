@@ -993,12 +993,12 @@
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
-		<Title id="buttons">Connect Dialog</Title>
+		<Title id="connection-dialog">Connect Dialog</Title>
 		{@render underConstruction()}
 	</div>
 
 	<div class={develop ? 'block' : 'hidden'}>
-		<Title id="badges-dev">🚧 Connect Dialog 🚧</Title>
+		<Title id="connection-dialog-dev">🚧 Connect Dialog 🚧</Title>
 		<ConnectDialog />
 		<HorizontalRule />
 	</div>
@@ -1060,7 +1060,7 @@
 	</div>
 
 	<div class={prod ? 'block' : 'hidden'}>
-		<Title id="buttons">Badges</Title>
+		<Title id="badges">Badges</Title>
 		{@render underConstruction()}
 	</div>
 
