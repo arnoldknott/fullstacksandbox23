@@ -48,7 +48,7 @@ const context = () =>
 	]);
 
 const rowFor = (name: string) => {
-	const row = screen.getByRole('link', { name }).closest('tr');
+	const row = screen.getByText(name, { selector: 'td span' }).closest('tr');
 	if (!row) throw new Error(`No table row for ${name}`);
 	return row;
 };
@@ -107,8 +107,8 @@ describe('parent-context entity tables', () => {
 		});
 
 		await waitFor(() => expect(screen.getByRole('columnheader', { name: 'Label' })).toBeVisible());
-		expect(within(rowFor('Setup text Heading')).getByText('heading-label')).toBeVisible();
-		expect(within(rowFor('Setup text Unlabeled text')).getByText('—')).toBeVisible();
+		expect(within(rowFor('Heading')).getByText('heading-label')).toBeVisible();
+		expect(within(rowFor('Unlabeled text')).getByText('—')).toBeVisible();
 		expect(screen.queryByText('other-label')).toBeNull();
 		await expectMenuAlignment();
 
@@ -124,15 +124,13 @@ describe('parent-context entity tables', () => {
 			content: 'Heading',
 			hierarchies: [{ parent_id: 'presentation-1', child_id: 'text-1', label: 'updated-label' }]
 		});
-		await waitFor(() =>
-			expect(within(rowFor('Setup text Heading')).getByText('updated-label')).toBeVisible()
-		);
+		await waitFor(() => expect(within(rowFor('Heading')).getByText('updated-label')).toBeVisible());
 		socket.handlers.get('transferred')?.({
 			id: 'text-1',
 			content: 'Heading',
 			hierarchies: [{ parent_id: 'presentation-1', child_id: 'text-1', label: null }]
 		});
-		await waitFor(() => expect(within(rowFor('Setup text Heading')).getByText('—')).toBeVisible());
+		await waitFor(() => expect(within(rowFor('Heading')).getByText('—')).toBeVisible());
 	});
 
 	test('shows a new text label after the linked child is read', async () => {
@@ -154,9 +152,7 @@ describe('parent-context entity tables', () => {
 			hierarchies: [{ parent_id: 'number-parent', child_id: 'text-new', label: 'new-label' }]
 		});
 
-		await waitFor(() =>
-			expect(within(rowFor('Setup text New text')).getByText('new-label')).toBeVisible()
-		);
+		await waitFor(() => expect(within(rowFor('New text')).getByText('new-label')).toBeVisible());
 	});
 
 	test('shows each number label for the current parent, including an unlabeled link', async () => {
@@ -185,8 +181,8 @@ describe('parent-context entity tables', () => {
 		});
 
 		await waitFor(() => expect(screen.getByRole('columnheader', { name: 'Label' })).toBeVisible());
-		expect(within(rowFor('Setup number 42')).getByText('vote-count')).toBeVisible();
-		expect(within(rowFor('Setup number 7')).getByText('—')).toBeVisible();
+		expect(within(rowFor('42')).getByText('vote-count')).toBeVisible();
+		expect(within(rowFor('7')).getByText('—')).toBeVisible();
 		expect(screen.queryByText('other-label')).toBeNull();
 		await expectMenuAlignment();
 
@@ -202,8 +198,6 @@ describe('parent-context entity tables', () => {
 			value: 42,
 			hierarchies: [{ parent_id: 'text-parent', child_id: 'number-1', label: 'updated-count' }]
 		});
-		await waitFor(() =>
-			expect(within(rowFor('Setup number 42')).getByText('updated-count')).toBeVisible()
-		);
+		await waitFor(() => expect(within(rowFor('42')).getByText('updated-count')).toBeVisible());
 	});
 });

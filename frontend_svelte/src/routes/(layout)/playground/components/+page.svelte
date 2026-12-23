@@ -10,8 +10,10 @@
 	import { page } from '$app/state';
 	// import type { Attachment } from 'svelte/attachments';
 	// import { afterNavigate } from '$app/navigation';
+	import ActionButton, { positionOf } from '$components/ActionButton.svelte';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import Card from '$components/Card.svelte';
+	import CategoryBadge from '$components/CategoryBadge.svelte';
 	import ConnectDialog from '$components/ConnectDialog.svelte';
 	import Drawer from '$components/Drawer.svelte';
 	import FileDropZone from '$components/FileDropZone.svelte';
@@ -154,6 +156,15 @@
 	let showActionButtonsTooltip = $state(false);
 	let actionButtonsTooltip: HTMLDivElement | null = $state(null);
 	let actionButtonsTooltipTimeout: ReturnType<typeof setTimeout> | undefined;
+	let lastActionButtonsHandler = $state('');
+
+	// data for CategoryBadge states:
+	let demoCategories = $state<{ category: string | null; inherited: string | null }[]>([
+		{ category: null, inherited: 'shared-category' },
+		{ category: 'Not Kebab', inherited: null },
+		{ category: null, inherited: null }
+	]);
+	let demoCommonCategory = $state<string | null>(null);
 
 	function dismissActionButtonsTooltip() {
 		clearTimeout(actionButtonsTooltipTimeout);
@@ -1010,7 +1021,7 @@
 
 	<div class={develop ? 'block' : 'hidden'}>
 		<Title id="buttons-dev">🚧 Buttons 🚧</Title>
-		<div class="flex flex-row gap-4">
+		<div class="flex flex-wrap gap-4">
 			<button class="btn btn-accent-container btn-gradient shadow-outline rounded-full shadow-sm"
 				><span class="icon-[tabler--chevron-right]"></span>Big button</button
 			>
@@ -1055,6 +1066,25 @@
 					</div>
 				{/if}
 			</div>
+			<div class="flex items-center gap-2">
+				<div class="join inline-flex">
+					{#each ['edit', 'connect', 'share', 'delete'] as const as kind, index (kind)}
+						<ActionButton
+							{kind}
+							position={positionOf(index, 4)}
+							onclick={() => (lastActionButtonsHandler = kind)}
+						/>
+					{/each}
+				</div>
+				<span class="text-base-content/60 text-sm" role="status">
+					{lastActionButtonsHandler ? `handler: ${lastActionButtonsHandler}` : 'custom handlers'}
+				</span>
+			</div>
+			<div class="join inline-flex">
+				<ActionButton kind="edit" position="first" disabled />
+				<ActionButton kind="delete" position="last" disabled />
+			</div>
+			<ActionButton kind="preview" onclick={() => (lastActionButtonsHandler = 'preview')} />
 		</div>
 		<HorizontalRule />
 	</div>
@@ -1076,6 +1106,17 @@
 				<Icon icon="ion:pricetag-outline" class="size-4" />
 				Label
 			</div>
+		</div>
+		<div class="mt-4 flex flex-row flex-wrap items-center gap-4">
+			{#each demoCategories as demo, index (index)}
+				<CategoryBadge bind:category={demo.category} inherited={demo.inherited} />
+			{/each}
+			<CategoryBadge category="uploading" disabled />
+			<CategoryBadge
+				bind:category={demoCommonCategory}
+				alwaysEditing
+				placeholder="Add category to all"
+			/>
 		</div>
 		<HorizontalRule />
 	</div>
@@ -1382,7 +1423,7 @@
 						accept="image/*,video/*,audio/*,.pdf"
 						bind:files={demoFiles.wideUpload.files}
 					/>
-					<FileList staged={demoFiles.wideUpload} />
+					<FileList staged={demoFiles.wideUpload} editable sharedCategory="shared-category" />
 				</div>
 				<div>
 					<p class="label label-text">Camera picture</p>

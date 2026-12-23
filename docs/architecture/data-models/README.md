@@ -199,22 +199,14 @@ Link content is submitted separately from its Text parent. To create a Link
 under an existing Text, submit it to `/link` over Socket.IO with `parent_id`
 beside the payload. To attach an existing Link, use the `link` event.
 
-The Text and Number setup forms validate categories and parent-specific labels
-using the shared frontend [`isKebabCase`](../../../frontend_svelte/src/lib/entities.ts)
-helper. Invalid values block saving;
-cleared optional categories are sent as null. Creation forms with a known parent
-offer an optional relationship label and send it separately from the resource
-payload. A label does not become a Text or Number attribute.
-The linked Text and Number tables show the label for the current parent, or `—`
-for an unlabeled relationship. Socket.IO notifications for a new link or a link
-update under that parent trigger an authorized re-read of the child to refresh its label. REST
-relationship updates do not emit a Socket.IO status; a reload or subsequent read
-refreshes the display.
-
-**TBD (vague idea; pending frontend user interface design):** When the frontend
-supports linking existing resources or copying them under a parent, consider
-providing a parent-link editor where users can set the label for each
-parent-child relationship. The design and placement are not decided.
+Categories and parent-specific labels must be kebab-case. A label belongs to
+the parent–child relationship and is sent separately from the resource payload;
+it does not become a Text or Number attribute. Socket.IO notifications for a new
+link or a link update under a parent trigger an authorized re-read of the child
+to refresh its label. REST relationship updates do not emit a Socket.IO status;
+a reload or subsequent read refreshes the display. How forms, badges and tables
+present categories and labels is described in the
+[data user interface](../../frontend_svelte/data-user-interface.md).
 
 **TBD:** Replace `DemoResource` with `Text` in the long run. At that point,
 convert existing demo resource language values such as `en-US`, `da-DK`, and
@@ -237,24 +229,10 @@ standalone creation becomes the default for all resources and the
 `allow_standalone` option of [BaseCRUD](../../../backend/src/crud/base.py) is
 phased out; new resources enable it. File bytes are uploaded through REST only;
 Socket.IO carries File metadata and hierarchy notifications, never file bytes.
-The protected `/file/setup` and `/file/setup/[id]` pages manage Files. The File
-source tabs add local selections and completed captures to one staged list with
-previews for supported file types. Leaving a capture tab stops its camera or
-microphone and discards any unfinished recording. In the staged list, each file
-can be renamed and, on the overview, given its own category; the form's category
-prefills every file, and a category edited on a file, including an emptied one,
-overrides it. Save uploads each staged file as a separate File
-through the SvelteKit `/api/files` proxy, with per-file progress reported by
-`XMLHttpRequest`, then applies the draft's pending shares to every created File.
-On the detail page the list holds the stored File; one new upload or capture
-replaces its content through `PUT /api/files/[id]/content` (the media type may
-change), while name and category are saved over Socket.IO. Stored images, audio
-and video are previewed from the content endpoint; stored PDFs, which the
-backend serves as downloads, are previewed from an in-memory copy.
-The File overview defaults to Table; Preview, Grid, and List are placeholders.
-The setup forms do not set a language for new files or change an existing language.
-The shared setup card shows Delete only when the current user has Own access
-according to the resource's Socket.IO access-right state.
+The frontend creates one File per staged file through the SvelteKit
+`/api/files` proxy and replaces stored content through
+`PUT /api/files/[id]/content`; the File pages are described in the
+[data user interface](../../frontend_svelte/data-user-interface.md).
 Anonymous REST creation
 requires `public=true`; an omitted `public-action` grants public `read` for
 Text, Number, and Link. Socket.IO submissions require a public access policy;

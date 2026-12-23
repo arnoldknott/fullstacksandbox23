@@ -7,6 +7,7 @@
 	import Card from '$components/Card.svelte';
 	import { AccessHandler, Action } from '$lib/accessHandler';
 	import { EntityType, isKebabCase } from '$lib/entities';
+	import type { EntityContainer } from '$lib/entityContainer.svelte';
 	import type { SocketIO } from '$lib/socketio.svelte';
 	import { StagedFiles } from '$lib/stagedFiles.svelte';
 	import type { AccessShareOption, AnyEntityExtended, FileExtended } from '$lib/types';
@@ -41,9 +42,17 @@
 	let canDelete = $derived(
 		entityId !== undefined && socketio?.accessRights[entityId] === Action.OWN
 	);
+	let staged = $derived(
+		entityType === EntityType.FILE
+			? new StagedFiles(socketio as unknown as EntityContainer<FileExtended>, entityId)
+			: undefined
+	);
+	// Staged files have pending entities of their own beside the common pending File:
 	let entity = $derived(
 		isNew
-			? socketio?.pendingEntities[0]
+			? socketio?.pendingEntities.find(
+					(pending) => !staged?.items.some((item) => item.id === pending.id)
+				)
 			: socketio?.entities.find((candidate) => candidate.id === entityId)
 	);
 	let shareOptions: AccessShareOption[] = $derived(
@@ -55,11 +64,6 @@
 	let bulk = $derived(entityType !== EntityType.PRESENTATION && entityType !== EntityType.FILE);
 	let validationError = $state('');
 	let uploading = $state(false);
-	let staged = $derived(
-		entityType === EntityType.FILE
-			? new StagedFiles(isNew ? undefined : () => entity as FileExtended | undefined)
-			: undefined
-	);
 
 	const validationMessage = (categories: (string | null | undefined)[], label?: string) => {
 		if (categories.some((category) => category && !isKebabCase(category))) {
@@ -107,6 +111,8 @@
 			const pendingPolicies = socketio.accessPolicies[file.id] ?? [];
 			const results = await Promise.all(
 				items.map(async (item) => {
+					// A successful upload discards the pending entity, so read its access first:
+					const policies = item.accessPolicies(pendingPolicies);
 					const created = await files.create(item, {
 						category: file.category,
 						language: file.language,
@@ -116,7 +122,7 @@
 					});
 					// REST uploads cannot carry the pending shares, so apply them afterwards:
 					if (created) {
-						for (const { identity_id, action, public: isPublic } of pendingPolicies) {
+						for (const { identity_id, action, public: isPublic } of policies) {
 							socketio.shareEntity({
 								resource_id: created.id,
 								identity_id,

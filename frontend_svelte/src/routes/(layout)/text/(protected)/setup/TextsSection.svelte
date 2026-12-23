@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import AddEntityCard from '$components/AddEntityCard.svelte';
@@ -106,13 +105,7 @@
 	{#snippet table()}
 		{#snippet textIdCell(text: TextExtended)}
 			<IdBadge id={text.id} />
-			<a
-				href={resolve('/(layout)/text/(protected)/setup/[id]', { id: text.id })}
-				aria-label={`Setup text ${text.content || text.id}`}
-				class="link link-primary link-animated block truncate"
-			>
-				{text.content || text.id}
-			</a>
+			<span class="block truncate">{text.content || text.id}</span>
 		{/snippet}
 		{#snippet languageCell(text: TextExtended)}
 			<span class="{getLanguageFlag(text.language) ?? 'icon-[twemoji--flag-united-kingdom]'} size-5"

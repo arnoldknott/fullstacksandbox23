@@ -37,7 +37,7 @@ describe('DemoResourceContainer sharing of a pending demo resource', () => {
 			expect(rightsIcon(container)).toHaveClass('icon-[tabler--ban]');
 
 			for (const action of selectedActions) {
-				await fireEvent.click(screen.getByRole('button', { name: String(action) }));
+				await fireEvent.click(screen.getByRole('button', { name: action ?? 'remove' }));
 			}
 
 			expect(rightsIcon(container)).toHaveClass(expectedIcon);

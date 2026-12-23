@@ -14,7 +14,8 @@
 		socketio,
 		closeShareMenu,
 		actions = [Action.OWN, Action.WRITE, Action.READ, undefined],
-		wide
+		wide,
+		onshare
 		// handleRightsChangeResponse
 	}: {
 		resourceId: string;
@@ -26,8 +27,12 @@
 		closeShareMenu?: () => void;
 		wide?: boolean;
 		actions?: (Action | undefined)[];
+		// Replaces the Socket.IO handling, e.g. for access that is only applied later:
+		onshare?: (action?: Action) => void;
 	} = $props();
 
+	// Unique per instance, as the same identity appears in several share menus:
+	const uid = $props.id();
 	const compactNameLimit = 12;
 	let wideNameWidths = $state({ available: 0, content: 0 });
 	let showNameTooltip = $derived(
@@ -127,7 +132,9 @@
 				? `?${shareFormActionEndpoint}&identity-id=${shareOption.identity_id}&action=${desiredActions(selectedAction).action}&new-action=${desiredActions(selectedAction).new_action}`
 				: undefined}
 			onclick={() => {
-				if (socketio) {
+				if (onshare) {
+					onshare(selectedAction);
+				} else if (socketio) {
 					if (resourceId.startsWith('new_')) {
 						// Pending policies are created with the entity, so store the final choice.
 						if (selectedAction) {
@@ -155,7 +162,7 @@
 					closeShareMenu();
 				}
 			}}
-			aria-label={String(selectedAction) || 'remove'}
+			aria-label={selectedAction ?? 'remove'}
 		>
 			<span class={AccessHandler.rightsIcon(selectedAction)}></span>
 		</button>
@@ -238,7 +245,7 @@
 			{@attach initDropdown}
 		>
 			<button
-				id="rights-{shareOption.identity_id}"
+				id="{uid}-rights"
 				type="button"
 				class="dropdown-toggle btn btn-text bg-base-300"
 				aria-haspopup="menu"
@@ -251,7 +258,7 @@
 				class="dropdown-menu outline-outline bg-base-300 dropdown-open:opacity-100 hidden outline-2"
 				role="menu"
 				aria-orientation="vertical"
-				aria-labelledby="rights-{shareOption.identity_id}"
+				aria-labelledby="{uid}-rights"
 			>
 				{#each actions as action (action)}
 					{@render shareButton(action)}

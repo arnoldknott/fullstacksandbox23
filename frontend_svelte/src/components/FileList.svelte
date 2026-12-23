@@ -1,21 +1,64 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
-	import { onDestroy } from 'svelte';
 
-	import { isKebabCase } from '$lib/entities';
+	import { AccessHandler, Action } from '$lib/accessHandler';
 	import type { StagedFile, StagedFiles } from '$lib/stagedFiles.svelte';
+	import type { AccessPolicy, Identity } from '$lib/types';
+	import { initDropdown, initOverlay } from '$lib/userInterface';
+
+	import ActionButton, { type ActionKind, positionOf } from './ActionButton.svelte';
+	import CategoryBadge from './CategoryBadge.svelte';
+	import FilePreview, { canPreview } from './FilePreview.svelte';
+	import Modal from './Modal.svelte';
+	import ShareItem from './ShareItem.svelte';
 
 	let {
 		staged,
 		editable = false,
-		sharedCategory = null
-	}: { staged: StagedFiles; editable?: boolean; sharedCategory?: string | null } = $props();
+		sharedCategory = null,
+		connectable = false,
+		identities,
+		sharedAccess = []
+	}: {
+		staged: StagedFiles;
+		editable?: boolean;
+		sharedCategory?: string | null;
+		// Lets each new file get its own connections besides the common ones:
+		connectable?: boolean;
+		// With identities, each new file can override the shared (common) access:
+		identities?: Identity[];
+		sharedAccess?: AccessPolicy[];
+	} = $props();
+
+	const shareActions = [Action.OWN, Action.WRITE, Action.CONNECT, Action.READ, undefined];
+
+	const actionsOf = (item: StagedFile): ActionKind[] => [
+		...(editable ? (['edit'] as const) : []),
+		...(connectable && item.file && !staged.single ? (['connect'] as const) : []),
+		...(identities && item.file && !staged.single ? (['share'] as const) : []),
+		...(item.file ? (['delete'] as const) : [])
+	];
 
 	const titleId = $props.id();
-	let dialog: HTMLDialogElement;
-	let preview = $state<{ name: string; type: string; url: string; local: boolean }>();
-	let previewError = $state('');
-	let editing = $state<StagedFile>();
+	// Prefixed, so the overlay selector stays valid if the generated id starts with a digit:
+	const connectModalId = `connect-${titleId}`;
+	let filePreview: FilePreview;
+	let connecting = $state<StagedFile>();
+	let renaming = $state<StagedFile>();
+	let renameFrom = $state('');
+
+	const startRename = (item: StagedFile) => {
+		if (renaming) finishRename();
+		renameFrom = item.name;
+		renaming = item;
+	};
+
+	const finishRename = (cancel = false) => {
+		if (renaming && (cancel || !renaming.name.trim())) renaming.name = renameFrom;
+		renaming = undefined;
+	};
+
+	const focus = (node: HTMLInputElement) => node.focus();
 
 	const formatSize = (bytes: number) =>
 		bytes < 1024 * 1024
@@ -29,163 +72,191 @@
 		return 'tabler:file';
 	};
 
-	const canPreview = (type: string) =>
-		type.startsWith('image/') ||
-		type.startsWith('audio/') ||
-		type.startsWith('video/') ||
-		type === 'application/pdf';
-
 	const thumbnail = (file: File) => (node: HTMLImageElement) => {
 		const url = URL.createObjectURL(file);
 		node.src = url;
 		return () => URL.revokeObjectURL(url);
 	};
-
-	const clearPreview = () => {
-		if (preview?.local) URL.revokeObjectURL(preview.url);
-		preview = undefined;
-		previewError = '';
-	};
-
-	const openPreview = async (item: StagedFile) => {
-		clearPreview();
-		const { name, mediaType: type, file, contentUrl } = item;
-		dialog.showModal();
-		if (file) {
-			preview = { name, type, url: URL.createObjectURL(file), local: true };
-		} else if (contentUrl && type === 'application/pdf') {
-			// Stored PDFs are served as downloads, so preview an in-memory copy instead:
-			try {
-				const response = await fetch(contentUrl);
-				if (!response.ok) throw new Error(`status ${response.status}`);
-				const url = URL.createObjectURL(await response.blob());
-				if (dialog.open) preview = { name, type, url, local: true };
-				else URL.revokeObjectURL(url);
-			} catch {
-				previewError = `${name} could not be loaded.`;
-			}
-		} else if (contentUrl) {
-			preview = { name, type, url: contentUrl, local: false };
-		}
-	};
-
-	onDestroy(clearPreview);
 </script>
 
-{#snippet fileSummary(item: StagedFile)}
+{#snippet thumbnailOf(item: StagedFile)}
 	{#if item.mediaType.startsWith('image/') && item.file}
-		<img {@attach thumbnail(item.file)} alt="" class="size-10 rounded-lg object-cover" />
+		<img {@attach thumbnail(item.file)} alt="" class="size-12 shrink-0 rounded-lg object-cover" />
 	{:else if item.mediaType.startsWith('image/') && item.contentUrl}
-		<img src={item.contentUrl} alt="" class="size-10 rounded-lg object-cover" />
+		<img src={item.contentUrl} alt="" class="size-12 shrink-0 rounded-lg object-cover" />
 	{:else}
-		<Icon icon={iconForType(item.mediaType)} class="text-primary size-10 shrink-0" />
+		<Icon icon={iconForType(item.mediaType)} class="text-primary size-12 shrink-0" />
 	{/if}
-	<span class="min-w-0 grow">
-		<span class="block truncate text-sm font-medium">{item.name}</span>
-		<span class="text-base-content/60 block text-xs">
-			{formatSize(item.size)}{item.stored && item.file ? ' · replaces stored content' : ''}
-		</span>
-	</span>
 {/snippet}
 
 {#if staged.items.length}
 	<div class="mt-2 flex flex-col gap-2">
 		<ul class="flex flex-col gap-2" aria-label="Selected and captured files">
 			{#each staged.items as item, index (item)}
-				<li class="bg-base-150 flex flex-col gap-2 rounded-xl p-2">
-					<div class="flex items-center gap-3">
-						{#if editing === item}
-							<div class="input-filled input-primary grow">
-								<input
-									id={`${titleId}-${index}-name`}
-									class="input"
-									bind:value={item.name}
-									required
-									onkeydown={(event) => {
-										if (event.key === 'Enter') {
-											event.preventDefault();
-											editing = undefined;
-										}
-									}}
-								/>
-								<label class="input-filled-label" for={`${titleId}-${index}-name`}>File name</label>
-							</div>
-						{:else if canPreview(item.mediaType)}
-							<button
-								type="button"
-								class="hover:text-primary flex min-w-0 grow items-center gap-3 text-start"
-								aria-haspopup="dialog"
-								aria-label={`Preview ${item.name}`}
-								onclick={() => openPreview(item)}
-							>
-								{@render fileSummary(item)}
-							</button>
+				{@const busy = item.status === 'uploading' || item.status === 'processing'}
+				<li class="bg-base-150 flex items-start gap-3 rounded-xl p-2">
+					{#if canPreview(item.mediaType)}
+						<button
+							type="button"
+							class="shrink-0 rounded-lg hover:opacity-80"
+							aria-haspopup="dialog"
+							aria-label={`Preview ${item.name}`}
+							onclick={() =>
+								filePreview.open({
+									name: item.name,
+									type: item.mediaType,
+									file: item.file,
+									contentUrl: item.contentUrl
+								})}
+						>
+							{@render thumbnailOf(item)}
+						</button>
+					{:else}
+						{@render thumbnailOf(item)}
+					{/if}
+					<div class="flex min-w-0 grow flex-col gap-1">
+						{#if renaming === item}
+							<input
+								id={`${titleId}-${index}-name`}
+								class="input input-sm grow"
+								aria-label={`File name of ${renameFrom}`}
+								bind:value={item.name}
+								required
+								{@attach focus}
+								onkeydown={(event) => {
+									if (event.key === 'Enter') {
+										event.preventDefault();
+										finishRename();
+									} else if (event.key === 'Escape') {
+										event.preventDefault();
+										finishRename(true);
+									}
+								}}
+							/>
 						{:else}
-							<div class="flex min-w-0 grow items-center gap-3">
-								{@render fileSummary(item)}
+							<span class="min-w-0 grow truncate text-sm font-medium" title={item.name}>
+								{item.name}
+							</span>
+						{/if}
+						<span class="text-base-content/60 text-xs">
+							{formatSize(item.size)}{item.stored && item.file ? ' · replaces stored content' : ''}
+						</span>
+						{#if busy}
+							<div
+								class="progress h-2"
+								role="progressbar"
+								aria-label={`Uploading ${item.name}`}
+								aria-valuemin="0"
+								aria-valuemax="100"
+								aria-valuenow={Math.round(item.progress * 100)}
+							>
+								<div
+									class="progress-bar progress-primary"
+									class:progress-striped={item.status === 'processing'}
+									class:progress-animated={item.status === 'processing'}
+									style:width={`${Math.round(item.progress * 100)}%`}
+								></div>
 							</div>
-						{/if}
-						{#if editable}
-							<button
-								type="button"
-								class="btn btn-circle btn-text btn-sm"
-								aria-label={editing === item ? `Done renaming ${item.name}` : `Rename ${item.name}`}
-								disabled={item.status === 'uploading' || item.status === 'processing'}
-								onclick={() => (editing = editing === item ? undefined : item)}
-							>
-								<Icon icon={editing === item ? 'tabler:check' : 'tabler:pencil'} class="size-4" />
-							</button>
-						{/if}
-						{#if item.file}
-							<button
-								type="button"
-								class="btn btn-circle btn-text btn-sm"
-								aria-label={`Remove ${item.name}`}
-								disabled={item.status === 'uploading' || item.status === 'processing'}
-								onclick={() => staged.remove(item)}
-							>
-								<Icon icon="tabler:x" class="size-4" />
-							</button>
+							<span class="text-base-content/60 text-xs">
+								{item.status === 'processing'
+									? 'Processing on the server…'
+									: `${Math.round(item.progress * 100)}% uploaded`}
+							</span>
+						{:else if item.status === 'error'}
+							<p class="text-error text-xs" role="alert">{item.error}</p>
 						{/if}
 					</div>
-					{#if editable && !staged.single}
-						<div class="input-filled input-secondary w-full">
-							<input
-								id={`${titleId}-${index}-category`}
-								class="input"
-								value={item.category ?? sharedCategory ?? ''}
-								oninput={(event) => (item.category = event.currentTarget.value)}
-								aria-invalid={Boolean(item.category) && !isKebabCase(item.category ?? '')}
-							/>
-							<label class="input-filled-label" for={`${titleId}-${index}-category`}>
-								Category for this file (optional)
-							</label>
-						</div>
-					{/if}
-					{#if item.status === 'uploading' || item.status === 'processing'}
-						<div
-							class="progress h-2"
-							role="progressbar"
-							aria-label={`Uploading ${item.name}`}
-							aria-valuemin="0"
-							aria-valuemax="100"
-							aria-valuenow={Math.round(item.progress * 100)}
-						>
+					<div class="flex shrink-0 flex-col items-end gap-3">
+						{#if actionsOf(item).length > 0}
+							{@const kinds = actionsOf(item)}
 							<div
-								class="progress-bar progress-primary"
-								class:progress-striped={item.status === 'processing'}
-								class:progress-animated={item.status === 'processing'}
-								style:width={`${Math.round(item.progress * 100)}%`}
-							></div>
-						</div>
-						<span class="text-base-content/60 text-xs">
-							{item.status === 'processing'
-								? 'Processing on the server…'
-								: `${Math.round(item.progress * 100)}% uploaded`}
-						</span>
-					{:else if item.status === 'error'}
-						<p class="text-error text-xs" role="alert">{item.error}</p>
-					{/if}
+								role="group"
+								aria-label={`Actions for ${item.name}`}
+								class="join inline-flex shrink-0"
+							>
+								{#each kinds as kind, actionIndex (kind)}
+									{@const position = positionOf(actionIndex, kinds.length)}
+									{#if kind === 'edit'}
+										<ActionButton
+											{kind}
+											{position}
+											disabled={busy}
+											onclick={() => (renaming === item ? finishRename() : startRename(item))}
+										/>
+									{:else if kind === 'connect'}
+										<ActionButton
+											{kind}
+											{position}
+											aria-haspopup="dialog"
+											aria-controls={connectModalId}
+											data-overlay={`#${connectModalId}`}
+											disabled={busy}
+											onclick={() => (connecting = item)}
+										/>
+									{:else if kind === 'share'}
+										<div
+											class="dropdown join-item relative inline-flex [--auto-close:inside] [--placement:bottom-end]"
+											{@attach initDropdown}
+										>
+											<ActionButton
+												{kind}
+												{position}
+												id={`${titleId}-${index}-share`}
+												class="dropdown-toggle"
+												aria-haspopup="menu"
+												aria-expanded="false"
+												disabled={busy}
+											>
+												<Icon icon="tabler:chevron-down" class="dropdown-open:rotate-180 size-3" />
+											</ActionButton>
+											<ul
+												class="dropdown-menu bg-base-300 shadow-outline dropdown-open:opacity-100 hidden min-w-[15rem] shadow-xs"
+												role="menu"
+												aria-orientation="vertical"
+												aria-labelledby={`${titleId}-${index}-share`}
+											>
+												{#each AccessHandler.createShareOptions(identities, item.accessPolicies(sharedAccess)) ?? [] as shareOption (shareOption.identity_id ?? 'public')}
+													<ShareItem
+														resourceId={item.id}
+														{shareOption}
+														actions={shareActions}
+														onshare={(action) => item.share(sharedAccess, shareOption, action)}
+													/>
+												{/each}
+												{#if item.hasOwnAccess}
+													<li class="dropdown-footer">
+														<button
+															type="button"
+															class="btn btn-text btn-sm dropdown-item text-secondary"
+															onclick={() => item.useCommonAccess()}
+														>
+															<Icon icon="tabler:arrow-back-up" class="size-4" />
+															Use common access
+														</button>
+													</li>
+												{/if}
+											</ul>
+										</div>
+									{:else}
+										<ActionButton
+											{kind}
+											{position}
+											disabled={busy}
+											onclick={() => staged.remove(item)}
+										/>
+									{/if}
+								{/each}
+							</div>
+						{/if}
+						{#if editable && !staged.single}
+							<CategoryBadge
+								bind:category={item.category}
+								inherited={sharedCategory}
+								disabled={busy}
+								name={item.name}
+							/>
+						{/if}
+					</div>
 				</li>
 			{/each}
 		</ul>
@@ -202,58 +273,14 @@
 	</div>
 {/if}
 
-<dialog
-	bind:this={dialog}
-	aria-labelledby={titleId}
-	class="m-auto w-11/12 max-w-3xl overflow-visible bg-transparent backdrop:bg-black/50"
-	onclose={clearPreview}
->
-	<div class="modal-content bg-base-300 shadow-outline shadow">
-		<div class="modal-header relative">
-			<h3 id={titleId} class="modal-title mr-8 break-all">
-				{preview?.name ?? 'File preview'}
-			</h3>
-			<button
-				type="button"
-				class="btn btn-circle btn-text btn-sm absolute end-3 top-3"
-				aria-label="Close preview"
-				onclick={() => dialog.close()}
-			>
-				<Icon icon="tabler:x" class="size-4" />
-			</button>
-		</div>
-		{#if previewError}
-			<p class="modal-body text-error" role="alert">{previewError}</p>
-		{:else if preview}
-			<div class="modal-body">
-				{#if preview.type.startsWith('image/')}
-					<img src={preview.url} alt={preview.name} class="mx-auto max-h-[65dvh] object-contain" />
-				{:else if preview.type.startsWith('audio/')}
-					<audio src={preview.url} controls class="w-full"></audio>
-				{:else if preview.type.startsWith('video/')}
-					<!-- svelte-ignore a11y_media_has_caption -->
-					<video src={preview.url} controls playsinline class="max-h-[65dvh] w-full"></video>
-				{:else}
-					<object
-						data={preview.url}
-						type="application/pdf"
-						aria-label={preview.name}
-						class="h-[65dvh] w-full"
-					>
-						<p>Your browser cannot preview this PDF.</p>
-					</object>
-				{/if}
-			</div>
-		{/if}
-	</div>
-</dialog>
+<FilePreview bind:this={filePreview} />
 
-<style>
-	audio::-webkit-media-controls-panel {
-		background-color: var(--color-base-150);
-	}
-	audio::-webkit-media-controls-current-time-display,
-	audio::-webkit-media-controls-time-remaining-display {
-		color: var(--color-base-content);
-	}
-</style>
+<Modal
+	id={connectModalId}
+	title={`Connect ${connecting?.name ?? ''}`}
+	aria-labelledby={`${connectModalId}-header`}
+	{@attach initOverlay}
+>
+	<!-- TBD: connections of this file that override the common connections -->
+	<p>Connecting a single file is not implemented yet.</p>
+</Modal>

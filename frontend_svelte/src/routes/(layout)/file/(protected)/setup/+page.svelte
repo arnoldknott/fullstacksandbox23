@@ -1,16 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import ActionButton from '$components/ActionButton.svelte';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import AddEntityCard from '$components/AddEntityCard.svelte';
 	import Display from '$components/Display.svelte';
 	import EntitySection from '$components/EntitySection.svelte';
+	import FilePreview, { canPreview } from '$components/FilePreview.svelte';
+	import SelectionActionButtons from '$components/SelectionActionButtons.svelte';
 	import Table, { field, snippet, text } from '$components/Table.svelte';
 	import { Action } from '$lib/accessHandler';
 	import { EntityType } from '$lib/entities';
 	import { SocketIO, type SocketioStatus } from '$lib/socketio.svelte';
+	import { fileContentUrl } from '$lib/stagedFiles.svelte';
 	import type { FileExtended } from '$lib/types';
 
 	import IdBadge from '../../../(protected)/IdBadge.svelte';
@@ -22,6 +25,9 @@
 	let hideNewFile = $state(true);
 	let connectionError = $state('');
 	let operationError = $state('');
+	let filePreview: FilePreview;
+	// Table columns before the actions column, for the header menu row:
+	const fileColumns = 5;
 
 	onMount(() => {
 		if (!data.session?.sessionId) {
@@ -97,13 +103,24 @@
 		{#snippet table()}
 			{#if socketio}
 				{#snippet fileNameCell(file: FileExtended)}
-					<IdBadge id={file.id} />
-					<a
-						href={resolve('/(layout)/file/(protected)/setup/[id]', { id: file.id })}
-						class="link link-primary link-animated block truncate"
-					>
-						{file.name}
-					</a>
+					<div class="flex items-center gap-2">
+						<ActionButton
+							kind="preview"
+							aria-label={`Preview ${file.name}`}
+							aria-haspopup="dialog"
+							disabled={!canPreview(file.media_type)}
+							onclick={() =>
+								filePreview.open({
+									name: file.name,
+									type: file.media_type,
+									contentUrl: fileContentUrl(file)
+								})}
+						/>
+						<div class="min-w-0">
+							<IdBadge id={file.id} />
+							<span class="block truncate">{file.name}</span>
+						</div>
+					</div>
 				{/snippet}
 				{#snippet fileActionsCell(file: FileExtended)}
 					{#if socketio}
@@ -114,6 +131,12 @@
 							entityType={EntityType.FILE}
 						/>
 					{/if}
+				{/snippet}
+				{#snippet tableMenu()}
+					<th colspan={fileColumns}></th>
+					<th class="text-end">
+						{#if socketio}<SelectionActionButtons {socketio} />{/if}
+					</th>
 				{/snippet}
 				<Table
 					columns={[
@@ -130,7 +153,7 @@
 						}
 					]}
 					entityContainer={socketio}
-					selectionBoxes={false}
+					menu={tableMenu}
 				/>
 			{:else if !connectionError}
 				<p class="label">Loading files…</p>
@@ -138,3 +161,5 @@
 		{/snippet}
 	</EntitySection>
 </div>
+
+<FilePreview bind:this={filePreview} />

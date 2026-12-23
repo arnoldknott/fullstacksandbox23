@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { Action } from '$lib/accessHandler';
+import { EntityContainer } from '$lib/entityContainer.svelte';
 import type { FileExtended } from '$lib/types';
 
 import { stubXMLHttpRequest } from '../test/mocks/xmlHttpRequest';
@@ -7,23 +9,33 @@ import { StagedFiles } from './stagedFiles.svelte';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const stored = (): FileExtended => ({
-	id: '6f1c1a4e-2b1d-4f5a-9b7c-1d2e3f4a5b6c',
-	name: 'photo.jpg',
-	media_type: 'image/jpeg',
-	size: 4,
-	category: null,
-	language: null
-});
+const storedFile = () => {
+	const container = new EntityContainer<FileExtended>();
+	container.entities = [
+		{
+			id: '6f1c1a4e-2b1d-4f5a-9b7c-1d2e3f4a5b6c',
+			name: 'photo.jpg',
+			media_type: 'image/jpeg',
+			size: 4,
+			category: null,
+			language: null
+		}
+	];
+	const [file] = container.entities;
+	return { file, staged: new StagedFiles(container, file.id) };
+};
 
 describe('StagedFiles uploads', () => {
 	test('creates a File per local file with progress, falling back to the common category', async () => {
 		const requests = stubXMLHttpRequest();
-		const staged = new StagedFiles();
+		const container = new EntityContainer<FileExtended>();
+		const staged = new StagedFiles(container);
 		const video = new File(['video'], 'clip.webm', { type: 'video/webm' });
 		staged.files = [video];
 		const [item] = staged.items;
+		expect(item.id).toMatch(/^new_/);
 		item.name = 'My clip';
+		expect(container.pendingEntities).toEqual([{ id: item.id, name: 'My clip', category: null }]);
 
 		const created = staged.create(item, {
 			category: 'shared',
@@ -50,6 +62,7 @@ describe('StagedFiles uploads', () => {
 		request.respond(201, { id: 'file-1', name: 'My clip' });
 		expect(await created).toEqual({ id: 'file-1', name: 'My clip' });
 		expect(staged.items).toEqual([]);
+		expect(container.pendingEntities).toEqual([]);
 	});
 
 	test('keeps failed uploads with the backend error so they can be retried', async () => {
@@ -84,8 +97,7 @@ describe('StagedFiles uploads', () => {
 
 describe('StagedFiles for a stored File', () => {
 	test('replaces the stored content with the latest local file and restores the name on discard', () => {
-		const file = stored();
-		const staged = new StagedFiles(() => file);
+		const { file, staged } = storedFile();
 		const [item] = staged.items;
 		expect(item.contentUrl).toBe(`/api/files/${file.id}/content?v=4`);
 
@@ -105,8 +117,7 @@ describe('StagedFiles for a stored File', () => {
 
 	test('uploads a replacement to the content endpoint', async () => {
 		const requests = stubXMLHttpRequest();
-		const file = stored();
-		const staged = new StagedFiles(() => file);
+		const { file, staged } = storedFile();
 		const [item] = staged.items;
 		staged.files = [new File(['video'], 'video.webm', { type: 'video/webm' })];
 
@@ -119,5 +130,38 @@ describe('StagedFiles for a stored File', () => {
 		expect(item.file).toBeUndefined();
 		expect(file.name).toBe('video.webm');
 		expect(staged.items).toEqual([item]);
+	});
+});
+
+describe('StagedFile access', () => {
+	test('keeps its own pending access, starting from the common access, until reset', () => {
+		const container = new EntityContainer<FileExtended>();
+		const staged = new StagedFiles(container);
+		staged.files = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')];
+		const [item, other] = staged.items;
+		const common = [
+			{ resource_id: 'new_common', identity_id: 'alice', action: Action.READ },
+			{ resource_id: 'new_common', action: Action.READ, public: true }
+		];
+		expect(item.accessPolicies(common)).toBe(common);
+
+		item.share(common, { identity_id: 'alice' }, Action.OWN);
+		item.share(common, { public: true });
+		item.share(common, { identity_id: 'carol', public: false }, Action.CONNECT);
+		expect(container.accessPolicies[item.id]).toEqual([
+			{ resource_id: item.id, identity_id: 'alice', action: Action.OWN },
+			{ resource_id: item.id, identity_id: 'carol', action: Action.CONNECT, public: false }
+		]);
+		expect(item.accessPolicies(common)).toBe(container.accessPolicies[item.id]);
+		expect(other.hasOwnAccess).toBe(false);
+
+		item.useCommonAccess();
+		expect(item.hasOwnAccess).toBe(false);
+		expect(item.accessPolicies(common)).toBe(common);
+
+		item.share(common, { identity_id: 'bob' }, Action.WRITE);
+		staged.remove(item);
+		expect(container.accessPolicies).toEqual({});
+		expect(container.pendingEntities.map(({ id }) => id)).toEqual([other.id]);
 	});
 });

@@ -2,6 +2,7 @@
 	import Icon from '@iconify/svelte';
 	import { onMount } from 'svelte';
 
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import AddEntityCard from '$components/AddEntityCard.svelte';
 	import Card from '$components/Card.svelte';
@@ -43,6 +44,9 @@
 		files.client.on('connect_error', () => (connectionError = 'Could not connect to files.'));
 		files.client.on('status', (status: SocketioStatus) => {
 			operationError = 'error' in status ? 'File action failed. Check access and metadata.' : '';
+		});
+		files.client.on('deleted', (deletedId: string) => {
+			if (deletedId === initialFile.id) goto(resolve('/(layout)/file/(protected)/setup'));
 		});
 		socketio = files;
 		return () => files.client.disconnect();

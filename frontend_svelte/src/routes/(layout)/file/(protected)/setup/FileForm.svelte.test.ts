@@ -1,32 +1,46 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { Action } from '$lib/accessHandler';
+import { EntityContainer } from '$lib/entityContainer.svelte';
 import type { SocketIO } from '$lib/socketio.svelte';
 import { StagedFiles } from '$lib/stagedFiles.svelte';
 import type { FileExtended } from '$lib/types';
 
 import FileForm from './FileForm.svelte';
 
-vi.mock('$lib/userInterface', () => ({ initTooltip: vi.fn(), initTabs: vi.fn() }));
+vi.mock('$lib/userInterface', () => ({
+	initDropdown: vi.fn(),
+	initOverlay: vi.fn(),
+	initTooltip: vi.fn(),
+	initTabs: vi.fn()
+}));
 
 afterEach(() => vi.unstubAllGlobals());
 
-const renderForm = () => {
-	const file = $state<FileExtended>({
-		id: 'new_file',
-		name: '',
-		media_type: '',
-		size: 0,
-		category: null,
-		language: null
-	});
+const renderForm = (single = false) => {
+	const container = new EntityContainer<FileExtended>();
+	container.entities = [
+		{ id: 'file-1', name: '', media_type: '', size: 0, category: null, language: null }
+	];
+	const [file] = container.entities;
+	container.accessRights = { [file.id]: Action.OWN };
 	return render(FileForm, {
 		file,
 		shareOptions: [],
-		socketio: {} as SocketIO<FileExtended>,
-		staged: new StagedFiles()
+		socketio: container as unknown as SocketIO<FileExtended>,
+		staged: single ? new StagedFiles(container, file.id) : new StagedFiles(container)
 	});
 };
+
+test.each([
+	[false, ['Common Category', 'Common Connections', 'Common Access']],
+	[true, ['Category', 'Connections', 'Access']]
+])('titles the shared sections for several files or one file (single: %s)', (single, titles) => {
+	renderForm(single);
+	for (const title of titles) expect(screen.getByText(title, { exact: true })).toBeVisible();
+	if (single) expect(screen.queryByText(/^Common /)).toBeNull();
+});
 
 test('opens the upload drop zone by default and switches to the matching capture controls', async () => {
 	renderForm();
@@ -95,7 +109,11 @@ test('keeps uploads and completed captures in one list across tab switches', asy
 	expect(list.getByRole('button', { name: 'Preview voice.webm' })).toBeVisible();
 	expect(list.getByText('notes.txt')).toBeVisible();
 
-	await fireEvent.click(list.getByRole('button', { name: 'Remove voice.webm' }));
+	await fireEvent.click(
+		within(list.getByRole('group', { name: 'Actions for voice.webm' })).getByRole('button', {
+			name: 'Delete'
+		})
+	);
 	expect(list.queryByText('voice.webm')).not.toBeInTheDocument();
 	expect(list.getAllByRole('listitem')).toHaveLength(2);
 });

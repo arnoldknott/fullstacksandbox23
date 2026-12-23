@@ -40,6 +40,7 @@ export interface EntityContainerInterface<T extends AnyEntityExtended = AnyEntit
 	};
 	// Pending handling:
 	createPending(overrides?: Partial<T>): T;
+	removePending(entityId: string): void;
 	// Selection handling:
 	addSelection(name: string, entityIds?: string[]): string[];
 	removeSelection(name: string): void;
@@ -194,6 +195,16 @@ export class EntityContainer<
 		} as T;
 		this.#pendingEntities.unshift(pendingEntity);
 		return pendingEntity;
+	}
+
+	/** Discard a pending entity together with its pending access policies and hierarchies. */
+	removePending(entityId: string) {
+		const pendingIndex = this.#pendingEntities.findIndex(
+			(pendingEntity) => pendingEntity.id === entityId
+		);
+		if (pendingIndex > -1) this.#pendingEntities.splice(pendingIndex, 1);
+		delete this.#accessPolicies[entityId];
+		delete this.#hierarchies[entityId];
 	}
 
 	/**

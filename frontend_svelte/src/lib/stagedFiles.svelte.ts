@@ -1,6 +1,12 @@
-import type { FileExtended, FileResource } from '$lib/types';
+import type { Action } from '$lib/accessHandler';
+import { EntityContainer } from '$lib/entityContainer.svelte';
+import type { AccessPolicy, FileExtended, FileResource } from '$lib/types';
 
 export type StagedFileStatus = 'staged' | 'uploading' | 'processing' | 'error';
+
+/** Address of a stored File's content; the size busts the browser cache after a replacement. */
+export const fileContentUrl = ({ id, size }: Pick<FileExtended, 'id' | 'size'>) =>
+	`/api/files/${id}/content?v=${size}`;
 
 export type FileUploadOptions = {
 	category?: string | null;
@@ -12,41 +18,50 @@ export type FileUploadOptions = {
 
 /**
  * A local file waiting for upload, or a stored File whose content can be replaced.
- * For stored Files, `name` reads and writes the entity's name.
+ * Its metadata lives in an entity of the entity container: a pending entity with a `new_` id
+ * for a new file, or the stored entity. Pending access policies of a new file are kept
+ * there under the same id.
  */
 export class StagedFile {
 	file = $state<File>();
-	/** `null` uses the shared category; any string, including an empty one, overrides it. */
-	category = $state<string | null>(null);
 	progress = $state(0);
 	status = $state<StagedFileStatus>('staged');
 	error = $state('');
-	#name = $state('');
+	readonly id: string;
+	readonly #container: EntityContainer<FileExtended>;
 	#storedName?: string;
-	readonly #stored?: () => FileExtended | undefined;
 
-	constructor(source: File | (() => FileExtended | undefined)) {
-		if (source instanceof File) {
-			this.file = source;
-			this.#name = source.name;
-		} else {
-			this.#stored = source;
-		}
+	constructor(container: EntityContainer<FileExtended>, id: string, file?: File) {
+		this.#container = container;
+		this.id = id;
+		this.file = file;
 	}
 
 	get stored(): FileExtended | undefined {
-		return this.#stored?.();
+		return this.#container.entities.find((entity) => entity.id === this.id);
+	}
+
+	get entity(): FileExtended | undefined {
+		return this.stored ?? this.#container.pendingEntities.find((entity) => entity.id === this.id);
 	}
 
 	get name(): string {
-		const stored = this.stored;
-		return stored ? stored.name : this.#name;
+		return this.entity?.name ?? '';
 	}
 
 	set name(value: string) {
-		const stored = this.stored;
-		if (stored) stored.name = value;
-		else this.#name = value;
+		const entity = this.entity;
+		if (entity) entity.name = value;
+	}
+
+	/** `null` uses the common category; any string, including an empty one, overrides it. */
+	get category(): string | null {
+		return this.entity?.category ?? null;
+	}
+
+	set category(value: string | null) {
+		const entity = this.entity;
+		if (entity) entity.category = value;
 	}
 
 	get mediaType(): string {
@@ -61,7 +76,39 @@ export class StagedFile {
 	get contentUrl(): string | undefined {
 		const stored = this.stored;
 		if (this.file || !stored) return undefined;
-		return `/api/files/${stored.id}/content?v=${stored.size}`;
+		return fileContentUrl(stored);
+	}
+
+	/** A new file follows the common access until it gets pending access policies of its own. */
+	get hasOwnAccess(): boolean {
+		return this.id in this.#container.accessPolicies;
+	}
+
+	accessPolicies(common: AccessPolicy[]): AccessPolicy[] {
+		return this.#container.accessPolicies[this.id] ?? common;
+	}
+
+	/** Changes the access of one identity; the first change starts from a copy of the common access. */
+	share(
+		common: AccessPolicy[],
+		{ identity_id, public: isPublic }: Pick<AccessPolicy, 'identity_id' | 'public'>,
+		action?: Action
+	) {
+		if (!this.hasOwnAccess) {
+			this.#container.accessPolicies[this.id] = common.map((policy) => ({
+				...policy,
+				resource_id: this.id
+			}));
+		}
+		if (action) {
+			this.#container.addPendingAccessPolicy(this.id, { identity_id, action, public: isPublic });
+		} else {
+			this.#container.removePendingAccessPolicy(this.id, identity_id);
+		}
+	}
+
+	useCommonAccess() {
+		delete this.#container.accessPolicies[this.id];
 	}
 
 	/** Stages a local replacement for a stored File and adopts its name. */
@@ -129,16 +176,19 @@ const send = (method: 'POST' | 'PUT', url: string, item: StagedFile, file: File)
 	});
 
 /**
- * Local files staged for upload. With a stored File, the list holds exactly that File
+ * Local files staged for upload, each with its own pending File entity in the entity container.
+ * With a stored File, the list holds exactly that File
  * and newly added local files replace its content instead of creating new Files.
  */
 export class StagedFiles {
 	items = $state<StagedFile[]>([]);
 	readonly single: boolean;
+	readonly #container: EntityContainer<FileExtended>;
 
-	constructor(stored?: () => FileExtended | undefined) {
-		this.single = stored !== undefined;
-		if (stored) this.items.push(new StagedFile(stored));
+	constructor(container = new EntityContainer<FileExtended>(), storedId?: string) {
+		this.#container = container;
+		this.single = storedId !== undefined;
+		if (storedId !== undefined) this.items.push(new StagedFile(container, storedId));
 	}
 
 	/** Local files, for binding to drop zones and capture components. */
@@ -156,20 +206,27 @@ export class StagedFiles {
 			else if (item.file && !value.includes(item.file)) item.discardReplacement();
 			return;
 		}
-		this.items = [
-			...this.items.filter((item) => item.file && value.includes(item.file)),
-			...added.map((file) => new StagedFile(file))
-		];
+		this.#drop(this.items.filter((item) => !item.file || !value.includes(item.file)));
+		for (const file of added) {
+			const pending = this.#container.createPending({ name: file.name, category: null });
+			this.items.push(new StagedFile(this.#container, pending.id, file));
+		}
 	}
 
 	remove(item: StagedFile) {
 		if (this.single) item.discardReplacement();
-		else this.items = this.items.filter((candidate) => candidate !== item);
+		else this.#drop([item]);
 	}
 
 	clear() {
 		if (this.single) this.items[0]?.discardReplacement();
-		else this.items = [];
+		else this.#drop(this.items);
+	}
+
+	/** Removes new files from the list together with their pending entities. */
+	#drop(items: StagedFile[]) {
+		for (const item of items) this.#container.removePending(item.id);
+		this.items = this.items.filter((candidate) => !items.includes(candidate));
 	}
 
 	/** Uploads a local file as a new File; returns undefined and records the error on failure. */
@@ -209,7 +266,7 @@ export class StagedFiles {
 		item.error = '';
 		try {
 			const result = await request();
-			if (!this.single) this.items = this.items.filter((candidate) => candidate !== item);
+			if (!this.single) this.#drop([item]);
 			return result;
 		} catch (error) {
 			item.status = 'error';

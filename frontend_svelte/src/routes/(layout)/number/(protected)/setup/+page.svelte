@@ -2,7 +2,6 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { fade, slide } from 'svelte/transition';
 
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ActionButtons from '$components/ActionButtons.svelte';
 	import AddEntityCard from '$components/AddEntityCard.svelte';
@@ -168,15 +167,7 @@
 	<div class="w-full {viewMode !== 'table' ? 'hidden' : ''}">
 		{#snippet numberIdCell(number: NumberExtended)}
 			<IdBadge id={number.id} />
-			<a
-				href={resolve('/(layout)/number/(protected)/setup/[id]', {
-					id: number.id
-				})}
-				aria-label={`Setup number ${number.value ?? number.id}`}
-				class="link link-primary link-animated block truncate"
-			>
-				{number.value ?? number.id}
-			</a>
+			<span class="block truncate">{number.value ?? number.id}</span>
 		{/snippet}
 		{#snippet numberActionsCell(number: NumberExtended)}
 			<ActionButtons
