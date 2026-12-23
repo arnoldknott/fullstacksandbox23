@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { Action, IdentityType, PUBLIC_IDENTITY_ID } from '$lib/accessHandler';
 
@@ -75,6 +75,17 @@ const chooseAccess = async (container: HTMLElement, identity: string, action: Ac
 beforeEach(() => {
 	emitMessage.mockClear();
 	vi.stubGlobal('HSDropdown', { close: vi.fn() });
+	vi.stubGlobal(
+		'ResizeObserver',
+		class {
+			observe = vi.fn();
+			disconnect = vi.fn();
+		}
+	);
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
 });
 
 test('submits the chosen message access and starts the next draft with independent defaults', async () => {
