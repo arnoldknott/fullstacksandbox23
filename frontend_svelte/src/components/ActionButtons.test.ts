@@ -11,7 +11,11 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => ({
 	resolve: (path: string, params: Record<string, string>) => path.replace('[id]', params.id)
 }));
-vi.mock('$lib/userInterface', () => ({ initDropdown: vi.fn(), initOverlay: vi.fn() }));
+vi.mock('$lib/userInterface', () => ({
+	initDropdown: vi.fn(),
+	initOverlay: vi.fn(),
+	initTooltip: vi.fn()
+}));
 
 const renderButtons = (accessRight: Action | undefined) => {
 	const socketio = {
@@ -61,5 +65,39 @@ describe('ActionButtons', () => {
 		expect(goto).toHaveBeenCalledWith('/(layout)/file/(protected)/setup/file-1');
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 		expect(socketio.deleteEntity).toHaveBeenCalledWith('file-1');
+	});
+
+	test('mounts the connect dialog only while its modal is open', async () => {
+		vi.stubGlobal(
+			'ResizeObserver',
+			class {
+				observe() {}
+				disconnect() {}
+			}
+		);
+		const socketio = {
+			namespace: '/file',
+			identities: [],
+			accessPolicies: {},
+			accessRights: {},
+			entities: [{ id: 'file-1', name: 'notes.txt' }],
+			hierarchies: {}
+		} as unknown as SocketIO;
+		render(ActionButtons, {
+			resourceId: 'file-1',
+			accessRight: Action.CONNECT,
+			socketio,
+			entityType: 'file',
+			related: {}
+		});
+		const modal = screen.getByRole('dialog', { hidden: true });
+		expect(screen.queryByText('notes.txt')).toBeNull();
+
+		await fireEvent(modal, new CustomEvent('open.overlay'));
+		expect(screen.getByText('notes.txt')).toBeInTheDocument();
+
+		await fireEvent(modal, new CustomEvent('close.overlay'));
+		expect(screen.queryByText('notes.txt')).toBeNull();
+		vi.unstubAllGlobals();
 	});
 });

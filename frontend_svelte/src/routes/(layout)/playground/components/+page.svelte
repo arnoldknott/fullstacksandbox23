@@ -157,6 +157,9 @@
 		namespace: '/text',
 		overrides: { autoConnect: false }
 	});
+	demoActionButtonsSocket.entities = [
+		{ id: demoActionButtonsResourceId, content: 'Action buttons demo' }
+	];
 	const actionButtonsSetupMessage = 'triggers redirect to further setup of entity';
 
 	// data for ConnectDialog: offline connections per type, links stored per entity like the backend sends them:
@@ -1113,6 +1116,7 @@
 					accessRight={Action.OWN}
 					socketio={demoActionButtonsSocket}
 					entityType="text"
+					related={connectDialogSockets}
 				/>
 				<div class="sr-only" role="status">
 					{showActionButtonsTooltip ? actionButtonsSetupMessage : ''}

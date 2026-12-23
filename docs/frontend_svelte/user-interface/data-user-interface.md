@@ -10,7 +10,7 @@ These patterns are shared, or are meant to be shared, by all entity types.
 
 `ActionButton` is the single source of the action button look. It renders one button of a kind (`preview`, `edit`, `connect`, `disconnect`, `reorder`, `share`, `inherit`, `inherited`, `delete`) with its icon, accessible name and colour. A toggling action uses a pair of kinds, such as `connect`/`disconnect` or `inherit`/`inherited`. Its `position` (`single`, `first`, `middle`, `last`) rounds the outer corners of a joined row, and `positionOf(index, count)` computes it. Its `size` is `small` (default, `btn-sm`), `medium` (`btn-md`) or `large` (`btn-lg`). All other button attributes, such as `onclick` or `disabled`, pass through.
 
-- `ActionButtons` builds a row of `ActionButton`s from the user's access right on a stored entity: Edit with Own or Write access (when the entity type has a setup page), Connect with Own, Write or Connect access, Share and Delete with Own access. It owns the share menu, the connect dialog and the Socket.IO delete.
+- `ActionButtons` builds a row of `ActionButton`s from the user's access right on a stored entity: Edit with Own or Write access (when the entity type has a setup page), Connect with Own, Write or Connect access, Share and Delete with Own access. It owns the share menu, the connect dialog and the Socket.IO delete. The connect modal mounts the [connection dialog](./connection-dialog.md) only while it is open.
 - Components without stored access rights, such as the staged `FileList`, place `ActionButton`s directly inside a `join` row and wire their own callbacks.
 
 ### Overview tables

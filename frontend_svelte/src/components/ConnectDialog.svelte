@@ -123,6 +123,10 @@
 					socket.client.emit('read', id);
 	};
 	for (const socket of allSockets) socket.client?.on('status', refreshLinks);
+	// Snapshot-seeded entities carry no hierarchies - reading the current entity delivers its links to children:
+	$effect(() => {
+		socketio.client?.emit('read', resourceId);
+	});
 	onDestroy(() => {
 		for (const socket of allSockets) socket.client?.off('status', refreshLinks);
 		for (const socket of ownedSockets) socket.client.disconnect();

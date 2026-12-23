@@ -16,6 +16,8 @@
 
 Only types that can be a parent or a child of the current type are offered. `resourceRelations` mirrors `ResourceHierarchy.relations` in the backend and must stay aligned with it. Without explicit `true`, the dialog opens no connections of its own, to avoid loading data the page did not ask for.
 
+`ActionButtons` shows it in the modal behind its Connect button, so every list of stored entities with `ActionButtons` (Presentations, Texts, Numbers, Files, Questions) offers it. The dialog is mounted only while the modal is open, so its own connections close with the modal. `ActionButtons` passes its optional `related` property through; without it, every type related to the entity's type is set to `true`.
+
 The File setup form ([`FileForm`](../../../frontend_svelte/src/routes/%28layout%29/file/%28protected%29/setup/FileForm.svelte)) shows it in its Connections section for users who may link. The [components playground](../../../frontend_svelte/src/routes/%28layout%29/playground/components/+page.svelte) shows it with offline demo data from [`connectDialogFixtures.ts`](../../../frontend_svelte/src/routes/%28layout%29/playground/components/connectDialogFixtures.ts) in the development section.
 
 ## Layout
@@ -60,6 +62,9 @@ While a tile is lifted, it follows the pointer and keeps its connection line. A 
 
 ## Persistence
 
+On mount, the dialog reads the current entity through its Socket.IO instance. Entities seeded from a REST snapshot carry no hierarchies; the read delivers the current entity's links to its children. Entities loaded by an own connection (`true`) carry their links to their children, so connected parents show up from there.
+
+**TBD:** Same-type parents (for example a Text parent of the current Text) loaded from a snapshot carry no links. They show up as possible, not connected, parents until the backend delivers links in both directions.
 Connecting, disconnecting and changing label or inheritance go through the Socket.IO instance of the child's type (`link`, `unlink`, `changeLink`). Afterwards the dialog re-reads both ends of the relationship, so every instance holding one of them receives the changed hierarchy.
 
 **TBD:** Re-ordering changes only the local order so far. It will be persisted through `SocketIO.move()` once the backend supports re-ordering children.
