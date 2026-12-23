@@ -192,10 +192,10 @@
 		{#if !staged.single}
 			<button
 				type="button"
-				class="btn btn-gradient btn-error-container shadow-base-shadow self-end rounded-full shadow-sm"
+				class="btn btn-gradient btn-error-container shadow-base-shadow btn-sm self-end rounded-full shadow-sm"
 				onclick={() => staged.clear()}
 			>
-				<Icon icon="tabler:trash" class="size-5" />
+				<Icon icon="tabler:trash" class="size-4" />
 				Clear all
 			</button>
 		{/if}
