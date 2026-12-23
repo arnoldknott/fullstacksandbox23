@@ -174,7 +174,7 @@
 							aria-expanded="false"
 							aria-label="Share with"
 						>
-							<span class="icon-[tabler--share-2] size-4"></span>
+							<span class="icon-[tabler--heart-handshake] size-4"></span>
 							<span class="icon-[tabler--chevron-up] dropdown-open:rotate-180 size-3"></span>
 						</button>
 						<!-- {#if shareOptions}

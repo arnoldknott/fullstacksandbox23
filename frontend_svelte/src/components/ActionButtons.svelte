@@ -21,20 +21,14 @@
 		actions?: (Action | undefined)[];
 	} = $props();
 
+	// let buttons: Snippet[] = [];
+
 	let actionButtonShareMenu: HTMLElement | null = $state(null);
 </script>
 
 <div class="join inline-flex flex-row">
-	<!-- <a
-			href={resolve('/(layout)/presentation/(protected)/setup/[id]', {
-				id: path || resourceId
-			})}
-			aria-label={`Setup presentation ${path || resourceId}`}
-			class=""
-		> -->
-	<!-- TBD: hide the buttons, where the access_right for the logged in user are not enough to execute the action -->
-	{#if accessRight === Action.OWN || accessRight === Action.WRITE}
-		{#if entityType}
+	{#if accessRight === Action.OWN || accessRight === Action.WRITE || accessRight === Action.CONNECT}
+		{#if entityType && (accessRight === Action.OWN || accessRight === Action.WRITE)}
 			<button
 				class="btn btn-secondary-container btn-gradient btn-sm text-secondary-container-content join-item shadow-outline {accessRight ===
 				Action.OWN
@@ -45,14 +39,17 @@
 				onclick={() =>
 					goto(resolve(`/(layout)/${entityType}/(protected)/setup/[id]`, { id: resourceId }))}
 			>
-				<span class="icon-[tabler--settings] size-4"></span>
+				<span class="icon-[material-symbols--edit-outline-rounded] size-4"></span>
 				<!-- <span
 					class="hidden 2xl:block">Edit</span
 				> -->
 			</button>
 		{/if}
 
-		<!-- </a> -->
+		<!-- {#if accessRight === Action.OWN || accessRight === Action.CONNECT}
+			<div>connectButton here - use icon tabler:social</div>
+		{/if} -->
+
 		{#if accessRight === Action.OWN}
 			<div
 				class="dropdown join-item relative inline-flex [--auto-close:inside] [--placement:top]"
@@ -68,7 +65,7 @@
 					aria-expanded="false"
 					aria-label="Share with"
 				>
-					<span class="icon-[tabler--share-2] size-4"></span>
+					<span class="icon-[tabler--heart-handshake] size-4"></span>
 					<!-- <span class="hidden 2xl:block"
 					>Share</span
 				> -->
