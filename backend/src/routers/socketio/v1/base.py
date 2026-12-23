@@ -1759,6 +1759,17 @@ class BaseNamespace(
                 sid, error, context="Failed to update relationship"
             )
 
+    # Frontend sends:
+    # _childId: string,
+    # _postion: 'before' | 'after' | 'start' | 'end',
+    # _parentId?: string,
+    # _otherChildId?: string
+    async def on_move(
+        self,
+        sid,
+    ):
+        pass
+
     # TBD: write tests for this:
     async def on_unlink(self, sid, hierarchy: Dict[str, Any]):
         """Unlink event for socket.io namespaces."""
