@@ -18,6 +18,7 @@ from routers.socketio.v1.data import (
     NumberNamespace,
     TextNamespace,
 )
+from crud.access import ResourceHierarchyCRUD
 from crud.data import FileCRUD, LinkCRUD, NumberCRUD, TextCRUD
 from crud.identity import GroupCRUD
 from models.data import Link, Number, Text
@@ -308,6 +309,88 @@ async def test_link_relationship_change_replays_to_parent_scoped_link_namespace(
             "order": 1,
         }
     ]
+
+
+@pytest.mark.anyio
+async def test_move_reorders_and_notifies_only_affected_resource_rooms(
+    register_current_user,
+):
+    user = await register_current_user()
+    async with TextCRUD() as crud:
+        parent = await crud.create(Text.Create(content="parent"), user)
+        first = await crud.create(Text.Create(content="first"), user)
+        last = await crud.create(Text.Create(content="last"), user)
+    async with LinkCRUD() as crud:
+        child = await crud.create(Link.Create(url="https://example.com"), user)
+    async with TextCRUD() as crud:
+        hierarchy = crud.hierarchy_CRUD(session=crud.session)
+        for entity in (first, child, last):
+            await hierarchy.create(user, parent.id, entity.id, inherit=True)
+
+    server = SimpleNamespace(emit=AsyncMock())
+    namespace = LinkNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+    payload = {
+        "parent_id": str(parent.id),
+        "child_id": str(child.id),
+        "position": "before",
+        "other_child_id": str(first.id),
+    }
+    await namespace.on_move("sid", payload)
+    namespace._get_current_user_and_check_guard.assert_awaited_once_with(
+        "sid", "submit:update"
+    )
+    assert server.emit.await_count == 3
+    for entity, expected_namespace, sender in (
+        (parent, TextNamespace(server=server).namespace, []),
+        (first, TextNamespace(server=server).namespace, []),
+        (child, namespace.namespace, ["sid"]),
+    ):
+        server.emit.assert_any_await(
+            "status",
+            {"success": "moved", "id": str(entity.id)},
+            namespace=expected_namespace,
+            to=[f"resource:{entity.id}", *sender],
+        )
+
+    for no_op in (
+        payload,
+        {"parent_id": str(parent.id), "child_id": str(last.id), "position": "end"},
+    ):
+        server.emit.reset_mock()
+        await namespace.on_move("sid", no_op)
+        assert server.emit.await_args_list == [
+            call(
+                "status",
+                {"success": "moved", "id": no_op["child_id"]},
+                namespace=namespace.namespace,
+                to=["sid"],
+            )
+        ]
+
+    async with ResourceHierarchyCRUD() as hierarchy_crud:
+        edges = await hierarchy_crud.read(user, parent_id=parent.id)
+    assert {edge.child_id: edge.order for edge in edges} == {
+        child.id: 1,
+        first.id: 2,
+        last.id: 3,
+    }
+
+    server.emit.reset_mock()
+    await namespace.on_move("sid", {**payload, "other_child_id": None})
+    assert server.emit.await_count == 1
+    assert server.emit.await_args.args[1]["error"] == "other"
+
+    server.emit.reset_mock()
+    namespace._get_current_user_and_check_guard.side_effect = (
+        SocketAuthorizationFailedError
+    )
+    await namespace.on_move("sid", payload)
+    assert server.emit.await_count == 1
+    assert server.emit.await_args.args[1] == {
+        "error": "access",
+        "code": "authorization-failed",
+    }
 
 
 @pytest.mark.anyio

@@ -21,6 +21,7 @@ from uuid import UUID
 import jwt
 import socketio
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlmodel import SQLModel, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -46,6 +47,7 @@ from crud.access import (
     AccessLoggingCRUD,
     AccessPolicyCRUD,
     BaseHierarchyCRUD,
+    ResourceHierarchyCRUD,
     get_types_by_id,
 )
 from models.access import (
@@ -58,6 +60,7 @@ from models.access import (
     IdentityHierarchy,
     IdentityHierarchyRead,
     ResourceHierarchy,
+    ResourceHierarchyMove,
     ResourceHierarchyRead,
 )
 from models.base import BaseExtendedSQLModel, BaseReadSQLModel
@@ -1759,16 +1762,70 @@ class BaseNamespace(
                 sid, error, context="Failed to update relationship"
             )
 
-    # Frontend sends:
-    # _childId: string,
-    # _postion: 'before' | 'after' | 'start' | 'end',
-    # _parentId?: string,
-    # _otherChildId?: string
     async def on_move(
         self,
-        sid,
-    ):
-        pass
+        sid: str,
+        data: object = None,
+    ) -> None:
+        """Reorder a resource child among the siblings of one parent."""
+        try:
+            current_user = await self._get_current_user_and_check_guard(
+                sid, "submit:update"
+            )
+            if current_user is None:
+                raise SocketAuthorizationFailedError("Authentication required.")
+            try:
+                move = ResourceHierarchyMove.model_validate(data)
+            except ValidationError as error:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Move requires valid parent_id, child_id, and position, and a valid other_child_id if supplied.",
+                ) from error
+            if self.crud is None:
+                raise HTTPException(status_code=400, detail="No CRUD configured.")
+            async with self.crud() as crud:
+                hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
+                if not isinstance(hierarchy_crud, ResourceHierarchyCRUD):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Reordering is not supported for this hierarchy.",
+                    )
+                changed_ids = await hierarchy_crud.reorder_children(
+                    current_user,
+                    move.parent_id,
+                    move.child_id,
+                    move.position,
+                    move.other_child_id,
+                )
+                affected_namespaces = (
+                    await self._read_namespaces(
+                        crud.session, {move.parent_id, *changed_ids}
+                    )
+                    if changed_ids
+                    else {}
+                )
+            # Each room sees only its own resource; the follow-up read authorizes edges.
+            sender_notified = False
+            for entity_id, namespace in affected_namespaces.items():
+                receivers = [f"resource:{entity_id}"]
+                if entity_id == move.child_id and namespace == self.namespace:
+                    receivers.append(sid)
+                    sender_notified = True
+                await self.server.emit(
+                    "status",
+                    {"success": "moved", "id": str(entity_id)},
+                    namespace=namespace,
+                    to=receivers,
+                )
+            if not sender_notified:
+                await self.server.emit(
+                    "status",
+                    {"success": "moved", "id": str(move.child_id)},
+                    namespace=self.namespace,
+                    to=[sid],
+                )
+        except Exception as error:
+            await self._handle_event_error(sid, error, context="Failed to move item")
 
     # TBD: write tests for this:
     async def on_unlink(self, sid, hierarchy: Dict[str, Any]):

@@ -49,6 +49,7 @@ export type SocketioStatus =
 			ancestor_id?: string;
 	  }
 	| { success: 'link-updated'; id: string; parent_id: string; ancestor_id?: string }
+	| { success: 'moved'; id: string }
 	| { success: 'unlinked'; id: string; parent_id: string; ancestor_id?: string }
 	| { error: 'access'; code: 'authentication-expired' | 'authorization-failed' }
 	| { error: 'connection'; code: 'connection-failed' }
@@ -461,14 +462,26 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 	}
 
 	/**
-	 * TBD: Re-order children - also missing in backend!
+	 * Reorders a child within a parent, defaulting to the connection's parent.
+	 * `before` and `after` require another child of that parent as the anchor.
 	 */
 	move(
-		_childId: string,
-		_postion: 'before' | 'after' | 'start' | 'end',
-		_parentId?: string,
-		_otherChildId?: string
-	): void {}
+		childId: string,
+		position: 'before' | 'after' | 'start' | 'end',
+		parentId: string = this.parentId ?? '',
+		otherChildId?: string
+	): void {
+		if (!parentId) throw new Error('A parent ID is required to move a child.');
+		if ((position === 'before' || position === 'after') && !otherChildId) {
+			throw new Error('Another child ID is required for a before or after move.');
+		}
+		this.client.emit('move', {
+			child_id: childId,
+			parent_id: parentId,
+			position,
+			...(otherChildId ? { other_child_id: otherChildId } : {})
+		});
+	}
 
 	/**
 	 * Shares, updates access rights or removes sharing of an entity based on the provided access policy.
@@ -583,6 +596,9 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 			} else if (status.success === 'link-updated') {
 				// Status omits the label; retrieve the changed relationship through an authorized read.
 				if (this.isInCurrentAncestorScope(status)) this.client.emit('read', status.id);
+			} else if (status.success === 'moved') {
+				// Re-read through authorization to refresh the changed relationship order.
+				this.client.emit('read', status.id);
 			} else if (status.success === 'unlinked') {
 				if (this.isInCurrentAncestorScope(status)) {
 					this.hierarchies[status.id] = this.hierarchies[status.id]?.filter(

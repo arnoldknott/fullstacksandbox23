@@ -681,7 +681,7 @@
 		return (place(gap - 1, center).left + place(gap, center).left) / 2;
 	};
 
-	// TBD: persist via SocketIO.move(), once the backend supports re-ordering children.
+	// TBD: persist the dialog's child reordering via SocketIO.move().
 	const drop = () => {
 		if (lifted && landingGap !== undefined) reorder(lifted.row, lifted.from, landingGap);
 	};

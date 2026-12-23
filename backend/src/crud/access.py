@@ -1719,108 +1719,73 @@ class ResourceHierarchyCRUD(
         child_id: UUID,
         position: str,
         other_child_id: Optional[UUID] = None,
-    ) -> None:
-        """Reorders the children of a parent resource."""
+    ) -> list[UUID]:
+        """Reorder a parent's children and return the IDs whose orders changed."""
+        if position not in ("start", "end") and (
+            position not in ("before", "after") or other_child_id is None
+        ):
+            raise HTTPException(status_code=400, detail="Bad request.")
+
         types_by_id = await get_types_by_id(self.session, {child_id, parent_id})
-        child_type = types_by_id[child_id]
-        print("=== ResourceHierarchyCRUD.reorder_children - child_type ===")
-        print(child_type)
-        print("=== ResourceHierarchyCRUD.reorder_children - ResourceType ===")
-        print(ResourceType.list())
+        child_type = types_by_id.get(child_id)
         if child_type not in ResourceType.list():
             raise HTTPException(
                 status_code=400,
                 detail=f"{child_type} does not support reordering.",
             )
-        parent_type = types_by_id[parent_id]
+        parent_type = types_by_id.get(parent_id)
         if parent_type not in ResourceType.list():
             raise HTTPException(
                 status_code=400,
                 detail=f"{parent_type} does not support reordering.",
             )
-        try:
-            session = self._session()
-            model = cast(Any, self.model)
-            # Ensure user has connect permissions on parent resource:
-            parent_access_request = AccessRequest(
-                resource_id=parent_id,
-                action=Action.connect,
-                current_user=current_user,
-            )
-            if not await self.policy_crud.allows(parent_access_request):
-                raise HTTPException(status_code=403, detail="Forbidden.")
-
-            # Fetch the children of the parent resource
-            child_access_request = AccessRequest(
-                resource_id=child_id,
-                action=Action.write,
-                current_user=current_user,
-            )
-            if not await self.policy_crud.allows(child_access_request):
-                raise HTTPException(status_code=403, detail="Forbidden.")
-
-            if other_child_id:
-                other_child_access_request = AccessRequest(
-                    resource_id=other_child_id,
-                    action=Action.write,
-                    current_user=current_user,
+        requests = [(parent_id, Action.connect), (child_id, Action.write)]
+        if other_child_id is not None:
+            requests.append((other_child_id, Action.write))
+        for resource_id, action in requests:
+            if not await self.policy_crud.allows(
+                AccessRequest(
+                    resource_id=resource_id, action=action, current_user=current_user
                 )
-                if not await self.policy_crud.allows(other_child_access_request):
-                    raise HTTPException(status_code=403, detail="Forbidden.")
+            ):
+                raise HTTPException(status_code=403, detail="Forbidden.")
 
-            # Get all children of the parent resource - no matter the access rights:
-            statement = select(self.model)
-            statement = statement.where(model.parent_id == parent_id)
-            statement = statement.order_by(model.order)
-            children_result = await session.exec(statement)
-            children = cast(List[ResourceHierarchy], children_result.all())
+        session = self._session()
+        statement = (
+            select(ResourceHierarchy)
+            .where(ResourceHierarchy.parent_id == parent_id)
+            .order_by(col(ResourceHierarchy.order), col(ResourceHierarchy.child_id))
+        )
+        children = list((await session.exec(statement)).all())
+        by_id = {child.child_id: child for child in children}
+        moving_child = by_id.get(child_id)
+        if moving_child is None:
+            raise HTTPException(status_code=403, detail="Forbidden.")
 
-            # Find the old and new positions of the child
-            old_position: Optional[int] = None
-            moving_child: Optional[ResourceHierarchy] = None
-            new_position: Optional[int] = None
-            for child in children:
-                if child.child_id == child_id:
-                    old_position = child.order
-                    moving_child = child
-                if other_child_id and child.child_id == other_child_id:
-                    if position == "before":
-                        new_position = cast(int, child.order) - 1
-                    elif position == "after":
-                        new_position = cast(int, child.order)
-                else:
-                    if position == "start":
-                        new_position = 0
-                    elif position == "end":
-                        new_position = len(children)
+        if position in ("before", "after"):
+            anchor = by_id.get(other_child_id) if other_child_id is not None else None
+            if anchor is None:
+                raise HTTPException(status_code=403, detail="Forbidden.")
+            if anchor is not moving_child:
+                children.remove(moving_child)
+                index = children.index(anchor)
+                children.insert(index + (1 if position == "after" else 0), moving_child)
+        else:
+            children.remove(moving_child)
+            children.insert(0 if position == "start" else len(children), moving_child)
 
-            old_position = cast(int, old_position)
-            new_position = cast(int, new_position)
-            moving_child = cast(ResourceHierarchy, moving_child)
+        changed_ids = []
+        for order, child in enumerate(children, start=1):
+            if child.order != order:
+                child.order = order
+                changed_ids.append(child.child_id)
 
-            if old_position < new_position:
-                moving_child.order = new_position
-                for i in range(old_position, new_position):
-                    children[i].order = i
-            else:
-                moving_child.order = new_position + 1
-                for i in range(new_position, old_position - 1):
-                    children[i].order = cast(int, children[i].order) + 1
-
-            # Update the database
+        if changed_ids:
             await finish_write(session)
             await self._log_relationship_changes(
-                current_user, {parent_id, *(child.child_id for child in children)}
+                current_user, {parent_id, *changed_ids}
             )
-            # TBD: consider gathering all the commits in one transaction:
-            # if self._owns_session:
-            #     await self.session.commit()
-            # else:
-            #     await self.session.flush()
-
-        except Exception as err:
-            logger.error(f"Error in reordering children: {err}")
-            raise HTTPException(status_code=403, detail="Forbidden.")
+        return changed_ids
 
 
 class IdentityHierarchyCRUD(

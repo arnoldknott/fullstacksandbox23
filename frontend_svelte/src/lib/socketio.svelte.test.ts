@@ -943,24 +943,34 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
-	test.todo('move emits "move" event with correct payload', async () => {
+	test('move emits the parent, child, position, and optional anchor', async () => {
 		testSocketio.move('child-1', 'before', 'parent-1', 'other-child');
+		testSocketio.move('child-1', 'end');
 
-		// await vi.waitFor(() => {
-		// 	expect(serverMessages.length).toBe(1);
-		// });
+		await vi.waitFor(() => expect(serverMessages).toHaveLength(2));
+		expect(serverMessages).toEqual([
+			{
+				event: 'move',
+				data: [
+					{
+						child_id: 'child-1',
+						parent_id: 'parent-1',
+						position: 'before',
+						other_child_id: 'other-child'
+					}
+				]
+			},
+			{
+				event: 'move',
+				data: [{ child_id: 'child-1', parent_id: parentId, position: 'end' }]
+			}
+		]);
+	});
 
-		// expect(serverMessages).toContainEqual({
-		// 	event: 'move',
-		// 	data: [
-		// 		expect.objectContaining({
-		// 			childId: 'child-1',
-		// 			position: 'before',
-		// 			parentId: 'parent-1',
-		// 			otherChildId: 'other-child'
-		// 		})
-		// 	]
-		// });
+	test('move rejects missing parent or anchor without emitting', () => {
+		expect(() => testSocketio.move('child-1', 'end', '')).toThrow('parent ID');
+		expect(() => testSocketio.move('child-1', 'after')).toThrow('Another child ID');
+		expect(serverMessages).toEqual([]);
 	});
 
 	test('shareEntity emits "share" event with correct payload', async () => {
@@ -1292,6 +1302,19 @@ describe('SocketIO for DemoResources', () => {
 		} finally {
 			handler.disconnect();
 		}
+	});
+
+	test('reconciles the order from the authorized read after a reorder notification', async () => {
+		const id = 'child-1';
+		const edge = { child_id: id, parent_id: parentId, inherit: true, order: 1 };
+		testSocketio.entities = [{ id, name: 'Child' } as DemoResource];
+		testSocketio.hierarchies = { [id]: [edge] };
+		serverSocket.once('read', (resourceId: string) => {
+			serverSocket.emit('transferred', { id: resourceId, hierarchies: [{ ...edge, order: 2 }] });
+		});
+		serverSocket.emit('status', { success: 'moved', id });
+
+		await vi.waitFor(() => expect(testSocketio.hierarchies[id][0].order).toBe(2));
 	});
 
 	test('unlinked removes only the matching hierarchy and re-reads a still-linked child', async () => {
