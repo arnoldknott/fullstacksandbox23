@@ -240,7 +240,9 @@
 			.filter((link) => link.parent_id === parentId)
 			.sort(byOrder)
 			.map((link) => {
-				const item = entityOf(link.child_id, types);
+				// A pending current entity is not among the loaded entities:
+				const item =
+					link.child_id === resourceId && current ? current : entityOf(link.child_id, types);
 				return item && { ...item, link };
 			})
 			.filter((item) => item !== undefined);
@@ -793,7 +795,9 @@
 		persistMove(moved, position, anchor);
 		return true;
 	};
-	const draggable = (row: Row, item?: Item) => row !== 'parents' && item?.link !== undefined;
+	// The backend appends a pending entity's parent links on save, so its siblings stay unsorted until then:
+	const draggable = (row: Row, item?: Item) =>
+		row !== 'parents' && item?.link !== undefined && !(row === 'middle' && pending);
 
 	// Only one options pill is open at a time, so single element references suffice:
 	let optionsPill = $state<HTMLElement>();

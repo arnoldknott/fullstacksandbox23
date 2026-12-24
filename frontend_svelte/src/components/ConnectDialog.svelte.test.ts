@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { EntityContainer } from '$lib/entityContainer.svelte';
@@ -120,6 +120,26 @@ describe('ConnectDialog', () => {
 			socketio.hierarchies['t-1']?.find((link) => link.child_id === id)?.order;
 		// Same full order as the backend's `move`: [n-2, n-1, t-2]
 		expect(['n-2', 'n-1', 't-2'].map(orderOf)).toEqual([1, 2, 3]);
+	});
+
+	test('shows the siblings of a pending entity under its pending parent, without re-ordering', async () => {
+		const socketio = connection('/text', [{ id: 't-1', content: 'Sibling' }]);
+		const draft = socketio.createPending({ content: 'Draft' } as never);
+		const presentations = connection('/presentation', [{ id: 'p-1', path: '/kick-off' }]);
+		presentations.hierarchies['p-1'] = [{ parent_id: 'p-1', child_id: 't-1', order: 1 }];
+		render(ConnectDialog, {
+			socketio,
+			resourceId: draft.id,
+			related: { presentation: presentations }
+		});
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Connect /kick-off as parent' }));
+		const siblings = within(screen.getByRole('list', { name: 'Siblings' }));
+		expect(siblings.getAllByRole('listitem').map((tile) => tile.dataset.id)).toEqual([
+			't-1',
+			draft.id
+		]);
+		expect(screen.queryByRole('button', { name: /^Re-order / })).toBeNull();
 	});
 
 	test('sorts connected parents by creation date, parents without dates last', () => {
