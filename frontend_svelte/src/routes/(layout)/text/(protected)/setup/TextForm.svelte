@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConnectDialog, { canConnect, ownConnectionsFor } from '$components/ConnectDialog.svelte';
 	import FormElement from '$components/FormElement.svelte';
 	import FormMultipleSuffix from '$components/FormMultipleSuffix.svelte';
 	import ShareItem from '$components/ShareItem.svelte';
@@ -25,6 +26,7 @@
 
 	const formId = $props.id();
 	let suffix = $state('');
+	const connectRelated = ownConnectionsFor('text');
 </script>
 
 <div class="grid grid-cols-1 gap-x-6 lg:grid-cols-2">
@@ -100,6 +102,12 @@
 				Language selection is not implemented yet. New texts default to English.
 			</div>
 		</FormElement>
+
+		{#if canConnect(socketio, text.id)}
+			<FormElement title="Connections">
+				<ConnectDialog {socketio} resourceId={text.id} related={connectRelated} />
+			</FormElement>
+		{/if}
 
 		<FormElement title="Access" extraClasses="max-w-130">
 			{#snippet description()}

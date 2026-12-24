@@ -1105,7 +1105,7 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
-	test('handleStatus for "success:created" moves pending access policies to the real id and drops pending hierarchies', async () => {
+	test('handleStatus for "success:created" moves pending access policies and hierarchies to the real id', async () => {
 		testSocketio.pendingEntities = [{ id: 'new_1', name: 'pending' } as DemoResource];
 		testSocketio.addPendingAccessPolicy('new_1', {
 			identity_id: 'user-2',
@@ -1113,6 +1113,7 @@ describe('SocketIO for DemoResources', () => {
 			public: false
 		});
 		testSocketio.addPendingHierarchy('new_1', { parent_id: 'parent-1', inherit: false });
+		testSocketio.addPendingHierarchy('new_1', { parent_id: 'new_1', child_id: 'child-1' });
 
 		serverSocket.emit('status', { success: 'created', id: 'srv-1', submitted_id: 'new_1' });
 
@@ -1122,7 +1123,12 @@ describe('SocketIO for DemoResources', () => {
 					{ resource_id: 'srv-1', identity_id: 'user-2', action: Action.READ, public: false }
 				]
 			});
-			expect(testSocketio.hierarchies).toEqual({});
+			expect(testSocketio.hierarchies).toEqual({
+				'srv-1': [
+					{ parent_id: 'parent-1', child_id: 'srv-1', inherit: false },
+					{ parent_id: 'srv-1', child_id: 'child-1' }
+				]
+			});
 		});
 	});
 

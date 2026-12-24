@@ -10,7 +10,7 @@
 	import type { EntityContainer } from '$lib/entityContainer.svelte';
 	import type { SocketIO } from '$lib/socketio.svelte';
 	import { StagedFiles } from '$lib/stagedFiles.svelte';
-	import type { AccessShareOption, AnyEntityExtended, FileExtended } from '$lib/types';
+	import type { AccessShareOption, AnyEntityExtended, FileExtended, Hierarchy } from '$lib/types';
 
 	let {
 		socketio,
@@ -75,6 +75,24 @@
 		return '';
 	};
 
+	// Common connections and those of the single file, with the pending ids replaced by the created id:
+	const pendingLinksOf = (pendingIds: string[]): ((id: string) => Hierarchy[]) => {
+		const pending = pendingIds.flatMap((pendingId) => socketio.hierarchies[pendingId] ?? []);
+		return (id) => {
+			const unique = new Map<string, Hierarchy>();
+			for (const link of pending) {
+				const parent_id = pendingIds.includes(link.parent_id) ? id : link.parent_id;
+				const child_id = pendingIds.includes(link.child_id) ? id : link.child_id;
+				// The upload itself creates the link to the parent of the card:
+				if (child_id === id && parent_id === parentId) continue;
+				unique.set(`${parent_id}:${child_id}`, { ...link, parent_id, child_id });
+			}
+			return [...unique.values()].sort(
+				(first, second) => (first.order ?? Infinity) - (second.order ?? Infinity)
+			);
+		};
+	};
+
 	const submitFiles = async (file: FileExtended, files: StagedFiles) => {
 		validationError = '';
 		const items = isNew ? files.items.filter((item) => item.file) : files.items;
@@ -111,8 +129,9 @@
 			const pendingPolicies = socketio.accessPolicies[file.id] ?? [];
 			const results = await Promise.all(
 				items.map(async (item) => {
-					// A successful upload discards the pending entity, so read its access first:
+					// A successful upload discards the pending entity, so read its access and links first:
 					const policies = item.accessPolicies(pendingPolicies);
+					const links = pendingLinksOf([file.id, item.id]);
 					const created = await files.create(item, {
 						category: file.category,
 						language: file.language,
@@ -120,7 +139,7 @@
 						inherit,
 						label
 					});
-					// REST uploads cannot carry the pending shares, so apply them afterwards:
+					// REST uploads cannot carry the pending shares and links, so apply them afterwards:
 					if (created) {
 						for (const { identity_id, action, public: isPublic } of policies) {
 							socketio.shareEntity({
@@ -129,6 +148,9 @@
 								action,
 								public: isPublic
 							});
+						}
+						for (const link of links(created.id)) {
+							socketio.link(link.child_id, link.parent_id, link.inherit ?? false, link.label);
 						}
 					}
 					return created;
@@ -140,6 +162,7 @@
 			}
 			socketio.deleteEntity(file.id);
 			delete socketio.accessPolicies[file.id];
+			delete socketio.hierarchies[file.id];
 			socketio.createPending();
 			labelPending = '';
 			hidden = true;

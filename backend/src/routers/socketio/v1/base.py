@@ -57,9 +57,6 @@ from models.access import (
     AccessRequest,
     BaseHierarchyCreate,
     BaseHierarchyUpdate,
-    IdentityHierarchy,
-    IdentityHierarchyRead,
-    ResourceHierarchy,
     ResourceHierarchyMove,
     ResourceHierarchyRead,
 )
@@ -111,6 +108,23 @@ class SubscriptionResult(TypedDict, total=False):
     subscribed: List[str]
     rejected: List[str]
     error: str
+
+
+class _SubmittedHierarchy(TypedDict):
+    # None marks the end held by the entity being created.
+    parent_id: Optional[UUID]
+    child_id: Optional[UUID]
+    inherit: bool
+    label: Optional[str]
+    order: Optional[int]
+
+
+class _CreatedLink(TypedDict):
+    status: dict
+    parent_type: Optional[str]
+    child_type: Optional[str]
+    ancestor_ids: set[UUID]
+    subtree_links: list[tuple[Optional[str], dict]]
 
 
 class BaseNamespace(
@@ -615,6 +629,138 @@ class BaseNamespace(
                 status["order"] = edge.order
             links.append((namespaces.get(edge.child_id), status))
         return links
+
+    async def _create_link(
+        self,
+        crud,
+        current_user: CurrentUserData,
+        parent_id: UUID,
+        child_id: UUID,
+        inherit: Optional[bool],
+        label: Optional[str],
+    ) -> _CreatedLink:
+        """Create an authorized relationship and gather what announcing it needs."""
+        hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
+        edge = await hierarchy_crud.create(
+            current_user=current_user,
+            parent_id=parent_id,
+            child_id=child_id,
+            inherit=inherit,
+            label=label,
+        )
+        parent_type, child_type = await self._get_relationship_types(
+            crud.session, edge.parent_id, edge.child_id
+        )
+        status = {
+            "success": "linked",
+            "id": str(edge.child_id),
+            "parent_id": str(edge.parent_id),
+            "inherit": edge.inherit,
+            "label": edge.label,
+        }
+        # Only resource hierarchies order their children:
+        order = getattr(edge, "order", None)
+        if order is not None:
+            status["order"] = order
+        return {
+            "status": status,
+            "parent_type": parent_type,
+            "child_type": child_type,
+            "ancestor_ids": await hierarchy_crud.read_ancestor_ids(edge.parent_id),
+            "subtree_links": await self._read_subtree_links(
+                crud.session, hierarchy_crud, edge.child_id
+            ),
+        }
+
+    async def _announce_link(self, sid: str, link: _CreatedLink) -> None:
+        status = link["status"]
+        child_rooms = [f"resource:{status['id']}", f"parent:{status['parent_id']}"]
+        await self._emit_relationship_status(
+            sid,
+            status,
+            link["parent_type"],
+            child_rooms,
+            link["child_type"],
+            link["ancestor_ids"],
+        )
+        # Descendants of the linked resource enter every ancestor scope as well.
+        for namespace, link_status in link["subtree_links"]:
+            await self._emit_ancestor_status(
+                link_status,
+                link["ancestor_ids"] | {UUID(status["parent_id"])},
+                {namespace},
+            )
+
+    @staticmethod
+    def _parse_submitted_hierarchies(
+        hierarchies: list[dict], submitted_id: Optional[str]
+    ) -> list[_SubmittedHierarchy]:
+        """Validate relationships submitted with a new entity before creating it.
+
+        Each relationship connects the pending entity, identified by its `new_*` id, to an
+        existing entity; `None` marks the pending end.
+        """
+        parsed: list[_SubmittedHierarchy] = []
+        for hierarchy in hierarchies:
+            ends = [hierarchy.get("parent_id"), hierarchy.get("child_id")]
+            if (
+                not submitted_id
+                or not str(submitted_id).startswith("new_")
+                or ends.count(submitted_id) != 1
+            ):
+                raise ValueError(
+                    "422: Submitted hierarchies must connect the new entity."
+                )
+            parent_id, child_id = (
+                None if end == submitted_id else UUID(str(end)) for end in ends
+            )
+            parsed.append(
+                {
+                    "parent_id": parent_id,
+                    "child_id": child_id,
+                    "inherit": bool(hierarchy.get("inherit", False)),
+                    "label": hierarchy.get("label"),
+                    "order": hierarchy.get("order"),
+                }
+            )
+        return parsed
+
+    async def _create_submitted_links(
+        self,
+        crud,
+        current_user: CurrentUserData,
+        entity_id: UUID,
+        hierarchies: list[_SubmittedHierarchy],
+        parent_id: Optional[UUID],
+    ) -> list[_CreatedLink]:
+        """Create the relationships submitted with a new entity.
+
+        Links to children come first in their submitted order, so the links to parents
+        announce the complete subtree to the ancestor scopes.
+        """
+        children = sorted(
+            (hierarchy for hierarchy in hierarchies if hierarchy["parent_id"] is None),
+            key=lambda hierarchy: (
+                hierarchy["order"] is None,
+                hierarchy["order"] or 0,
+            ),
+        )
+        parents = [
+            hierarchy
+            for hierarchy in hierarchies
+            if hierarchy["child_id"] is None and hierarchy["parent_id"] != parent_id
+        ]
+        return [
+            await self._create_link(
+                crud,
+                current_user,
+                hierarchy["parent_id"] or entity_id,
+                hierarchy["child_id"] or entity_id,
+                hierarchy["inherit"],
+                hierarchy["label"],
+            )
+            for hierarchy in [*children, *parents]
+        ]
 
     async def _read_departures(
         self,
@@ -1348,7 +1494,14 @@ class BaseNamespace(
                         # public = data.get("public", False)
                         # public_action = data.get("public_action", Action.read)
                         access_policies = data.get("access_policies", [])
-                        hierarchies = data.get("hierarchies", [])
+                        submitted_hierarchies = self._parse_submitted_hierarchies(
+                            data.get("hierarchies") or [], payload.get("id")
+                        )
+                        # Rejected before the entity gets created - links need a user:
+                        if submitted_hierarchies and current_user is None:
+                            raise SocketAuthorizationFailedError(
+                                "Authentication required."
+                            )
                         public_policy = None
                         for policy in access_policies:
                             if policy.get("public", False):
@@ -1371,18 +1524,6 @@ class BaseNamespace(
                             else None
                         )
                         async with self.crud() as crud:
-                            # TBD: adjust the namespaces for the submit events
-                            # and write tests for hierarchies
-                            if crud.model.__name__ in ResourceType.list():
-                                hierarchies = [
-                                    ResourceHierarchy(**hierarchy)
-                                    for hierarchy in hierarchies
-                                ]
-                            elif crud.model.__name__ in IdentityType.list():
-                                hierarchies = [
-                                    IdentityHierarchy(**hierarchy)
-                                    for hierarchy in hierarchies
-                                ]
                             database_object = await crud.create(
                                 object_create,
                                 current_user,
@@ -1403,18 +1544,17 @@ class BaseNamespace(
                                 await crud.policy_crud.create(
                                     access_policies[idx], current_user
                                 )
-                            # # TBD: add transferred hierarchies here and
-                            # # write tests for it
-                            # # currently the similar access_policy tests
-                            # # life in TestMessage!
-                            # if hierarchies:
-                            #     async with crud.hierarchy_CRUD(
-                            #         session=crud.session
-                            #     ) as hierarchy_crud:
-                            #         for hierarchy in hierarchies:
-                            #             await hierarchy_crud.create(
-                            #                 hierarchy, current_user
-                            #             )
+                            submitted_links = (
+                                await self._create_submitted_links(
+                                    crud,
+                                    current_user,
+                                    database_object.id,
+                                    submitted_hierarchies,
+                                    parent_id,
+                                )
+                                if current_user is not None
+                                else []
+                            )
                             await self.server.enter_room(
                                 sid,
                                 f"resource:{str(database_object.id)}",
@@ -1431,7 +1571,6 @@ class BaseNamespace(
                             # TBD: also emit to parent namespace for all parent_ids!
                             # transfer after create is necessary for other clients,
                             # so they get notified through a "linked" event.
-                            # TBD: is this still necessary after adding hierarchies above?
                             if parent_id is not None:
                                 hierarchy_crud = crud.hierarchy_CRUD(
                                     session=crud.session
@@ -1473,6 +1612,8 @@ class BaseNamespace(
                                     child_type,
                                     ancestor_ids,
                                 )
+                            for link in submitted_links:
+                                await self._announce_link(sid, link)
                             # Every create is announced to unscoped connections; each
                             # receiver's authorized read decides visibility.
                             await self._emit_status(
@@ -1683,48 +1824,18 @@ class BaseNamespace(
             current_user = await self._get_current_user_and_check_guard(
                 sid, "submit:create"
             )
+            if current_user is None:
+                raise SocketAuthorizationFailedError("Authentication required.")
             async with self.crud() as crud:
-                hierarchy_CRUD = crud.hierarchy_CRUD(session=crud.session)
-                hierarchy_obj = await hierarchy_CRUD.create(
-                    current_user=current_user,
-                    parent_id=hierarchy_obj.parent_id,
-                    child_id=hierarchy_obj.child_id,
-                    inherit=hierarchy_obj.inherit,
-                    label=hierarchy_obj.label,
+                link = await self._create_link(
+                    crud,
+                    current_user,
+                    hierarchy_obj.parent_id,
+                    hierarchy_obj.child_id,
+                    hierarchy_obj.inherit,
+                    hierarchy_obj.label,
                 )
-                parent_type, child_type = await self._get_relationship_types(
-                    crud.session, hierarchy_obj.parent_id, hierarchy_obj.child_id
-                )
-                ancestor_ids = await hierarchy_CRUD.read_ancestor_ids(
-                    hierarchy_obj.parent_id
-                )
-                subtree_links = await self._read_subtree_links(
-                    crud.session, hierarchy_CRUD, hierarchy_obj.child_id
-                )
-            status = {
-                "success": "linked",
-                "id": str(hierarchy_obj.child_id),
-                "parent_id": str(hierarchy_obj.parent_id),
-                "inherit": hierarchy_obj.inherit,
-                "label": hierarchy_obj.label,
-            }
-            if crud.model.__name__ in ResourceType.list():
-                hierarchy_obj = ResourceHierarchyRead.model_validate(hierarchy_obj)
-                status["order"] = hierarchy_obj.order
-            elif crud.model.__name__ in IdentityType.list():
-                hierarchy_obj = IdentityHierarchyRead.model_validate(hierarchy_obj)
-            child_rooms = [
-                f"resource:{hierarchy_obj.child_id}",
-                f"parent:{hierarchy_obj.parent_id}",
-            ]
-            await self._emit_relationship_status(
-                sid, status, parent_type, child_rooms, child_type, ancestor_ids
-            )
-            # Descendants of the linked resource enter every ancestor scope as well.
-            for namespace, link_status in subtree_links:
-                await self._emit_ancestor_status(
-                    link_status, ancestor_ids | {hierarchy_obj.parent_id}, {namespace}
-                )
+            await self._announce_link(sid, link)
         except Exception as error:
             await self._handle_event_error(sid, error, context="Failed to link item")
 

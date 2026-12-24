@@ -16,6 +16,7 @@ from models.access import (
 from models.demo_resource import DemoResource, DemoResourceExtended, DemoResourceRead
 from models.identity import Group
 from routers.socketio.v1.base import BaseNamespace, SocketAuthorizationFailedError
+from tests.utils import current_user_data_user1
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
 from routers.socketio.v1.data import (
     FileNamespace,
@@ -258,6 +259,85 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
         assert (await crud.read_by_id(child_id, user)).id
     await namespace.on_delete("sid", child_id)
     assert any(call.args[0] == "deleted" for call in server.emit.await_args_list)
+
+
+@pytest.mark.anyio
+async def test_submit_create_links_submitted_hierarchies(register_current_user):
+    admin = await register_current_user()
+    user = await register_current_user(current_user_data_user1)
+    async with TextCRUD() as crud:
+        parent = await crud.create(Text.Create(content="parent"), user)
+        child = await crud.create(Text.Create(content="child"), user)
+        foreign = await crud.create(Text.Create(content="foreign"), admin)
+    server = SimpleNamespace(
+        emit=AsyncMock(),
+        rooms=Mock(return_value=[]),
+        enter_room=AsyncMock(),
+    )
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    def statuses():
+        return [
+            call.args[1]
+            for call in server.emit.await_args_list
+            if call.args[0] == "status"
+        ]
+
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_draft", "content": "new"},
+            "hierarchies": [
+                {
+                    "parent_id": str(parent.id),
+                    "child_id": "new_draft",
+                    "inherit": True,
+                    "label": "up",
+                },
+                {"parent_id": "new_draft", "child_id": str(child.id), "label": "down"},
+            ],
+        },
+    )
+    assert not [status for status in statuses() if "error" in status], statuses()
+    created = next(s for s in statuses() if s.get("success") == "created")
+    new_id = created["id"]
+    linked = {
+        (s["parent_id"], s["id"]): s for s in statuses() if s.get("success") == "linked"
+    }
+    assert linked[(str(parent.id), new_id)]["label"] == "up"
+    assert linked[(str(parent.id), new_id)]["inherit"] is True
+    assert linked[(new_id, str(child.id))]["label"] == "down"
+    assert linked[(new_id, str(child.id))]["order"] == 1
+    async with ResourceHierarchyCRUD() as hierarchy_crud:
+        assert await hierarchy_crud.read(
+            current_user=user, parent_id=parent.id, child_id=UUID(new_id)
+        )
+        assert await hierarchy_crud.read(
+            current_user=user, parent_id=UUID(new_id), child_id=child.id
+        )
+
+    server.emit.reset_mock()
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_unrelated", "content": "new"},
+            "hierarchies": [{"parent_id": str(parent.id), "child_id": str(child.id)}],
+        },
+    )
+    assert [s for s in statuses() if "error" in s]
+    assert not [s for s in statuses() if s.get("success") == "created"]
+
+    server.emit.reset_mock()
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_denied", "content": "new"},
+            "hierarchies": [{"parent_id": str(foreign.id), "child_id": "new_denied"}],
+        },
+    )
+    assert [s for s in statuses() if "error" in s]
+    assert not [s for s in statuses() if s.get("success") in ("created", "linked")]
 
 
 @pytest.mark.anyio

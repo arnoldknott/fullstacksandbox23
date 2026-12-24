@@ -9,6 +9,7 @@
 
 <script lang="ts">
 	import { page } from '$app/state';
+	import ConnectDialog, { canConnect, ownConnectionsFor } from '$components/ConnectDialog.svelte';
 	import FormElement from '$components/FormElement.svelte';
 	import ShareItem from '$components/ShareItem.svelte';
 	import { AccessHandler, Action } from '$lib/accessHandler';
@@ -26,6 +27,8 @@
 		shareOptions: AccessShareOption[];
 		socketio: SocketIO<PresentationExtended>;
 	} = $props();
+
+	const connectRelated = ownConnectionsFor('presentation');
 </script>
 
 {#snippet warning()}
@@ -70,6 +73,11 @@
 			/>, <IdBadge id="OneDrive" />, <IdBadge id="GoogleDrive" /> and other sources should be supported
 			as well.
 		</FormElement>
+		{#if canConnect(socketio, presentation.id)}
+			<FormElement title="Connections" extraClasses="max-w-300">
+				<ConnectDialog {socketio} resourceId={presentation.id} related={connectRelated} />
+			</FormElement>
+		{/if}
 		<FormElement title="Questions" extraClasses="max-w-300">
 			{@render warning()} Link interactive questions to your presentation, so they can be answered while
 			going through the presentation. Linking exisiting questions, also links their answers, copying existing

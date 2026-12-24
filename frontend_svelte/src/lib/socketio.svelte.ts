@@ -468,14 +468,21 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 	 * Creates a hierarchy link between a child and a parent entity.
 	 * If no parentId is provided, it defaults to the current `parentId` of this SocketIO instance (if any).
 	 * The `inherit` flag indicates whether the child should inherit access policies from the parent.
+	 * The optional `label` names the child within the parent.
 	 * Reconciliation of the new hierarchy happens in the `status:linked` handler, which updates the local state based on server confirmation.
 	 */
-	link(childId: string, parentId: string = this.parentId ?? '', inherit?: boolean): void {
+	link(
+		childId: string,
+		parentId: string = this.parentId ?? '',
+		inherit?: boolean,
+		label?: string | null
+	): void {
 		if (parentId) {
 			const hierarchy: Hierarchy = {
 				child_id: childId,
 				parent_id: parentId || this.parentId || '', // in creating a link, this should never be empty, but we need to satisfy the type
-				inherit: inherit ?? this.pendingSubmitOptions?.inherit
+				inherit: inherit ?? this.pendingSubmitOptions?.inherit,
+				...(label ? { label } : {})
 			};
 			this.client.emit('link', hierarchy);
 		}

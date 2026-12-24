@@ -26,6 +26,7 @@ vi.mock('$lib/socketio.svelte', async () => {
 			createPending = vi.fn();
 			deleteEntity = vi.fn();
 			shareEntity = vi.fn();
+			link = vi.fn();
 			constructor() {
 				super();
 				this.pendingEntities = [{ id: 'new_text', content: 'Text', category: '' }];
@@ -106,7 +107,7 @@ describe('AddEntityCard File uploads', () => {
 		expect(socketio.submitEntity).not.toHaveBeenCalled();
 	});
 
-	test('uploads each staged file over REST, applies its shares and resets the draft', async () => {
+	test('uploads each staged file over REST, applies its shares and links and resets the draft', async () => {
 		const requests = stubXMLHttpRequest();
 		const socketio = fileSocketio();
 		const draft = socketio.pendingEntities[0] as FileExtended;
@@ -120,6 +121,9 @@ describe('AddEntityCard File uploads', () => {
 		// b.txt gets pending access of its own instead of the common access:
 		second.share(commonAccess, { identity_id: 'team-1' });
 		second.share(commonAccess, { identity_id: 'user-2', public: false }, Action.WRITE);
+		// Every file gets the common connections, b.txt one more of its own:
+		socketio.addPendingHierarchy(draft.id, { parent_id: 'text-1', inherit: true, label: 'cover' });
+		socketio.addPendingHierarchy(second.id, { parent_id: 'presentation-1' });
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
 		expect(screen.getByRole('button', { name: 'Save file' })).toBeDisabled();
@@ -136,9 +140,15 @@ describe('AddEntityCard File uploads', () => {
 			[{ resource_id: 'file-a', identity_id: 'team-1', action: Action.READ, public: undefined }],
 			[{ resource_id: 'file-b', identity_id: 'user-2', action: Action.WRITE, public: false }]
 		]);
+		expect(vi.mocked(socketio.link).mock.calls).toEqual([
+			['file-a', 'text-1', true, 'cover'],
+			['file-b', 'text-1', true, 'cover'],
+			['file-b', 'presentation-1', false, undefined]
+		]);
 		expect(socketio.deleteEntity).toHaveBeenCalledWith(draft.id);
 		expect(staged!.items).toEqual([]);
 		expect(socketio.accessPolicies).not.toHaveProperty(second.id);
+		expect(socketio.hierarchies).toEqual({});
 	});
 
 	test('keeps the draft open when an upload fails', async () => {

@@ -14,9 +14,11 @@ Link, without changing the loaded entity. To create a child under an existing
 parent, submit the child separately with `parent_id` beside its payload. To
 attach an existing child, use the `link` event.
 
-Pending access policies chosen before creation are stored in the entity container under the `new_*` identifier and submitted with the draft. The backend creates them before emitting `created`. On `created`, [EntityContainer.replacePendingId()](../../../../frontend_svelte/src/lib/entityContainer.svelte.ts) moves the draft, its selections, and its pending access policies to the server identifier. The following `transferred` event on a `request-access-data=true` connection replaces those policies with the complete server list, including the creator's `own` policy.
+Pending access policies and hierarchies chosen before creation are stored in the entity container under the `new_*` identifier and submitted with the draft as `access_policies` and `hierarchies`. In a pending hierarchy, the draft's `new_*` identifier marks its end: the draft is either the child of an existing parent or the parent of an existing child. The backend rejects submitted hierarchies that do not connect the draft. After creating the entity and its access policies, the backend replaces the `new_*` identifier with the server identifier and creates each hierarchy through the hierarchy CRUD, with the same authorization checks as the `link` event: links to children first in their submitted `order`, then links to parents. A hierarchy repeating the submitted `parent_id` is skipped, since that link already exists. The backend then emits `created`, followed by a `linked` status for every new link, as `link` does.
 
-TBD: Pending hierarchies submitted as `hierarchies` are not yet created by the backend; only the submitted `parent_id` creates a link. `replacePendingId()` therefore discards pending hierarchies instead of moving them. Move them to the server identifier as well once the backend creates submitted hierarchies.
+On `created`, [EntityContainer.replacePendingId()](../../../../frontend_svelte/src/lib/entityContainer.svelte.ts) moves the draft, its selections, its pending access policies, and its pending hierarchies to the server identifier. The following `transferred` event on a `request-access-data=true` connection replaces those policies with the complete server list, including the creator's `own` policy; the `linked` statuses update the moved hierarchies in place.
+
+Files are uploaded over REST, which carries only `parent-id`. [AddEntityCard](../../../../frontend_svelte/src/components/AddEntityCard.svelte) therefore applies the pending shares and links of a new File after its upload, through `share` and `link`.
 
 ## REST snapshots
 

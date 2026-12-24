@@ -16,15 +16,15 @@
 
 Only types that can be a parent or a child of the current type are offered. `resourceRelations` mirrors `ResourceHierarchy.relations` in the backend and must stay aligned with it. Without explicit `true`, the dialog opens no connections of its own, to avoid loading data the page did not ask for.
 
-`ActionButtons` shows it in the modal behind its Connect button, so every list of stored entities with `ActionButtons` (Presentations, Texts, Numbers, Files, Questions) offers it. The dialog is mounted only while the modal is open, so its own connections close with the modal. `ActionButtons` passes its optional `related` property through; without it, every type related to the entity's type is set to `true`.
+`ActionButtons` shows it in the modal behind its Connect button, so every list of stored entities with `ActionButtons` (Presentations, Texts, Numbers, Files, Questions) offers it. The dialog is mounted only while the modal is open, so its own connections close with the modal. `ActionButtons` passes its optional `related` property through; without it, every type related to the entity's type is set to `true` (`ownConnectionsFor`).
 
-The File setup form ([`FileForm`](../../../frontend_svelte/src/routes/%28layout%29/file/%28protected%29/setup/FileForm.svelte)) shows it in its Connections section for users who may link. The [components playground](../../../frontend_svelte/src/routes/%28layout%29/playground/components/+page.svelte) shows it with offline demo data from [`connectDialogFixtures.ts`](../../../frontend_svelte/src/routes/%28layout%29/playground/components/connectDialogFixtures.ts) in the development section.
+The setup forms of Presentations, Texts, Numbers and Files ([`PresentationForm`](../../../frontend_svelte/src/routes/%28layout%29/presentation/%28protected%29/setup/PresentationForm.svelte), [`TextForm`](../../../frontend_svelte/src/routes/%28layout%29/text/%28protected%29/setup/TextForm.svelte), [`NumberForm`](../../../frontend_svelte/src/routes/%28layout%29/number/%28protected%29/setup/NumberForm.svelte), [`FileForm`](../../../frontend_svelte/src/routes/%28layout%29/file/%28protected%29/setup/FileForm.svelte)) show it in their Connections section, both when adding and when editing. `canConnect` decides whether the section appears: for new entities always, for stored ones with own, write or connect access. `ownConnectionsFor(type)` sets `true` for every type related to `type`; the forms and `ActionButtons` use it. The [components playground](../../../frontend_svelte/src/routes/%28layout%29/playground/components/+page.svelte) shows it with offline demo data from [`connectDialogFixtures.ts`](../../../frontend_svelte/src/routes/%28layout%29/playground/components/connectDialogFixtures.ts) in the development section.
 
 ## Layout
 
 Three horizontal carousels are stacked vertically:
 
-1. **Parents:** connected parents first, in the order they were connected, then all other possible parents.
+1. **Parents:** connected parents first, oldest first by their creation date, or by their last modification date without one; parents without dates follow in the order their links arrived. Then all other possible parents. Parent links have no order of their own.
 2. **Middle:** the current entity. When a connected parent is in the middle of the parents row, this row shows all children of that parent (the siblings of the current entity) in their order, with the current entity among them.
 3. **Children:** connected children first, in their order, then all other possible children.
 
@@ -70,4 +70,10 @@ Every entity carries its links to parents and children: list pages request their
 Instances scoped to a parent (`parentId`) only hold that parent's tree. For those, the passed `socketio` included, the dialog opens its own unscoped instance of the type and disconnects it on close.
 Connecting, disconnecting and changing label or inheritance go through the Socket.IO instance of the child's type (`link`, `unlink`, `changeLink`), with explicit parent and child identifiers. The link statuses reach every instance holding one of the ends, including changes by other users; see the [data-transfer contract](../../architecture/data-transfer/internal/rest-snapshot-incremental-socketio.md).
 
-**TBD:** Re-ordering changes only the local order so far. It will be persisted through `SocketIO.move()` once the backend supports re-ordering children.
+### Pending entities
+
+A `resourceId` with the `new_*` prefix belongs to an entity that is not saved yet. The dialog takes it from the `pendingEntities` of the passed `socketio`. Connecting, disconnecting and changing label or inheritance only change its pending hierarchies in that instance (`addPendingHierarchy`, `removePendingHierarchy`); new children get the next `order`. The hierarchies are created together with the entity; see the [data-transfer contract](../../architecture/data-transfer/internal/rest-snapshot-incremental-socketio.md). In the middle row, a pending entity has no siblings yet.
+
+Presentations, Texts and Numbers send their pending hierarchies with `submit`. Files are uploaded through REST, so `AddEntityCard` sends their pending connections as `link` events after each upload. In a File form, the Connections section sets the connections common to all new files. The Connect button of a single new file in the file list opens the dialog for that file; its connections add to the common ones.
+
+**TBD:** Re-ordering changes only the local order so far; persist it through `SocketIO.move()`.

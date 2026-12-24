@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { Action } from '$lib/accessHandler';
 	import type { SocketIO } from '$lib/socketio.svelte';
 	import type { AnyEntityExtended, Hierarchy } from '$lib/types';
 
@@ -45,6 +46,21 @@
 
 	export const parentTypesOf = (type: ConnectableType): ConnectableType[] =>
 		connectableTypes.filter((parentType) => resourceRelations[parentType].includes(type));
+
+	/** New entities connect through pending hierarchies, existing ones need own, write or connect access. */
+	export const canConnect = (socketio: SocketIO, id: string) =>
+		id.startsWith('new_') ||
+		socketio.accessRights[id] === Action.OWN ||
+		socketio.accessRights[id] === Action.WRITE ||
+		socketio.accessRights[id] === Action.CONNECT;
+
+	/** Own connections (`true`) for every type that can be a parent or a child of `type`. */
+	export const ownConnectionsFor = (type?: ConnectableType): RelatedConnections =>
+		type
+			? Object.fromEntries(
+					[...parentTypesOf(type), ...resourceRelations[type]].map((related) => [related, true])
+				)
+			: {};
 
 	type Row = 'parents' | 'middle' | 'children';
 
@@ -114,6 +130,11 @@
 		return { ownType, sockets, ownedSockets };
 	});
 	const allSockets = Object.values(sockets).filter((socket) => socket !== undefined);
+	// A pending entity and its pending links live only in the passed connection until it is submitted:
+	const pending = $derived(resourceId.startsWith('new_'));
+	const linkSockets = untrack(() =>
+		allSockets.includes(socketio) ? allSockets : [...allSockets, socketio]
+	);
 
 	onDestroy(() => {
 		for (const socket of ownedSockets) socket.client.disconnect();
@@ -175,7 +196,7 @@
 
 	const links = $derived.by(() => {
 		const unique = new Map<string, Hierarchy>();
-		for (const socket of allSockets)
+		for (const socket of linkSockets)
 			for (const hierarchies of Object.values(socket.hierarchies))
 				for (const link of hierarchies ?? [])
 					if (!unique.has(linkKey(link))) unique.set(linkKey(link), link);
@@ -192,14 +213,27 @@
 	const byOrder = (first: Hierarchy, second: Hierarchy) =>
 		(first.order ?? Infinity) - (second.order ?? Infinity);
 
-	// Parent links have no order - new connections to parents are appended in arrival order:
+	// Parent links have no order - parents sort by their creation (or last modification) date,
+	// parents without dates follow in arrival order:
 	const arrivalRanks = new Map<string, number>();
 	const arrivalRank = (link: Hierarchy) => {
 		if (!arrivalRanks.has(linkKey(link))) arrivalRanks.set(linkKey(link), arrivalRanks.size);
 		return arrivalRanks.get(linkKey(link))!;
 	};
+	const dateOf = ({ entity }: Item) => {
+		const date = entity.creation_date ?? entity.last_modified_date;
+		const time = date ? new Date(date).getTime() : NaN;
+		return Number.isNaN(time) ? Infinity : time;
+	};
+	const byParentDate = (first: Item & { link: Hierarchy }, second: Item & { link: Hierarchy }) =>
+		dateOf(first) - dateOf(second) || arrivalRank(first.link) - arrivalRank(second.link);
 
-	const current = $derived(entityOf(resourceId, ownType ? [ownType] : []));
+	const current: Item | undefined = $derived.by(() => {
+		if (!ownType) return;
+		if (!pending) return entityOf(resourceId, [ownType]);
+		const entity = socketio.pendingEntities.find((candidate) => candidate.id === resourceId);
+		return entity && { id: resourceId, type: ownType, entity };
+	});
 
 	const childrenOf = (parentId: string, types: ConnectableType[]): Item[] =>
 		links
@@ -216,12 +250,12 @@
 	const connectedParents = $derived(
 		links
 			.filter((link) => link.child_id === resourceId)
-			.sort((first, second) => arrivalRank(first) - arrivalRank(second))
 			.map((link) => {
 				const item = entityOf(link.parent_id, parentTypes);
 				return item && { ...item, link };
 			})
 			.filter((item) => item !== undefined)
+			.sort(byParentDate)
 	);
 
 	const potentialOf = (row: OuterRow, types: ConnectableType[], excluded: Set<string>): Item[] =>
@@ -670,7 +704,7 @@
 
 	// Updates all local copies of a link, as every socket holding one of both ends stores it:
 	const updateLink = (link: Hierarchy, changes: Partial<Hierarchy>) => {
-		for (const socket of allSockets)
+		for (const socket of linkSockets)
 			for (const hierarchies of Object.values(socket.hierarchies))
 				for (const candidate of hierarchies ?? [])
 					if (linkKey(candidate) === linkKey(link)) Object.assign(candidate, changes);
@@ -685,17 +719,30 @@
 				? [resourceId, item.id, socketOf(ownType)]
 				: [item.id, resourceId, socketOf(item.type)];
 		if (item.link) {
-			socket.unlink(childId, parentId);
+			if (pending) socketio.removePendingHierarchy(resourceId, parentId, childId);
+			else socket.unlink(childId, parentId);
 			if (openLinkKey === linkKey(item.link)) openLinkKey = undefined;
 		} else {
-			socket.link(childId, parentId, false);
+			if (pending) {
+				// New children go to the end, like the backend appends them:
+				const order =
+					row === 'children'
+						? Math.max(0, ...connectedChildren.map((child) => child.link?.order ?? 0)) + 1
+						: undefined;
+				socketio.addPendingHierarchy(resourceId, {
+					parent_id: parentId,
+					child_id: childId,
+					inherit: false,
+					...(order !== undefined ? { order } : {})
+				});
+			} else socket.link(childId, parentId, false);
 			pendingFocus = { row, id: item.id };
 		}
 	};
 
 	const changeLink = (line: Line, changes: Pick<Hierarchy, 'inherit' | 'label'>) => {
 		updateLink(line.link, changes);
-		line.socket.changeLink(line.link.child_id, line.link.parent_id, changes);
+		if (!pending) line.socket.changeLink(line.link.child_id, line.link.parent_id, changes);
 	};
 
 	// A lifted tile is re-ordered among the connected tiles of its row:

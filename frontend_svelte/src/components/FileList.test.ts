@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 import { Action, IdentityType } from '$lib/accessHandler';
 import { EntityContainer } from '$lib/entityContainer.svelte';
+import type { SocketIO } from '$lib/socketio.svelte';
 import { StagedFiles } from '$lib/stagedFiles.svelte';
 import type { FileExtended } from '$lib/types';
 
@@ -239,4 +240,32 @@ test('connects each of several new files on its own', async () => {
 		'data-overlay',
 		`#${connect.id}`
 	);
+});
+
+test('mounts the connection dialog of a new file only while its modal is open', async () => {
+	vi.stubGlobal(
+		'ResizeObserver',
+		class {
+			observe() {}
+			disconnect() {}
+		}
+	);
+	const container = new EntityContainer<FileExtended>();
+	const socketio = Object.assign(container, {
+		namespace: '/file'
+	}) as unknown as SocketIO<FileExtended>;
+	const staged = new StagedFiles(container);
+	staged.files = [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')];
+	render(FileList, { staged, connectable: true, socketio, related: {} });
+	const connect = screen.getByRole('dialog', { hidden: true, name: /^Connect/ });
+	expect(within(connect).queryByRole('listitem')).toBeNull();
+
+	await fireEvent.click(actionsFor('b.txt').getByRole('button', { name: 'Connect' }));
+	expect(within(connect).getByRole('listitem', { hidden: true })).toHaveAttribute(
+		'data-id',
+		staged.items[1].id
+	);
+
+	await fireEvent(connect, new CustomEvent('close.overlay'));
+	expect(within(connect).queryByRole('listitem', { hidden: true })).toBeNull();
 });
