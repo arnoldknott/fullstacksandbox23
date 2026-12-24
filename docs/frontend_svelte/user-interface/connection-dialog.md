@@ -67,6 +67,7 @@ While a tile is lifted, it follows the pointer and keeps its connection line. A 
 ## Persistence
 
 Every entity carries its links to parents and children: list pages request their snapshots with `include=hierarchies`, and own connections (`true`) read with `request-access-data`, which delivers both directions on unscoped connections. The dialog merges the links of all instances and removes duplicates.
-Connecting, disconnecting and changing label or inheritance go through the Socket.IO instance of the child's type (`link`, `unlink`, `changeLink`). Afterwards the dialog re-reads both ends of the relationship, so every instance holding one of them receives the changed hierarchy.
+Instances scoped to a parent (`parentId`) only hold that parent's tree. For those, the passed `socketio` included, the dialog opens its own unscoped instance of the type and disconnects it on close.
+Connecting, disconnecting and changing label or inheritance go through the Socket.IO instance of the child's type (`link`, `unlink`, `changeLink`), with explicit parent and child identifiers. The link statuses reach every instance holding one of the ends, including changes by other users; see the [data-transfer contract](../../architecture/data-transfer/internal/rest-snapshot-incremental-socketio.md).
 
 **TBD:** Re-ordering changes only the local order so far. It will be persisted through `SocketIO.move()` once the backend supports re-ordering children.

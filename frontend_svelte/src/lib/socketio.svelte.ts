@@ -48,7 +48,14 @@ export type SocketioStatus =
 			order?: number;
 			ancestor_id?: string;
 	  }
-	| { success: 'link-updated'; id: string; parent_id: string; ancestor_id?: string }
+	| {
+			success: 'link-updated';
+			id: string;
+			parent_id: string;
+			inherit?: boolean;
+			order?: number;
+			ancestor_id?: string;
+	  }
 	| { success: 'moved'; id: string }
 	| { success: 'unlinked'; id: string; parent_id: string; ancestor_id?: string }
 	| { error: 'access'; code: 'authentication-expired' | 'authorization-failed' }
@@ -303,6 +310,35 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 		return Boolean(
 			this.parentId && (status.parent_id === this.parentId || status.ancestor_id === this.parentId)
 		);
+	}
+
+	/**
+	 * Unscoped connections hold entities on both ends of a relationship. The status lacks the label,
+	 * so the edge is patched locally and the held ends are re-read for the full relationship.
+	 */
+	private applyUnscopedLinkStatus(
+		status: Extract<SocketioStatus, { success: 'linked' | 'link-updated' | 'unlinked' }>
+	): void {
+		const isEdge = (hierarchy: Hierarchy) =>
+			hierarchy.parent_id === status.parent_id && hierarchy.child_id === status.id;
+		for (const id of [status.id, status.parent_id].filter(
+			(id, index, ids) => ids.indexOf(id) === index
+		)) {
+			if (!this.entities.some((entity) => entity.id === id)) continue;
+			const hierarchies = this.hierarchies[id] ?? [];
+			if (status.success === 'unlinked') {
+				this.hierarchies[id] = hierarchies.filter((hierarchy) => !isEdge(hierarchy));
+				continue;
+			}
+			const existing = hierarchies.find(isEdge);
+			const edge: Hierarchy = { ...existing, parent_id: status.parent_id, child_id: status.id };
+			if (status.inherit !== undefined) edge.inherit = status.inherit;
+			if (status.order !== undefined) edge.order = status.order;
+			this.hierarchies[id] = existing
+				? hierarchies.map((hierarchy) => (isEdge(hierarchy) ? edge : hierarchy))
+				: [...hierarchies, edge];
+			this.client.emit('read', id);
+		}
 	}
 
 	private reportSubscriptionError(error: string): void {
@@ -568,6 +604,13 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 				} else {
 					this.client.emit('read', status.id);
 				}
+			} else if (
+				!this.parentId &&
+				(status.success === 'linked' ||
+					status.success === 'link-updated' ||
+					status.success === 'unlinked')
+			) {
+				this.applyUnscopedLinkStatus(status);
 			} else if (status.success === 'linked') {
 				if (this.isInCurrentAncestorScope(status)) {
 					const hierarchies = this.hierarchies[status.id] ?? [];

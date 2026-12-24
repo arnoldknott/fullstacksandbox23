@@ -67,7 +67,7 @@
 	import { page } from '$app/state';
 	import ActionButton from '$components/ActionButton.svelte';
 	import CategoryBadge from '$components/CategoryBadge.svelte';
-	import { SocketIO as SocketIOClass, type SocketioStatus } from '$lib/socketio.svelte';
+	import { SocketIO as SocketIOClass } from '$lib/socketio.svelte';
 	import { initTooltip } from '$lib/userInterface';
 
 	let {
@@ -87,44 +87,35 @@
 		const ownType = typeOfNamespace(socketio.namespace);
 		const sockets: Partial<Record<ConnectableType, SocketIO>> = {};
 		const ownedSockets: SocketIO[] = [];
+		// Connections scoped to a parent only hold that parent's tree - candidates need all entities of the type:
+		const connect = (type: ConnectableType, connection: SocketIO | true) => {
+			if (connection !== true && !connection.parentId) {
+				sockets[type] = connection;
+				return;
+			}
+			const socket = new SocketIOClass({
+				namespace: `/${type}`,
+				sessionId: page.data.session?.sessionId,
+				queryParams: { 'request-access-data': true }
+			});
+			sockets[type] = socket;
+			ownedSockets.push(socket);
+		};
 		if (ownType) {
-			sockets[ownType] = socketio;
+			connect(ownType, socketio);
 			const relatedTypes = new Set([...parentTypesOf(ownType), ...resourceRelations[ownType]]);
 			for (const [type, connection] of Object.entries(related) as [
 				ConnectableType,
 				SocketIO | true
 			][]) {
-				if (!relatedTypes.has(type) || type === ownType) continue;
-				if (connection === true) {
-					const socket = new SocketIOClass({
-						namespace: `/${type}`,
-						sessionId: page.data.session?.sessionId,
-						queryParams: { 'request-access-data': true }
-					});
-					sockets[type] = socket;
-					ownedSockets.push(socket);
-				} else {
-					sockets[type] = connection;
-				}
+				if (relatedTypes.has(type) && type !== ownType) connect(type, connection);
 			}
 		}
 		return { ownType, sockets, ownedSockets };
 	});
 	const allSockets = Object.values(sockets).filter((socket) => socket !== undefined);
 
-	// Unscoped connections ignore link statuses - re-read both ends to receive the changed hierarchies:
-	const refreshLinks = (status: SocketioStatus) => {
-		if (!('success' in status)) return;
-		if (!['linked', 'unlinked', 'link-updated'].includes(status.success)) return;
-		const ids = [status.id, 'parent_id' in status ? status.parent_id : undefined];
-		for (const socket of allSockets)
-			for (const id of ids)
-				if (id && socket.entities.some((entity) => entity.id === id))
-					socket.client.emit('read', id);
-	};
-	for (const socket of allSockets) socket.client?.on('status', refreshLinks);
 	onDestroy(() => {
-		for (const socket of allSockets) socket.client?.off('status', refreshLinks);
 		for (const socket of ownedSockets) socket.client.disconnect();
 	});
 

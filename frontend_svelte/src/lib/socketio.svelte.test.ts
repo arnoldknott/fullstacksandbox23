@@ -1342,6 +1342,67 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
+	test('unscoped connection patches held ends of linked, link-updated and unlinked relationships', async () => {
+		const handler = await SocketioClientHandler.create<DemoResource>({
+			namespace: '/demo-resource'
+		});
+		try {
+			const client = handler.socketioClient;
+			client.entities = [
+				{ id: 'child-1', name: 'Child' } as DemoResource,
+				{ id: 'parent-1', name: 'Parent' } as DemoResource
+			];
+			client.hierarchies = {
+				'child-1': [{ child_id: 'child-1', parent_id: 'parent-1', inherit: false, label: 'kept' }]
+			};
+			const emitSpy = vi.spyOn(client.client, 'emit').mockImplementation(() => client.client);
+
+			client.handleStatus({
+				success: 'link-updated',
+				id: 'child-1',
+				parent_id: 'parent-1',
+				inherit: true,
+				order: 3
+			});
+			const updated = { child_id: 'child-1', parent_id: 'parent-1', inherit: true, order: 3 };
+			expect(client.hierarchies['child-1']).toEqual([{ ...updated, label: 'kept' }]);
+			expect(client.hierarchies['parent-1']).toEqual([updated]);
+			expect(emitSpy).toHaveBeenCalledWith('read', 'child-1');
+			expect(emitSpy).toHaveBeenCalledWith('read', 'parent-1');
+
+			client.handleStatus({ success: 'unlinked', id: 'child-1', parent_id: 'parent-1' });
+			expect(client.hierarchies['child-1']).toEqual([]);
+			expect(client.hierarchies['parent-1']).toEqual([]);
+			expect(client.entities.map((entity) => entity.id)).toEqual(['child-1', 'parent-1']);
+
+			emitSpy.mockClear();
+			client.handleStatus({
+				success: 'linked',
+				id: 'child-1',
+				parent_id: 'other-parent',
+				inherit: true
+			});
+			expect(client.hierarchies['child-1']).toEqual([
+				{ child_id: 'child-1', parent_id: 'other-parent', inherit: true }
+			]);
+			expect(client.hierarchies['other-parent']).toBeUndefined();
+			expect(emitSpy).toHaveBeenCalledTimes(1);
+			expect(emitSpy).toHaveBeenCalledWith('read', 'child-1');
+
+			emitSpy.mockClear();
+			client.handleStatus({
+				success: 'linked',
+				id: 'unknown-child',
+				parent_id: 'unknown-parent',
+				inherit: true
+			});
+			expect(client.hierarchies['unknown-child']).toBeUndefined();
+			expect(emitSpy).not.toHaveBeenCalled();
+		} finally {
+			handler.disconnect();
+		}
+	});
+
 	test('removes a descendant from this view when its last ancestor path is unlinked', async () => {
 		testSocketio.entities = [{ id: 'child-1', name: 'Child' } as DemoResource];
 		testSocketio.hierarchies = {
