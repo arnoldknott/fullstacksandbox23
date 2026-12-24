@@ -46,6 +46,26 @@ as writes for affected Presentation, Text, Link, and Number identifiers.
 Replay uses those entries to read the current authorized state for the
 namespace; it does not resend the original relationship events.
 
+### Reordering resource children
+
+Call `SocketIO.move(childId, position, parentId?, otherChildId?)` to reorder a
+resource child within one parent. The client defaults `parentId` to its
+connection's parent and sends `move` with `child_id`, `parent_id`, `position`,
+and, when supplied, `other_child_id`. `before` and `after` require a sibling
+identifier; `start` and `end` use the full sibling order. This does not move a
+child between parents and is not supported for identity hierarchies.
+
+The event uses the `submit:update` guard and the same reorder operation as
+`POST /api/v1/access/hierarchy/{parent_id}/move/{child_id}/{position}`. That
+operation requires connect access to the parent and write access to the child
+and any supplied anchor. An already satisfied move succeeds without changing
+order. Every reorder status is `success: "moved"` with only one resource `id`.
+The sender always receives it for the moved child. If order changes, each
+affected resource room (the parent and children whose order changed) receives
+it for its own resource. The client re-reads that resource to refresh
+authorized relationship data instead of applying a local reorder or receiving
+parent or sibling identifiers.
+
 Excluded reads are authentication/session data (including `/user/me`), access-policy/right/log/hierarchy helpers, health checks, files, categories, tags, and the legacy public-resource implementation, whose mutations do not populate the replay log. Category/tag-filtered demo-resource reads are also excluded because replay does not reproduce those collection filters. Text, Link, and Number collection reads can expose a cursor when filtered by `label`, but replay does not reproduce that filter. Adding a header to an unsupported scope would not make its handoff replayable.
 
 The server-side `backendAPI.getEntity<T>()` helper returns `{ entity, cursor }`; it and `getSnapshot<T>()` reject missing or malformed cursors. Cursors are replay positions, not response versions or cache validators.

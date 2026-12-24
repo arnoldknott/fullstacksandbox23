@@ -10,7 +10,8 @@
 		disabled = false,
 		name = '',
 		alwaysEditing = false,
-		placeholder
+		placeholder,
+		size = 'large'
 	}: {
 		category?: string | null;
 		inherited?: string | null;
@@ -19,7 +20,14 @@
 		// Shows the input permanently and writes every keystroke to `category`:
 		alwaysEditing?: boolean;
 		placeholder?: string;
+		size?: 'small' | 'medium' | 'large';
 	} = $props();
+
+	const sizes = {
+		small: { badge: 'badge-sm', icon: 'size-3' },
+		medium: { badge: 'badge-md', icon: 'size-3.5' },
+		large: { badge: 'badge-lg', icon: 'size-4' }
+	};
 
 	let editing = $state(false);
 	let draft = $state('');
@@ -52,11 +60,11 @@
 {#snippet editor(value: string, hint: string)}
 	{@const draftInvalid = value !== '' && !isKebabCase(value)}
 	<label
-		class="badge label badge-outline badge-lg rounded-full shadow-inner {draftInvalid
+		class="badge label badge-outline {sizes[size].badge} rounded-full shadow-inner {draftInvalid
 			? 'badge-error'
 			: 'badge-secondary-container'}"
 	>
-		<Icon icon="tabler:cube" class="size-4 shrink-0" />
+		<Icon icon="tabler:cube" class="{sizes[size].icon} shrink-0" />
 		{#if alwaysEditing}
 			<input
 				class="min-w-0 border-0 bg-transparent p-0 text-inherit outline-none focus:ring-0"
@@ -99,7 +107,8 @@
 {:else}
 	<button
 		type="button"
-		class="badge label badge-lg shadow-outline rounded-full shadow-inner {invalid
+		class="badge label {sizes[size]
+			.badge} shadow-outline max-w-full rounded-full shadow-inner {invalid
 			? 'badge-error'
 			: effective
 				? 'badge-secondary-container'
@@ -109,7 +118,10 @@
 		{disabled}
 		onclick={startEditing}
 	>
-		<Icon icon={effective ? 'tabler:cube' : 'tabler:cube-plus'} class="size-4" />
-		<span class:italic={!effective}>{text}</span>
+		<Icon
+			icon={effective ? 'tabler:cube' : 'tabler:cube-plus'}
+			class="{sizes[size].icon} shrink-0"
+		/>
+		<span class="min-w-0 truncate" class:italic={!effective}>{text}</span>
 	</button>
 {/if}

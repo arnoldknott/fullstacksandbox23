@@ -206,7 +206,7 @@ link or a link update under a parent trigger an authorized re-read of the child
 to refresh its label. REST relationship updates do not emit a Socket.IO status;
 a reload or subsequent read refreshes the display. How forms, badges and tables
 present categories and labels is described in the
-[data user interface](../../frontend_svelte/data-user-interface.md).
+[data user interface](../../frontend_svelte/user-interface/data-user-interface.md).
 
 **TBD:** Replace `DemoResource` with `Text` in the long run. At that point,
 convert existing demo resource language values such as `en-US`, `da-DK`, and
@@ -232,7 +232,7 @@ Socket.IO carries File metadata and hierarchy notifications, never file bytes.
 The frontend creates one File per staged file through the SvelteKit
 `/api/files` proxy and replaces stored content through
 `PUT /api/files/[id]/content`; the File pages are described in the
-[data user interface](../../frontend_svelte/data-user-interface.md).
+[data user interface](../../frontend_svelte/user-interface/data-user-interface.md).
 Anonymous REST creation
 requires `public=true`; an omitted `public-action` grants public `read` for
 Text, Number, and Link. Socket.IO submissions require a public access policy;

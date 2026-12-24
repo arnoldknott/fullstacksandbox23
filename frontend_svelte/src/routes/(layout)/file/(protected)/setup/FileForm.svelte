@@ -112,7 +112,11 @@
 		</FormElement>
 		{#if canLink}
 			<FormElement title={staged.single ? 'Connections' : 'Common Connections'}>
-				<ConnectDialog />
+				<ConnectDialog
+					{socketio}
+					resourceId={file.id}
+					related={{ text: true, number: true, link: true, presentation: true }}
+				/>
 			</FormElement>
 		{/if}
 		{#if canShare}

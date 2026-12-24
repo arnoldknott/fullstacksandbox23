@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import ClassVar, List, Optional
+from typing import ClassVar, List, Literal, Optional
 
 from pydantic import BaseModel, model_validator
 from sqlalchemy import Index, UniqueConstraint, text
@@ -305,6 +305,13 @@ class ResourceHierarchyUpdate(BaseHierarchyUpdate):
     """Update model for resource hierarchy"""
 
     pass
+
+
+class ResourceHierarchyMove(BaseModel):
+    parent_id: uuid.UUID
+    child_id: uuid.UUID
+    position: Literal["before", "after", "start", "end"]
+    other_child_id: uuid.UUID | None = None
 
 
 class IdentityHierarchy(BaseHierarchyCreate, BaseHierarchy, table=True):

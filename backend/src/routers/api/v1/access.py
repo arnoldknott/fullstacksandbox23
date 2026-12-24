@@ -644,16 +644,11 @@ async def post_reorder_children(
     token_payload=Depends(get_http_access_token_payload),
     guards: GuardTypes = Depends(access_write_guards),
 ):
-    """Within a parent resource moves one child before another child."""
+    """Reorder a child within its parent resource."""
     logger.info("POST reorder children view calls reorder_children CRUD")
     current_user = await check_token_against_guards(token_payload, guards)
     if current_user is None:
         raise HTTPException(status_code=401, detail="Authentication required.")
-    if position not in ["start", "end"]:
-        if not other_child_id:
-            raise HTTPException(status_code=400, detail="Bad request.")
-        elif position not in ["before", "after"]:
-            raise HTTPException(status_code=400, detail="Bad request.")
     async for hierarchy_CRUD in choose_hierarchy_CRUD([parent_id, child_id]):
         if isinstance(hierarchy_CRUD, ResourceHierarchyCRUD):
             await hierarchy_CRUD.reorder_children(

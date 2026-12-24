@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
+	import type { Attachment } from 'svelte/attachments';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -8,6 +9,12 @@
 	import { initDropdown, initOverlay } from '$lib/userInterface';
 
 	import ActionButton, { type ActionKind, positionOf } from './ActionButton.svelte';
+	import ConnectDialog, {
+		parentTypesOf,
+		type RelatedConnections,
+		resourceRelations,
+		typeOfNamespace
+	} from './ConnectDialog.svelte';
 	import ShareItem from './ShareItem.svelte';
 
 	let {
@@ -15,14 +22,26 @@
 		accessRight,
 		socketio,
 		entityType,
-		actions = [Action.OWN, Action.WRITE, Action.CONNECT, Action.READ, undefined]
+		actions = [Action.OWN, Action.WRITE, Action.CONNECT, Action.READ, undefined],
+		related
 	}: {
 		resourceId: string;
 		accessRight: Action | undefined;
 		socketio: SocketIO;
 		entityType?: 'presentation' | 'text' | 'number' | 'question' | 'file';
 		actions?: (Action | undefined)[];
+		// Defaults to own connections for all related types - opened only while the connect dialog is open:
+		related?: RelatedConnections;
 	} = $props();
+
+	let connectRelated: RelatedConnections = $derived.by(() => {
+		if (related) return related;
+		const type = typeOfNamespace(socketio.namespace);
+		if (!type) return {};
+		return Object.fromEntries(
+			[...parentTypesOf(type), ...resourceRelations[type]].map((relatedType) => [relatedType, true])
+		);
+	});
 
 	// Order of this array is the rendering order of the buttons
 	let kinds: ActionKind[] = $derived([
@@ -39,6 +58,19 @@
 	let connectModalId = $derived(`connect-modal-${resourceId}`);
 
 	let actionButtonShareMenu: HTMLElement | null = $state(null);
+
+	// The dialog is mounted only while the modal is open, so its own connections close with the modal:
+	let connectOpen = $state(false);
+	const trackConnectModal: Attachment<HTMLElement> = (modal) => {
+		const open = () => (connectOpen = true);
+		const close = () => (connectOpen = false);
+		modal.addEventListener('open.overlay', open);
+		modal.addEventListener('close.overlay', close);
+		return () => {
+			modal.removeEventListener('open.overlay', open);
+			modal.removeEventListener('close.overlay', close);
+		};
+	};
 </script>
 
 <div class="join inline-flex flex-row">
@@ -128,8 +160,9 @@
 		role="dialog"
 		tabindex="-1"
 		{@attach initOverlay}
+		{@attach trackConnectModal}
 	>
-		<div class="modal-dialog overlay-open:opacity-100">
+		<div class="modal-dialog modal-dialog-xl overlay-open:opacity-100">
 			<div class="modal-content bg-base-300 shadow-outline shadow">
 				<div class="modal-header">
 					<h3 class="modal-title">Connect</h3>
@@ -142,7 +175,11 @@
 						<Icon icon="tabler:x" class="size-4" />
 					</button>
 				</div>
-				<div class="modal-body"></div>
+				<div class="modal-body">
+					{#if connectOpen}
+						<ConnectDialog {socketio} {resourceId} related={connectRelated} />
+					{/if}
+				</div>
 				<div class="modal-footer">
 					<button
 						type="button"
