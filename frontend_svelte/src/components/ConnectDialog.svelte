@@ -655,7 +655,7 @@
 
 	const tileName = (entity: AnyEntityExtended): string => {
 		const record = entity as unknown as Record<string, unknown>;
-		for (const field of ['name', 'question', 'content', 'url', 'source', 'value']) {
+		for (const field of ['name', 'question', 'content', 'url', 'path', 'value']) {
 			const value = record[field];
 			if (value !== undefined && value !== null && String(value).trim() !== '')
 				return String(value)
