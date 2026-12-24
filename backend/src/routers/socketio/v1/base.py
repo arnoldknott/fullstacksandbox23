@@ -609,6 +609,7 @@ class BaseNamespace(
                 "id": str(edge.child_id),
                 "parent_id": str(edge.parent_id),
                 "inherit": edge.inherit,
+                "label": edge.label,
             }
             if isinstance(edge, ResourceHierarchyRead):
                 status["order"] = edge.order
@@ -1451,6 +1452,7 @@ class BaseNamespace(
                                     "id": str(database_object.id),
                                     "parent_id": str(parent_id),
                                     "inherit": inherit,
+                                    "label": data.get("label"),
                                 }
                                 if crud.model.__name__ in ResourceType.list():
                                     hierarchy = await hierarchy_crud.read(
@@ -1704,6 +1706,7 @@ class BaseNamespace(
                 "id": str(hierarchy_obj.child_id),
                 "parent_id": str(hierarchy_obj.parent_id),
                 "inherit": hierarchy_obj.inherit,
+                "label": hierarchy_obj.label,
             }
             if crud.model.__name__ in ResourceType.list():
                 hierarchy_obj = ResourceHierarchyRead.model_validate(hierarchy_obj)
@@ -1758,7 +1761,7 @@ class BaseNamespace(
             status = {
                 "success": "link-updated",
                 "id": str(child_id),
-                **edge.model_dump(mode="json", exclude={"label"}),
+                **edge.model_dump(mode="json"),
             }
             await self._emit_relationship_status(
                 sid,

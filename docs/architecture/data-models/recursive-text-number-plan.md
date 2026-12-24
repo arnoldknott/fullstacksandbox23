@@ -452,7 +452,8 @@ Run tests inside the dedicated test environment using existing tooling. Cover:
   relationships;
 - endpoint lookup by parent and label, requiring a parent for label filtering;
   correct parent-scoped labels in extended reads without disclosing inaccessible
-  bindings, and no labels in ordinary entity reads or notifications;
+  bindings, no labels in ordinary entity reads, and labels in `linked` and
+  `link-updated` notifications;
 - optional categories on both resource types, validation of allowed characters,
   repeated categories among siblings, and category updates through the existing
   access-controlled interfaces;

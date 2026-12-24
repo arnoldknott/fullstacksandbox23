@@ -89,7 +89,7 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
     assert created["submitted_id"] == "new_draft"
     child_id = created["id"]
     linked = [status for status in statuses if status.get("success") == "linked"]
-    assert linked and all("label" not in status for status in linked)
+    assert linked and all(status["label"] == "answer" for status in linked)
     server.emit.reset_mock()
     await namespace.on_submit(
         "sid",
@@ -108,14 +108,26 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
         "sid",
         {"parent_id": str(other_parent.id), "child_id": child_id, "label": "other"},
     )
-    assert all("label" not in call.args[1] for call in server.emit.await_args_list)
+    linked = [
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[1].get("success") == "linked"
+    ]
+    assert linked and all(status["label"] == "other" for status in linked)
     server.emit.reset_mock()
     async with TextCRUD() as crud:
         cursor = await crud.logging_crud.read_cursor()
     await namespace.on_changelink(
         "sid", {"parent_id": str(parent.id), "child_id": child_id, "label": "renamed"}
     )
-    assert all("label" not in call.args[1] for call in server.emit.await_args_list)
+    updated_links = [
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[1].get("success") == "link-updated"
+    ]
+    assert updated_links and all(
+        status["label"] == "renamed" for status in updated_links
+    )
     await namespace.on_submit("sid", {"payload": {"id": child_id, **updated}})
     async with crud_type() as crud:
         child = await crud.read_by_id(child_id, user)

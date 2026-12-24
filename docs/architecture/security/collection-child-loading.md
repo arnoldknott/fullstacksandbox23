@@ -40,8 +40,8 @@ Ordinary entity reads do not fetch hierarchy metadata. With
 access-filtered `hierarchies` with nullable `label`, alongside `order` for
 resource edges. On parent-scoped connections, incoming metadata is scoped to the
 requested parent; unscoped connections include every readable edge to parents.
-Mutation acknowledgments and cursor replay do not carry labels; consumers can
-refresh bindings with an extended read.
+Labels are public by design and must not contain secrets, so `linked` and
+`link-updated` statuses and cursor replay carry them as well.
 
 The hierarchy relationships themselves are declared by `_build_hierarchy_relationship` in
 [`backend/src/models/base.py`](../../../backend/src/models/base.py) as `viewonly`, `lazy="noload"`

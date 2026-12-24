@@ -45,6 +45,7 @@ export type SocketioStatus =
 			id: string;
 			parent_id: string;
 			inherit: boolean;
+			label: string | null;
 			order?: number;
 			ancestor_id?: string;
 	  }
@@ -52,7 +53,9 @@ export type SocketioStatus =
 			success: 'link-updated';
 			id: string;
 			parent_id: string;
+			child_id?: string;
 			inherit?: boolean;
+			label: string | null;
 			order?: number;
 			ancestor_id?: string;
 	  }
@@ -312,32 +315,45 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 		);
 	}
 
-	/**
-	 * Unscoped connections hold entities on both ends of a relationship. The status lacks the label,
-	 * so the edge is patched locally and the held ends are re-read for the full relationship.
-	 */
+	/** Adds or updates the relationship from a link status in the hierarchies of `id`; returns whether it existed. */
+	private upsertLinkedEdge(
+		id: string,
+		status: Extract<SocketioStatus, { success: 'linked' | 'link-updated' }>
+	): boolean {
+		const isEdge = (hierarchy: Hierarchy) =>
+			hierarchy.parent_id === status.parent_id && hierarchy.child_id === status.id;
+		const hierarchies = this.hierarchies[id] ?? [];
+		const existing = hierarchies.find(isEdge);
+		const edge: Hierarchy = {
+			...existing,
+			parent_id: status.parent_id,
+			child_id: status.id,
+			label: status.label
+		};
+		if (status.inherit !== undefined) edge.inherit = status.inherit;
+		if (status.order !== undefined) edge.order = status.order;
+		this.hierarchies[id] = existing
+			? hierarchies.map((hierarchy) => (isEdge(hierarchy) ? edge : hierarchy))
+			: [...hierarchies, edge];
+		return Boolean(existing);
+	}
+
+	/** Unscoped connections hold entities on both ends of a relationship and patch each held end. */
 	private applyUnscopedLinkStatus(
 		status: Extract<SocketioStatus, { success: 'linked' | 'link-updated' | 'unlinked' }>
 	): void {
-		const isEdge = (hierarchy: Hierarchy) =>
-			hierarchy.parent_id === status.parent_id && hierarchy.child_id === status.id;
 		for (const id of [status.id, status.parent_id].filter(
 			(id, index, ids) => ids.indexOf(id) === index
 		)) {
 			if (!this.entities.some((entity) => entity.id === id)) continue;
-			const hierarchies = this.hierarchies[id] ?? [];
 			if (status.success === 'unlinked') {
-				this.hierarchies[id] = hierarchies.filter((hierarchy) => !isEdge(hierarchy));
-				continue;
+				this.hierarchies[id] = (this.hierarchies[id] ?? []).filter(
+					(hierarchy) =>
+						hierarchy.parent_id !== status.parent_id || hierarchy.child_id !== status.id
+				);
+			} else {
+				this.upsertLinkedEdge(id, status);
 			}
-			const existing = hierarchies.find(isEdge);
-			const edge: Hierarchy = { ...existing, parent_id: status.parent_id, child_id: status.id };
-			if (status.inherit !== undefined) edge.inherit = status.inherit;
-			if (status.order !== undefined) edge.order = status.order;
-			this.hierarchies[id] = existing
-				? hierarchies.map((hierarchy) => (isEdge(hierarchy) ? edge : hierarchy))
-				: [...hierarchies, edge];
-			this.client.emit('read', id);
 		}
 	}
 
@@ -612,33 +628,15 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 			) {
 				this.applyUnscopedLinkStatus(status);
 			} else if (status.success === 'linked') {
-				if (this.isInCurrentAncestorScope(status)) {
-					const hierarchies = this.hierarchies[status.id] ?? [];
-					const existingHierarchyIndex = hierarchies.findIndex(
-						(hierarchy) => hierarchy.parent_id === status.parent_id
-					);
-					if (existingHierarchyIndex > -1) {
-						hierarchies[existingHierarchyIndex] = {
-							...hierarchies[existingHierarchyIndex],
-							child_id: status.id,
-							parent_id: status.parent_id,
-							inherit: status.inherit,
-							order: status.order
-						};
-					} else {
-						hierarchies.push({
-							child_id: status.id,
-							parent_id: status.parent_id,
-							inherit: status.inherit,
-							order: status.order
-						});
-						this.client.emit('read', status.id);
-					}
-					this.hierarchies[status.id] = hierarchies;
-				}
+				// A new relationship can bring the entity into scope - read it then.
+				if (this.isInCurrentAncestorScope(status) && !this.upsertLinkedEdge(status.id, status))
+					this.client.emit('read', status.id);
 			} else if (status.success === 'link-updated') {
-				// Status omits the label; retrieve the changed relationship through an authorized read.
-				if (this.isInCurrentAncestorScope(status)) this.client.emit('read', status.id);
+				const held = this.hierarchies[status.id]?.some(
+					(hierarchy) =>
+						hierarchy.parent_id === status.parent_id && hierarchy.child_id === status.id
+				);
+				if (this.isInCurrentAncestorScope(status) && held) this.upsertLinkedEdge(status.id, status);
 			} else if (status.success === 'moved') {
 				// Re-read through authorization to refresh the changed relationship order.
 				this.client.emit('read', status.id);

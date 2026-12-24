@@ -202,9 +202,9 @@ beside the payload. To attach an existing Link, use the `link` event.
 
 Categories and parent-specific labels must be kebab-case. A label belongs to
 the parent–child relationship and is sent separately from the resource payload;
-it does not become a Text or Number attribute. Socket.IO notifications for a new
-link or a link update under a parent trigger an authorized re-read of the child
-to refresh its label. REST relationship updates do not emit a Socket.IO status;
+it does not become a Text or Number attribute. Labels are public by design and
+must not contain secrets. Socket.IO `linked` and `link-updated` statuses carry
+the label, so clients update held relationships without a re-read. REST relationship updates do not emit a Socket.IO status;
 a reload or subsequent read refreshes the display. How forms, badges and tables
 present categories and labels is described in the
 [data user interface](../../frontend_svelte/user-interface/data-user-interface.md).
