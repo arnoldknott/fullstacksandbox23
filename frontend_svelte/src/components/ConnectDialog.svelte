@@ -763,22 +763,34 @@
 		return (place(gap - 1, center).left + place(gap, center).left) / 2;
 	};
 
-	// TBD: persist the dialog's child reordering via SocketIO.move().
 	const drop = () => {
 		if (lifted && landingGap !== undefined) reorder(lifted.row, lifted.from, landingGap);
+	};
+	// Optimistic: the order changes locally, the `moved` status re-reads the affected entities.
+	const persistMove = (moved: Hierarchy, position: 'before' | 'after', anchor: Hierarchy) => {
+		const { parent_id: parentId, child_id: childId } = moved;
+		// Pending links are created with the entity and carry their order already:
+		if ([parentId, childId, anchor.child_id].some((id) => id.startsWith('new_'))) return;
+		const socket = socketOf(entityOf(childId, connectableTypes)?.type ?? ownType!);
+		socket.move(childId, position, parentId, anchor.child_id);
 	};
 	const reorder = (row: Row, from: number, gap: number) => {
 		const shownLinks = rowItems[row].filter((item) => item.link).map((item) => item.link!);
 		if (gap < 0 || gap > shownLinks.length || gap === from || gap === from + 1) return false;
-		const [moved] = shownLinks.splice(from, 1);
-		shownLinks.splice(gap > from ? gap - 1 : gap, 0, moved);
-		// Children hidden by the type selector keep their place in the full order:
-		const parentId = moved.parent_id;
-		const shownKeys = new Set(shownLinks.map(linkKey));
-		const all = links.filter((link) => link.parent_id === parentId).sort(byOrder);
-		let next = 0;
-		const ordered = all.map((link) => (shownKeys.has(linkKey(link)) ? shownLinks[next++] : link));
+		const moved = shownLinks[from];
+		// Placed next to a shown neighbour, so children hidden by a selector or filter keep their
+		// place relative to the shown ones - and the backend's `move` gives the same full order:
+		const [position, anchor] =
+			gap < shownLinks.length
+				? (['before', shownLinks[gap]] as const)
+				: (['after', shownLinks[shownLinks.length - 1]] as const);
+		const ordered = links
+			.filter((link) => link.parent_id === moved.parent_id && linkKey(link) !== linkKey(moved))
+			.sort(byOrder);
+		const anchorIndex = ordered.findIndex((link) => linkKey(link) === linkKey(anchor));
+		ordered.splice(position === 'before' ? anchorIndex : anchorIndex + 1, 0, moved);
 		ordered.forEach((link, index) => updateLink(link, { order: index + 1 }));
+		persistMove(moved, position, anchor);
 		return true;
 	};
 	const draggable = (row: Row, item?: Item) => row !== 'parents' && item?.link !== undefined;

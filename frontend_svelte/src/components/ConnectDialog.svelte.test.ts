@@ -59,6 +59,69 @@ describe('ConnectDialog', () => {
 		]);
 	});
 
+	test('persists a re-ordered child through move', async () => {
+		const socketio = connection('/text', [{ id: 't-1', content: 'Current' }]);
+		const numbers = connection('/number', [
+			{ id: 'n-1', value: 1 },
+			{ id: 'n-2', value: 2 },
+			{ id: 'n-3', value: 3 }
+		]);
+		const move = vi.fn();
+		Object.assign(numbers, { move });
+		socketio.hierarchies['t-1'] = ['n-1', 'n-2', 'n-3'].map((child_id, index) => ({
+			parent_id: 't-1',
+			child_id,
+			order: index + 1
+		}));
+		render(ConnectDialog, { socketio, resourceId: 't-1', related: { number: numbers } });
+
+		await fireEvent.keyDown(screen.getByRole('button', { name: /^Re-order 1,/ }), {
+			key: 'ArrowRight'
+		});
+		expect(move).toHaveBeenLastCalledWith('n-1', 'before', 't-1', 'n-3');
+		await fireEvent.keyDown(screen.getByRole('button', { name: /^Re-order 1,/ }), {
+			key: 'ArrowRight'
+		});
+		expect(move).toHaveBeenLastCalledWith('n-1', 'after', 't-1', 'n-3');
+		await fireEvent.keyDown(screen.getByRole('button', { name: /^Re-order 3,/ }), {
+			key: 'ArrowLeft'
+		});
+		expect(move).toHaveBeenLastCalledWith('n-3', 'before', 't-1', 'n-2');
+	});
+
+	test('keeps hidden children in place relative to the shown ones when re-ordering', async () => {
+		const socketio = connection('/text', [
+			{ id: 't-1', content: 'Current' },
+			{ id: 't-2', content: 'Hidden' }
+		]);
+		const numbers = connection('/number', [
+			{ id: 'n-1', value: 1 },
+			{ id: 'n-2', value: 2 }
+		]);
+		const move = vi.fn();
+		Object.assign(numbers, { move });
+		socketio.hierarchies['t-1'] = ['n-1', 't-2', 'n-2'].map((child_id, index) => ({
+			parent_id: 't-1',
+			child_id,
+			order: index + 1
+		}));
+		render(ConnectDialog, {
+			socketio,
+			resourceId: 't-1',
+			related: { number: numbers }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Show text children' }));
+
+		await fireEvent.keyDown(screen.getByRole('button', { name: /^Re-order 2,/ }), {
+			key: 'ArrowLeft'
+		});
+		expect(move).toHaveBeenLastCalledWith('n-2', 'before', 't-1', 'n-1');
+		const orderOf = (id: string) =>
+			socketio.hierarchies['t-1']?.find((link) => link.child_id === id)?.order;
+		// Same full order as the backend's `move`: [n-2, n-1, t-2]
+		expect(['n-2', 'n-1', 't-2'].map(orderOf)).toEqual([1, 2, 3]);
+	});
+
 	test('sorts connected parents by creation date, parents without dates last', () => {
 		const socketio = connection('/text', [{ id: 't-1', content: 'Current' }]);
 		const presentations = connection('/presentation', [
