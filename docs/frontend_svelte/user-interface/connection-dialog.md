@@ -28,7 +28,11 @@ Three horizontal carousels are stacked vertically:
 2. **Middle:** the current entity. When a connected parent is in the middle of the parents row, this row shows all children of that parent (the siblings of the current entity) in their order, with the current entity among them.
 3. **Children:** connected children first, in their order, then all other possible children.
 
-On the left, two vertical icon groups select which parent types and which child types are shown. They use the same type icons as the sidebar and appear only when more than one type is possible.
+On the left, each row has its own controls, centred next to it. The vertical button groups follow the look of the view selector in `EntitySection`; a dimmed button is not pressed. Each filter applies only to its own row:
+
+- **Type selector (parents and children):** selects the shown types, with the same type icons as the sidebar. It appears only when more than one type is possible.
+- **Connection selector (parents and children):** shows only connected entities (link icon), all entities (asterisk icon, the default) or only not-connected entities (unlink icon).
+- **Text filter (all three rows):** the filter button opens a field that slides out over the row. Entities match when their name, content, URL or value, their category or their type contains the text, ignoring case. In the middle row, the current entity always stays; only its siblings are filtered. Escape, Enter, or a click outside closes the field; the filter stays active and the button stays pressed, like the selector buttons.
 
 ### Tiles
 
@@ -58,7 +62,7 @@ Escape, moving the focus elsewhere or a click outside closes the pill.
 
 Connected children and the siblings in the middle row carry a medium `reorder` `ActionButton` (`tabler:grip-horizontal`) centred on their bottom edge. Only dragging this handle re-orders; dragging anywhere else scrolls the row.
 
-While a tile is lifted, it follows the pointer and keeps its connection line. A secondary-coloured landing line marks the gap between two tiles where it will land; it is hidden when the drop would not change the order. Holding the tile near either end of the row scrolls the row. With the handle focused, the left and right arrow keys move the tile by one position. Children hidden by the type selector keep their place in the full order.
+While a tile is lifted, it follows the pointer and keeps its connection line. A secondary-coloured landing line marks the gap between two tiles where it will land; it is hidden when the drop would not change the order. Holding the tile near either end of the row scrolls the row. With the handle focused, the left and right arrow keys move the tile by one position. Children hidden by a selector or filter keep their place in the full order.
 
 ## Persistence
 

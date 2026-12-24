@@ -144,6 +144,45 @@
 			: hiddenTypes[row].filter((hidden) => hidden !== type);
 	};
 
+	type ConnectionFilter = 'connected' | 'all' | 'unconnected';
+	let connectionFilter = $state<Record<OuterRow, ConnectionFilter>>({
+		parents: 'all',
+		children: 'all'
+	});
+
+	let textFilter = $state<Record<Row, string>>({ parents: '', middle: '', children: '' });
+	let textFilterOpen = $state<Row>();
+	const textFilterFields: Partial<Record<Row, HTMLElement>> = $state({});
+	const matchesText = (row: Row, item: Item) => {
+		const query = textFilter[row].trim().toLowerCase();
+		if (!query) return true;
+		return [tileName(item.entity), categoryOf(item.entity) ?? '', item.type].some((text) =>
+			text.toLowerCase().includes(query)
+		);
+	};
+	const closeTextFilterOnFocusLeave = (row: Row) => (event: FocusEvent) => {
+		const next = event.relatedTarget as Node | null;
+		if (next && !textFilterFields[row]?.contains(next)) textFilterOpen = undefined;
+	};
+	// Clicks on non-focusable areas move no focus, so a click anywhere outside the open field closes it:
+	$effect(() => {
+		const row = textFilterOpen;
+		if (!row) return;
+		const close = (event: PointerEvent) => {
+			if (!textFilterFields[row]?.contains(event.target as Node)) textFilterOpen = undefined;
+		};
+		window.addEventListener('pointerdown', close, true);
+		return () => window.removeEventListener('pointerdown', close, true);
+	});
+
+	// Look of the vertical selector groups, following the view selector in EntitySection:
+	const selectorClasses = (pressed: boolean, index: number, count: number) => [
+		'btn btn-square join-item btn-secondary btn-gradient btn-sm shadow-outline shadow',
+		index === 0 && 'rounded-t-full',
+		index === count - 1 && 'rounded-b-full',
+		!pressed && 'opacity-60'
+	];
+
 	const linkKey = (link: Pick<Hierarchy, 'parent_id' | 'child_id'>) =>
 		`${link.parent_id}:${link.child_id}`;
 
@@ -206,18 +245,24 @@
 			)
 			.filter((item) => !excluded.has(item.id));
 
+	const filtered = (row: OuterRow, connected: Item[], potential: Item[]): Item[] =>
+		[
+			...(connectionFilter[row] !== 'unconnected' ? connected : []),
+			...(connectionFilter[row] !== 'connected' ? potential : [])
+		].filter((item) => matchesText(row, item));
+
 	const parentItems: Item[] = $derived.by(() => {
 		const excluded = new Set([resourceId, ...connectedChildren.map((item) => item.id)]);
 		const connected = connectedParents.filter((item) => shown('parents', item.type));
 		for (const item of connectedParents) excluded.add(item.id);
-		return [...connected, ...potentialOf('parents', parentTypes, excluded)];
+		return filtered('parents', connected, potentialOf('parents', parentTypes, excluded));
 	});
 
 	const childItems: Item[] = $derived.by(() => {
 		const excluded = new Set([resourceId, ...connectedParents.map((item) => item.id)]);
 		const connected = connectedChildren.filter((item) => shown('children', item.type));
 		for (const item of connectedChildren) excluded.add(item.id);
-		return [...connected, ...potentialOf('children', childTypes, excluded)];
+		return filtered('children', connected, potentialOf('children', childTypes, excluded));
 	});
 
 	const centers: Record<Row, Tween<number>> = {
@@ -240,7 +285,10 @@
 			activeParent.id,
 			connectableTypes.filter((type) => sockets[type])
 		);
-		return siblings.some((item) => item.id === resourceId) ? siblings : [current];
+		// The current entity always stays, the filter only thins out its siblings:
+		return siblings.some((item) => item.id === resourceId)
+			? siblings.filter((item) => item.id === resourceId || matchesText('middle', item))
+			: [current];
 	});
 	const currentIndex = $derived(middleItems.findIndex((item) => item.id === resourceId));
 
@@ -877,29 +925,128 @@
 	</div>
 {/snippet}
 
+{#snippet selectorButton(
+	pressed: boolean,
+	index: number,
+	count: number,
+	icon: string,
+	label: string,
+	onclick: () => void
+)}
+	<button
+		type="button"
+		class={selectorClasses(pressed, index, count)}
+		aria-pressed={pressed}
+		aria-label={label}
+		title={label}
+		{onclick}
+	>
+		<Icon {icon} class="size-4" />
+	</button>
+{/snippet}
+
 {#snippet typeSelector(row: OuterRow, types: ConnectableType[])}
 	<div
-		class={['join join-vertical', row === 'children' && 'mt-auto']}
+		class="join join-vertical shadow-outline rounded-full shadow-sm"
 		role="group"
 		aria-label="Shown {row === 'parents' ? 'parent' : 'child'} types"
 	>
-		{#each types as type (type)}
-			<button
-				type="button"
-				class={[
-					'btn btn-square btn-sm join-item',
-					shown(row, type)
-						? 'btn-secondary-container text-secondary-container-content'
-						: 'btn-text text-base-content/50'
-				]}
-				aria-pressed={shown(row, type)}
-				aria-label="Show {type} {row}"
-				title={type}
-				onclick={() => toggleType(row, type)}
-			>
-				<Icon icon={typeIcons[type]} class="size-4" />
-			</button>
+		{#each types as type, index (type)}
+			{@render selectorButton(
+				shown(row, type),
+				index,
+				types.length,
+				typeIcons[type],
+				`Show ${type} ${row}`,
+				() => toggleType(row, type)
+			)}
 		{/each}
+	</div>
+{/snippet}
+
+{#snippet connectionSelector(row: OuterRow)}
+	{@const options: [ConnectionFilter, string, string][] = [
+		['connected', 'fa7-solid:link', `Show connected ${row} only`],
+		['all', 'tabler:asterisk', `Show all ${row}`],
+		['unconnected', 'fa7-solid:unlink', `Show not connected ${row} only`]
+	]}
+	<div
+		class="join join-vertical shadow-outline rounded-full shadow-sm"
+		role="group"
+		aria-label="Shown {row === 'parents' ? 'parent' : 'child'} connections"
+	>
+		{#each options as [value, icon, label], index (value)}
+			{@render selectorButton(
+				connectionFilter[row] === value,
+				index,
+				options.length,
+				icon,
+				label,
+				() => (connectionFilter[row] = value)
+			)}
+		{/each}
+	</div>
+{/snippet}
+
+{#snippet textFilterButton(row: Row, label: string)}
+	{@const active = textFilter[row].trim() !== ''}
+	<!-- The field slides out from behind the button over the row -->
+	<div
+		class="relative"
+		bind:this={textFilterFields[row]}
+		onfocusout={closeTextFilterOnFocusLeave(row)}
+	>
+		<!-- Pressed while open or while filtering, like the selector buttons -->
+		<button
+			type="button"
+			class={['relative z-[311]', ...selectorClasses(active || textFilterOpen === row, 0, 1)]}
+			aria-label="Filter {label}"
+			title="Filter {label}"
+			aria-pressed={active}
+			aria-expanded={textFilterOpen === row}
+			onclick={() => (textFilterOpen = textFilterOpen === row ? undefined : row)}
+		>
+			<Icon icon="tabler:filter" class="size-4" />
+		</button>
+		{#if textFilterOpen === row}
+			<div
+				class="bg-base-100 border-secondary-container shadow-outline absolute top-1/2 left-1/2 z-[310] flex -translate-y-1/2 items-center gap-1 rounded-full border-2 py-1 pr-1 pl-6 shadow-inner"
+			>
+				<input
+					{@attach (input) => input.focus()}
+					class="body-small w-40 bg-transparent pl-1 outline-none"
+					placeholder="Filter {label}"
+					aria-label="Filter text for {label}"
+					bind:value={textFilter[row]}
+					onkeydown={(event) => {
+						if (event.key === 'Escape' || event.key === 'Enter') textFilterOpen = undefined;
+					}}
+				/>
+				<button
+					type="button"
+					class={['btn btn-circle btn-text btn-xs', !active && 'invisible']}
+					aria-label="Clear filter for {label}"
+					onclick={() => (textFilter[row] = '')}
+				>
+					<Icon icon="tabler:x" class="size-3.5" />
+				</button>
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet rowControls(row: Row, label: string, types: ConnectableType[])}
+	<!-- Same height as the carousel rows, so the controls sit centred next to their row -->
+	<div class="flex h-32 items-center justify-end gap-2">
+		{#if row !== 'middle' && types.length > 1}
+			{@render typeSelector(row, types)}
+		{/if}
+		<div class="flex flex-col items-center gap-2">
+			{#if row !== 'middle'}
+				{@render connectionSelector(row)}
+			{/if}
+			{@render textFilterButton(row, label)}
+		</div>
 	</div>
 {/snippet}
 
@@ -990,12 +1137,13 @@
 	<p class="body-small text-base-content/70">Nothing to connect.</p>
 {:else}
 	<div class="flex gap-3">
-		<div class="flex flex-col py-2">
-			{#if parentTypes.length > 1}
-				{@render typeSelector('parents', parentTypes)}
+		<div class="flex flex-col gap-36 py-2">
+			{#if parentTypes.length > 0}
+				{@render rowControls('parents', 'parents', parentTypes)}
 			{/if}
-			{#if childTypes.length > 1}
-				{@render typeSelector('children', childTypes)}
+			{@render rowControls('middle', 'siblings', [])}
+			{#if childTypes.length > 0}
+				{@render rowControls('children', 'children', childTypes)}
 			{/if}
 		</div>
 		<div class="relative flex min-w-0 flex-1 flex-col gap-36 py-2" bind:this={stack}>
