@@ -603,14 +603,13 @@ class BaseCRUD(
             current_user=current_user, filters=filters, order_by=order_by
         )
         entity_ids = [cast(Any, entity).id for entity in entities]
-        relationships_by_child = (
-            await self._read_snapshot_relationships(
-                current_user=current_user,
-                parent_id=parent_id,
-                descendant_ids=descendant_ids,
-            )
-            if parent_id is not None
-            else {}
+        include_hierarchies = CollectionInclude.hierarchies in requested_includes
+        relationships_by_entity = await self._read_snapshot_relationships(
+            current_user=current_user,
+            entity_ids=set(entity_ids),
+            include_hierarchies=include_hierarchies,
+            parent_id=parent_id,
+            descendant_ids=descendant_ids,
         )
         date_includes = {
             CollectionInclude.creation_date,
@@ -644,8 +643,8 @@ class BaseCRUD(
                 item.last_modified_date = entity_metadata.get("last_modified_date")
             if CollectionInclude.access_right in requested_includes:
                 item.access_right = access_rights.get(entity_id)
-            if parent_id is not None:
-                item.hierarchies = relationships_by_child.get(entity_id, [])
+            if include_hierarchies or parent_id is not None:
+                item.hierarchies = relationships_by_entity.get(entity_id, [])
             items.append(item)
 
         return EntityCollectionSnapshot(items=items, cursor=cursor)
@@ -653,10 +652,19 @@ class BaseCRUD(
     async def _read_snapshot_relationships(
         self,
         current_user: Optional["CurrentUserData"],
-        parent_id: uuid.UUID,
+        entity_ids: set[uuid.UUID],
+        include_hierarchies: bool,
+        parent_id: Optional[uuid.UUID],
         descendant_ids: set[uuid.UUID],
     ) -> dict[uuid.UUID, list]:
+        """Edges to parents and children when requested, else the edges inside the scoped tree."""
         hierarchy_crud = self.hierarchy_CRUD(session=self.session)
+        if include_hierarchies:
+            return await hierarchy_crud.read_adjacent_relationships(
+                current_user=current_user, entity_ids=entity_ids
+            )
+        if parent_id is None:
+            return {}
         relationships = await hierarchy_crud.read_tree_relationships(
             current_user=current_user,
             root_id=parent_id,

@@ -9,6 +9,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from core.types import CollectionInclude, CollectionSort, SortDirection
 from crud.base import BaseCRUD
+from models.access import ResourceHierarchyRead
 from models.presentation import Presentation, PresentationRead
 from models.quiz import Message, Question, QuestionRead
 
@@ -136,3 +137,40 @@ async def test_read_entity_snapshot_filters_by_authorized_descendants():
     compiled_filter = str(filters[0].compile(compile_kwargs={"literal_binds": True}))
     assert child_id.hex in compiled_filter
     assert grandchild_id.hex in compiled_filter
+
+
+@pytest.mark.anyio
+async def test_read_entity_snapshot_includes_adjacent_hierarchies():
+    resource_id = uuid.uuid4()
+    resource = PresentationRead.model_validate(  # type: ignore[attr-defined]
+        {"id": resource_id, "source": "intern:", "path": None}
+    )
+    crud: Any = BaseCRUD(Presentation, allow_standalone=True)  # type: ignore[misc]
+    crud.read = AsyncMock(return_value=[resource])
+    crud.logging_crud.read_cursor = AsyncMock(return_value=0)
+    relationships = [
+        ResourceHierarchyRead(
+            parent_id=uuid.uuid4(), child_id=resource_id, inherit=False, order=0
+        ),
+        ResourceHierarchyRead(
+            parent_id=resource_id, child_id=uuid.uuid4(), inherit=True, order=0
+        ),
+    ]
+    hierarchy_crud = SimpleNamespace(
+        read_adjacent_relationships=AsyncMock(
+            return_value={resource_id: relationships}
+        ),
+        read_descendant_ids=AsyncMock(return_value={resource_id}),
+        read_tree_relationships=AsyncMock(),
+    )
+    crud.hierarchy_CRUD = Mock(return_value=hierarchy_crud)
+
+    snapshot = await crud.read_entity_snapshot(
+        includes={CollectionInclude.hierarchies}, parent_id=uuid.uuid4()
+    )
+
+    hierarchy_crud.read_adjacent_relationships.assert_awaited_once_with(
+        current_user=None, entity_ids={resource_id}
+    )
+    hierarchy_crud.read_tree_relationships.assert_not_awaited()
+    assert snapshot.items[0].hierarchies == relationships

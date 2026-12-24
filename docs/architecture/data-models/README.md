@@ -168,8 +168,9 @@ The `/api/v1/text`, `/api/v1/number`, `/api/v1/link`, and `/api/v1/file` collect
 support lookup by `parent-id` and `label`. Default entity responses omit
 relationship labels. Text, Number, Link, and File identifier reads can request outgoing edge metadata
 with `hierarchies=true`. A parent-scoped snapshot can include its incoming
-edges. Extended Socket.IO reads requested with `request-access-data=true`
-return accessible labels alongside `order` in `hierarchies`. See
+edges; `include=hierarchies` adds the edges to parents and children. Extended
+Socket.IO reads requested with `request-access-data=true` return accessible
+labels alongside `order` in `hierarchies`. See
 [REST snapshots and incremental Socket.IO](../data-transfer/internal/rest-snapshot-incremental-socketio.md)
 for the transfer and replay contract.
 

@@ -66,9 +66,7 @@ While a tile is lifted, it follows the pointer and keeps its connection line. A 
 
 ## Persistence
 
-On mount, the dialog reads the current entity through its Socket.IO instance. Entities seeded from a REST snapshot carry no hierarchies; the read delivers the current entity's links to its children. Entities loaded by an own connection (`true`) carry their links to their children, so connected parents show up from there.
-
-**TBD:** Same-type parents (for example a Text parent of the current Text) loaded from a snapshot carry no links. They show up as possible, not connected, parents until the backend delivers links in both directions.
+Every entity carries its links to parents and children: list pages request their snapshots with `include=hierarchies`, and own connections (`true`) read with `request-access-data`, which delivers both directions on unscoped connections. The dialog merges the links of all instances and removes duplicates.
 Connecting, disconnecting and changing label or inheritance go through the Socket.IO instance of the child's type (`link`, `unlink`, `changeLink`). Afterwards the dialog re-reads both ends of the relationship, so every instance holding one of them receives the changed hierarchy.
 
 **TBD:** Re-ordering changes only the local order so far. It will be persisted through `SocketIO.move()` once the backend supports re-ordering children.

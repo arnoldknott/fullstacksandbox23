@@ -7,7 +7,12 @@ from uuid import UUID, uuid4
 import pytest
 
 from core.types import Action, IdentityType, ResourceType
-from models.access import AccessPolicyCreate, IdentityHierarchy, ResourceHierarchy
+from models.access import (
+    AccessPolicyCreate,
+    IdentityHierarchy,
+    ResourceHierarchy,
+    ResourceHierarchyRead,
+)
 from models.demo_resource import DemoResource, DemoResourceExtended, DemoResourceRead
 from models.identity import Group
 from routers.socketio.v1.base import BaseNamespace, SocketAuthorizationFailedError
@@ -152,6 +157,21 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
     assert children[0]["id"] == child_id
     if model is Text:
         assert children[0]["confidential"] == "secret"
+    # Unscoped reads with access data carry the edges to the parents as well:
+    namespace._get_session_query_string = AsyncMock(
+        side_effect=lambda sid, name: True if name == "request_access_data" else None
+    )
+    server.emit.reset_mock()
+    await namespace.on_read("sid", child_id)
+    child_transferred = next(
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[0] == "transferred"
+    )
+    assert {
+        (edge["parent_id"], edge["label"]) for edge in child_transferred["hierarchies"]
+    } == {(str(parent.id), "renamed"), (str(other_parent.id), "other")}
+    namespace._get_session_query_string = AsyncMock(return_value=None)
     server.emit.reset_mock()
     parent_namespace._get_session_query_string = AsyncMock(return_value=None)
     subscribed = await parent_namespace.on_subscribe(
@@ -164,7 +184,9 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
         if call.args[0] == "transferred" and call.args[1]["id"] == str(parent.id)
     ]
     assert len(replay) == 1
-    assert not replay[0]["hierarchies"]
+    assert [
+        (edge["parent_id"], edge["child_id"]) for edge in replay[0]["hierarchies"]
+    ] == [(str(parent.id), child_id)]
     await namespace.on_changelink(
         "sid",
         {"parent_id": str(parent.id), "child_id": child_id, "inherit": False},
@@ -753,6 +775,9 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
     unrelated_id = uuid4()
     parent_id = uuid4()
     created_at = datetime(2026, 9, 5, 12, 0)
+    incoming_relationship = ResourceHierarchyRead(
+        parent_id=uuid4(), child_id=updated_id, inherit=False, order=0
+    )
     logging_crud = SimpleNamespace(
         read_entity_mutations_after=AsyncMock(
             return_value=[
@@ -776,6 +801,12 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
     hierarchy_crud = SimpleNamespace(
         read_descendant_ids=AsyncMock(return_value={updated_id}),
         read_tree_relationships=AsyncMock(return_value=[]),
+        read_adjacent_relationships=AsyncMock(
+            return_value={
+                updated_id: [incoming_relationship],
+                unrelated_id: [],
+            }
+        ),
     )
 
     async def read_entities(*, current_user, filters):
@@ -837,8 +868,12 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
             root_id=parent_id,
             descendant_ids={updated_id},
         )
+        hierarchy_crud.read_adjacent_relationships.assert_not_awaited()
     else:
         hierarchy_crud.read_descendant_ids.assert_not_awaited()
+        hierarchy_crud.read_adjacent_relationships.assert_awaited_once_with(
+            current_user=None, entity_ids={updated_id, unrelated_id}
+        )
         expected_rooms.append(
             call("sid", f"resource:{unrelated_id}", namespace="/test")
         )
@@ -851,8 +886,12 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
     assert transferred_call.kwargs == {"namespace": "/test", "to": "sid"}
     assert deleted_call == call("deleted", str(deleted_id), namespace="/test", to="sid")
     if parent_scoped:
+        assert transferred_call.args[1]["hierarchies"] == []
         assert remaining_calls == []
     else:
+        assert transferred_call.args[1]["hierarchies"] == [
+            incoming_relationship.model_dump(mode="json")
+        ]
         assert remaining_calls[0].args[0] == "transferred"
         assert remaining_calls[0].args[1]["id"] == str(unrelated_id)
 

@@ -38,7 +38,8 @@ children. Session-managed objects are not truncated or modified for this purpose
 Ordinary entity reads do not fetch hierarchy metadata. With
 `request-access-data=true`, the existing Socket.IO extended read includes
 access-filtered `hierarchies` with nullable `label`, alongside `order` for
-resource edges. Incoming metadata is scoped to the requested parent.
+resource edges. On parent-scoped connections, incoming metadata is scoped to the
+requested parent; unscoped connections include every readable edge to parents.
 Mutation acknowledgments and cursor replay do not carry labels; consumers can
 refresh bindings with an extended read.
 

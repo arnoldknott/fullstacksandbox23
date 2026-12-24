@@ -977,3 +977,57 @@ async def test_file_partial_upload_is_removed_when_stream_fails():
     with pytest.raises(RuntimeError, match="request stream failed"):
         await FileCRUD._write_partial(partial_path, failing_body())
     assert not partial_path.exists()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_user1_read_write], indirect=True
+)
+async def test_text_snapshot_includes_readable_hierarchies_in_both_directions(
+    async_client, app_override_provide_http_token_payload
+):
+    parent = await async_client.post("/api/v1/text", json={"content": "parent"})
+    parent_id = parent.json()["id"]
+    middle = await async_client.post(
+        f"/api/v1/text?parent-id={parent_id}&label=middle", json={"content": "middle"}
+    )
+    middle_id = middle.json()["id"]
+    child = await async_client.post(
+        f"/api/v1/text?parent-id={middle_id}&label=child", json={"content": "child"}
+    )
+    child_id = child.json()["id"]
+    app_override_provide_http_token_payload.dependency_overrides[
+        provide_http_token_payload
+    ] = lambda: token_admin_read_write
+    hidden = await async_client.post(
+        f"/api/v1/text?parent-id={middle_id}", json={"content": "hidden"}
+    )
+    assert hidden.status_code == 201, hidden.text
+    app_override_provide_http_token_payload.dependency_overrides[
+        provide_http_token_payload
+    ] = lambda: token_user1_read_write
+
+    without_include = await async_client.get("/api/v1/text/snapshot")
+    assert without_include.status_code == 200, without_include.text
+    assert not any(item.get("hierarchies") for item in without_include.json())
+
+    snapshot = await async_client.get("/api/v1/text/snapshot?include=hierarchies")
+    assert snapshot.status_code == 200, snapshot.text
+    edges = {
+        item["id"]: {
+            (edge["parent_id"], edge["child_id"]) for edge in item["hierarchies"]
+        }
+        for item in snapshot.json()
+    }
+    assert edges == {
+        parent_id: {(parent_id, middle_id)},
+        middle_id: {(parent_id, middle_id), (middle_id, child_id)},
+        child_id: {(middle_id, child_id)},
+    }
+
+    app_override_provide_http_token_payload.dependency_overrides[
+        provide_http_token_payload
+    ] = lambda: None
+    anonymous = await async_client.get("/api/v1/text/snapshot?include=hierarchies")
+    assert anonymous.status_code == 200, anonymous.text
+    assert anonymous.json() == []

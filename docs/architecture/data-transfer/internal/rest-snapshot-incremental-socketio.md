@@ -24,10 +24,12 @@ Snapshot endpoints return an array of extended entity representations and expose
 
 Supported first-party collection values are:
 
-- Repeated `include` parameters: `creation-date`, `last-modified-date`, and `access-right`.
+- Repeated `include` parameters: `creation-date`, `last-modified-date`, `access-right`, and `hierarchies`.
 - `sort=creation-date` or `sort=last-modified-date`.
 - `direction=asc` or `direction=desc`.
 - `parent-id=<UUID>` on hierarchical snapshot routes.
+
+`include=hierarchies` gives each entity every relationship to its parents and its children whose parent and child the caller can read. It replaces the edges inside the scoped tree that a `parent-id` snapshot carries otherwise. Unscoped Socket.IO connections deliver the same set: extended reads with `request-access-data=true` and cursor replay. Parent-scoped connections keep the edges to children plus the edges to parents inside the scope.
 
 Modification-date sorting uses the latest successful write, falling back to the creation date for an entity without updates. Both date sorts place missing dates last and break ties by entity identifier in ascending order. Sorting does not require the corresponding `include` parameter.
 

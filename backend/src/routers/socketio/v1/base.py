@@ -436,11 +436,16 @@ class BaseNamespace(
                 )
             if self.crud is not None:
                 hierarchy_crud = self.crud().hierarchy_CRUD(session=session)
-                resource.hierarchies = await hierarchy_crud.read(
-                    current_user=current_user, parent_id=resource.id
-                )
                 parent_id = await self._get_session_query_string(sid, "parent_id")
-                if parent_id is not None:
+                if parent_id is None:
+                    adjacent = await hierarchy_crud.read_adjacent_relationships(
+                        current_user=current_user, entity_ids={resource.id}
+                    )
+                    resource.hierarchies = adjacent[resource.id]
+                else:
+                    resource.hierarchies = await hierarchy_crud.read(
+                        current_user=current_user, parent_id=resource.id
+                    )
                     descendant_ids = (
                         scope_descendant_ids
                         if scope_descendant_ids is not None
@@ -1136,8 +1141,8 @@ class BaseNamespace(
                 filters = [col(model_columns.id).in_(active_ids)]
                 parent_id = await self._get_session_query_string(sid, "parent_id")
                 relationships_by_child: dict[UUID, list] = {}
+                hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
                 if parent_id is not None:
-                    hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
                     descendant_ids = await hierarchy_crud.read_descendant_ids(
                         UUID(parent_id)
                     )
@@ -1156,6 +1161,12 @@ class BaseNamespace(
                     filters=filters,
                 )
                 entity_ids = [cast(Any, entity).id for entity in entities]
+                if parent_id is None:
+                    relationships_by_child = (
+                        await hierarchy_crud.read_adjacent_relationships(
+                            current_user=current_user, entity_ids=set(entity_ids)
+                        )
+                    )
                 metadata = await crud.logging_crud.read_entity_metadata(entity_ids)
                 access_rights = await crud.policy_crud.read_access_rights(
                     entity_ids=entity_ids,
