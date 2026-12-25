@@ -58,7 +58,6 @@ from models.access import (
     BaseHierarchyCreate,
     BaseHierarchyUpdate,
     ResourceHierarchyMove,
-    ResourceHierarchyRead,
 )
 from models.base import BaseExtendedSQLModel, BaseReadSQLModel
 from routers.socketio.v1 import register_namespace, registry_namespaces
@@ -618,17 +617,66 @@ class BaseNamespace(
         namespaces = await self._read_namespaces(session, descendant_ids)
         links = []
         for edge in edges:
-            status = {
-                "success": "linked",
-                "id": str(edge.child_id),
-                "parent_id": str(edge.parent_id),
-                "inherit": edge.inherit,
-                "label": edge.label,
-            }
-            if isinstance(edge, ResourceHierarchyRead):
-                status["order"] = edge.order
-            links.append((namespaces.get(edge.child_id), status))
+            links.append((namespaces.get(edge.child_id), self._linked_status(edge)))
         return links
+
+    @staticmethod
+    def _linked_status(edge) -> dict:
+        status = {
+            "success": "linked",
+            "id": str(edge.child_id),
+            "parent_id": str(edge.parent_id),
+            "inherit": edge.inherit,
+            "label": edge.label,
+        }
+        # Only resource hierarchies order their children:
+        order = getattr(edge, "order", None)
+        if order is not None:
+            status["order"] = order
+        return status
+
+    async def _describe_link(
+        self, crud, hierarchy_crud: BaseHierarchyCRUD, status: dict
+    ) -> _CreatedLink:
+        """Gather what announcing an existing relationship needs."""
+        parent_id, child_id = UUID(status["parent_id"]), UUID(status["id"])
+        parent_type, child_type = await self._get_relationship_types(
+            crud.session, parent_id, child_id
+        )
+        return {
+            "status": status,
+            "parent_type": parent_type,
+            "child_type": child_type,
+            "ancestor_ids": await hierarchy_crud.read_ancestor_ids(parent_id),
+            "subtree_links": await self._read_subtree_links(
+                crud.session, hierarchy_crud, child_id
+            ),
+        }
+
+    async def _describe_created_parent_link(
+        self,
+        crud,
+        current_user: Optional[CurrentUserData],
+        parent_id: UUID,
+        child_id: UUID,
+        inherit: Optional[bool],
+        label: Optional[str],
+    ) -> _CreatedLink:
+        """Describe the relationship that creating an entity under a parent made."""
+        hierarchy_crud = crud.hierarchy_CRUD(session=crud.session)
+        status = {
+            "success": "linked",
+            "id": str(child_id),
+            "parent_id": str(parent_id),
+            "inherit": inherit,
+            "label": label,
+        }
+        if crud.model.__name__ in ResourceType.list():
+            hierarchy = await hierarchy_crud.read(
+                current_user=current_user, parent_id=parent_id, child_id=child_id
+            )
+            status["order"] = hierarchy[0].order
+        return await self._describe_link(crud, hierarchy_crud, status)
 
     async def _create_link(
         self,
@@ -648,29 +696,9 @@ class BaseNamespace(
             inherit=inherit,
             label=label,
         )
-        parent_type, child_type = await self._get_relationship_types(
-            crud.session, edge.parent_id, edge.child_id
+        return await self._describe_link(
+            crud, hierarchy_crud, self._linked_status(edge)
         )
-        status = {
-            "success": "linked",
-            "id": str(edge.child_id),
-            "parent_id": str(edge.parent_id),
-            "inherit": edge.inherit,
-            "label": edge.label,
-        }
-        # Only resource hierarchies order their children:
-        order = getattr(edge, "order", None)
-        if order is not None:
-            status["order"] = order
-        return {
-            "status": status,
-            "parent_type": parent_type,
-            "child_type": child_type,
-            "ancestor_ids": await hierarchy_crud.read_ancestor_ids(edge.parent_id),
-            "subtree_links": await self._read_subtree_links(
-                crud.session, hierarchy_crud, edge.child_id
-            ),
-        }
 
     async def _announce_link(self, sid: str, link: _CreatedLink) -> None:
         status = link["status"]
@@ -1544,6 +1572,18 @@ class BaseNamespace(
                                 await crud.policy_crud.create(
                                     access_policies[idx], current_user
                                 )
+                            parent_link = (
+                                await self._describe_created_parent_link(
+                                    crud,
+                                    current_user,
+                                    parent_id,
+                                    database_object.id,
+                                    inherit,
+                                    data.get("label"),
+                                )
+                                if parent_id is not None
+                                else None
+                            )
                             submitted_links = (
                                 await self._create_submitted_links(
                                     crud,
@@ -1571,47 +1611,8 @@ class BaseNamespace(
                             # TBD: also emit to parent namespace for all parent_ids!
                             # transfer after create is necessary for other clients,
                             # so they get notified through a "linked" event.
-                            if parent_id is not None:
-                                hierarchy_crud = crud.hierarchy_CRUD(
-                                    session=crud.session
-                                )
-                                parent_type, child_type = (
-                                    await self._get_relationship_types(
-                                        crud.session, parent_id, database_object.id
-                                    )
-                                )
-                                ancestor_ids = await hierarchy_crud.read_ancestor_ids(
-                                    parent_id
-                                )
-                                # emit same status as in "on_link" - duplicate here
-                                # TBD: consider refactoring into a separate method,
-                                # to avoid that dublication.
-                                status = {
-                                    "success": "linked",
-                                    "id": str(database_object.id),
-                                    "parent_id": str(parent_id),
-                                    "inherit": inherit,
-                                    "label": data.get("label"),
-                                }
-                                if crud.model.__name__ in ResourceType.list():
-                                    hierarchy = await hierarchy_crud.read(
-                                        current_user=current_user,
-                                        parent_id=parent_id,
-                                        child_id=database_object.id,
-                                    )
-                                    status["order"] = hierarchy[0].order
-                                rooms_for_linked_status = [
-                                    f"resource:{str(database_object.id)}",
-                                    f"parent:{parent_id}",
-                                ]
-                                await self._emit_relationship_status(
-                                    sid,
-                                    status,
-                                    parent_type,
-                                    rooms_for_linked_status,
-                                    child_type,
-                                    ancestor_ids,
-                                )
+                            if parent_link is not None:
+                                await self._announce_link(sid, parent_link)
                             for link in submitted_links:
                                 await self._announce_link(sid, link)
                             # Every create is announced to unscoped connections; each
