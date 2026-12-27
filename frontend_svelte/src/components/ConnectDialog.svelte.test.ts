@@ -9,6 +9,36 @@ import ConnectDialog from './ConnectDialog.svelte';
 
 vi.mock('$lib/userInterface', () => ({ initTooltip: vi.fn() }));
 
+// Own connections opened by the dialog (`related: { type: true }`):
+const ownConnections = vi.hoisted(
+	() => [] as { namespace: string; emit: (event: string) => void; connect: () => void }[]
+);
+vi.mock('$lib/socketio.svelte', async () => {
+	const { EntityContainer } = await import('$lib/entityContainer.svelte');
+	return {
+		SocketIO: class extends EntityContainer {
+			namespace: string;
+			client: {
+				on: (event: string, handler: () => void) => void;
+				emit: () => void;
+				disconnect: () => void;
+			};
+			constructor({ namespace }: { namespace: string }) {
+				super();
+				this.namespace = namespace;
+				const handlers: Record<string, () => void> = {};
+				const own = { namespace, emit: vi.fn(), connect: () => handlers.connect?.() };
+				this.client = {
+					on: (event, handler) => (handlers[event] = handler),
+					emit: own.emit,
+					disconnect: vi.fn()
+				};
+				ownConnections.push(own);
+			}
+		}
+	};
+});
+
 // Offline stand-in for a connection: the dialog reads entities and hierarchies only.
 const connection = (namespace: string, entities: Record<string, unknown>[] = []) => {
 	const container = new EntityContainer();
@@ -159,5 +189,19 @@ describe('ConnectDialog', () => {
 			related: { presentation: presentations }
 		});
 		expect(parentIds()).toEqual(['p-old', 'p-new', 'p-undated']);
+	});
+
+	test('requests the collection of its own connections on every connect', () => {
+		ownConnections.length = 0;
+		const socketio = connection('/presentation', [{ id: 'p-1', path: '/kick-off' }]);
+		render(ConnectDialog, { socketio, resourceId: 'p-1', related: { text: true } });
+		const [text] = ownConnections;
+		expect(text.namespace).toBe('/text');
+		expect(text.emit).not.toHaveBeenCalled();
+
+		text.connect();
+		text.connect();
+		expect(text.emit).toHaveBeenNthCalledWith(1, 'read');
+		expect(text.emit).toHaveBeenNthCalledWith(2, 'read');
 	});
 });

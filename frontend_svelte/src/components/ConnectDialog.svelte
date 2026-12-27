@@ -114,6 +114,8 @@
 				sessionId: page.data.session?.sessionId,
 				queryParams: { 'request-access-data': true }
 			});
+			// Namespaces transfer no collection on connect - the read without an id requests it (again after reconnects):
+			socket.client.on('connect', () => socket.client.emit('read'));
 			sockets[type] = socket;
 			ownedSockets.push(socket);
 		};
