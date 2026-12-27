@@ -24,16 +24,14 @@ from sqlmodel import SQLModel, asc, col, delete, desc, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from core.cache import encryption
-from crud.transactions import finish_write, hierarchy_write
 from core.databases import get_async_session
-from crud import registry_CRUDs
 from crud.access import (
     AccessLoggingCRUD,
     AccessPolicyCRUD,
     IdentityHierarchyCRUD,
     ResourceHierarchyCRUD,
-    get_types_by_id,
 )
+from crud.transactions import finish_write, hierarchy_write
 from models.access import (
     AccessLogCreate,
     AccessPolicyCreate,
@@ -93,7 +91,6 @@ class BaseCRUD(
         self,
         base_model: Type[BaseModelType],
         directory: Optional[str] = None,
-        allow_standalone: Optional[bool] = False,
         allow_public_create: Optional[bool] = False,
         session: Optional[AsyncSession] = None,
         extended_model: Optional[Type[SQLModel]] = None,
@@ -111,7 +108,6 @@ class BaseCRUD(
         self._owns_session = False if session else True
         self.model = base_model
         self.data_directory = directory
-        self.allow_standalone = allow_standalone
         self.allow_public_create = allow_public_create
         self.extended_model = extended_model or getattr(base_model, "Extended", None)
         self.encrypted_fields = getattr(base_model, "__encrypted_fields__", frozenset())
@@ -382,15 +378,6 @@ class BaseCRUD(
                     raise HTTPException(
                         status_code=404, detail="Parent resource does not exist."
                     )
-            elif not self.allow_standalone:
-                # TBD: is it only admin that can create stand-alone resources?
-                logger.error(
-                    "Parent not provided and standalone creation is not allowed."
-                )
-                raise HTTPException(
-                    status_code=403,
-                    detail=f"{self.model.__name__} - Forbidden.",
-                )
 
             # Create and add database object
             if self.encrypted_fields:
@@ -1071,32 +1058,7 @@ class BaseCRUD(
                 )
             await finish_write(self.session)
 
-            # Delete all stand-alone orphan children of the object
-            # might leave some children, that the current_user does not have access to,
-            # so they might be floating alone - should be ok for now.
             hierarchy_CRUD = self.hierarchy_CRUD(session=self.session)
-            children_relationships = await hierarchy_CRUD.read(
-                current_user=current_user, parent_id=object_id
-            )
-
-            children_ids = [child.child_id for child in children_relationships]
-            children_types_by_id = await get_types_by_id(
-                self.session, set(children_ids)
-            )
-            for child_id in children_ids:
-                # TBD: refactor to auto recreation, of CRUD instane, when session changes.
-                crud_class = registry_CRUDs.get(children_types_by_id[child_id])
-                if crud_class:
-                    child_crud = crud_class()
-                    child_crud.bind_session(self.session)
-                    if not child_crud.allow_standalone:
-                        all_parents = await hierarchy_CRUD.read(
-                            current_user=current_user, child_id=child_id
-                        )
-                        if len(all_parents) == 1:
-                            await child_crud.delete(
-                                current_user=current_user, object_id=child_id
-                            )
 
             # Delete all hierarchy entries for the object
             # Delete all parent-child relationships, where object_id is parent:

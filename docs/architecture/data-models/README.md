@@ -225,10 +225,8 @@ Both namespaces support incremental reads,
 subscriptions, submissions, linking, unlinking, relationship changes, sharing,
 and deletion without a connect-time full collection transfer.
 
-Authenticated callers can create standalone resources. In the long term,
-standalone creation becomes the default for all resources and the
-`allow_standalone` option of [BaseCRUD](../../../backend/src/crud/base.py) is
-phased out; new resources enable it. File bytes are uploaded through REST only;
+Every resource can be created standalone, without a parent. Deleting a resource
+removes its relationships and access policies, never its children. File bytes are uploaded through REST only;
 Socket.IO carries File metadata and hierarchy notifications, never file bytes.
 The frontend creates one File per staged file through the SvelteKit
 `/api/files` proxy and replaces stored content through

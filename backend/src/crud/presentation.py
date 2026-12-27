@@ -17,4 +17,4 @@ class PresentationCRUD(
     ]
 ):
     def __init__(self):
-        super().__init__(Presentation, allow_standalone=True)
+        super().__init__(Presentation)

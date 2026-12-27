@@ -71,7 +71,8 @@ def hierarchy_write(function):
         except TypeError as error:
             raise TypeError(f"{function.__qualname__}() {error}") from error
         bound.apply_defaults()
-        if function.__name__ == "create" and hasattr(self, "allow_standalone"):
+        # Creating an entity without a parent touches no hierarchy:
+        if function.__name__ == "create" and hasattr(self, "entity_type"):
             if bound.arguments.get("parent_id") is None:
                 return await function(self, *args, **kwargs)
         async with hierarchy_transaction(self.session, self.hierarchy):

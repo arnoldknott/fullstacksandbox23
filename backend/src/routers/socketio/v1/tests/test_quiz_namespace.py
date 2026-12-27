@@ -1779,22 +1779,22 @@ class TestNumerical(BaseSocketIOTest):
         indirect=True,
     )
     @pytest.mark.anyio
-    async def test_submit_create_without_parent_fails(
+    async def test_submit_create_without_parent_success(
         self,
         socketio_test_client,
     ):
-        """Test successful question creation."""
-        await super().run_submit_create_fails(
+        """Test successful numerical creation without a parent."""
+        await super().run_submit_create_success(
             socketio_test_client,
         )
 
     @pytest.mark.anyio
-    async def test_submit_create_public_without_parent_fails(
+    async def test_submit_create_public_without_parent_success(
         self,
         socketio_test_client,
     ):
-        """Test successful question creation."""
-        await super().run_submit_create_fails(
+        """Test successful public numerical creation without a parent."""
+        await super().run_submit_create_success(
             socketio_test_client,
         )
 

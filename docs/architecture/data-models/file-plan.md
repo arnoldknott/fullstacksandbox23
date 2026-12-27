@@ -62,7 +62,7 @@ Apply existing parent-link, row-access, and bounded-read contracts. File reads
 expose readable children in `text_children`, `number_children`, `link_children`,
 and `file_children`, and parents in the matching `*_parents` relationships.
 
-Authenticated callers can create standalone Files (`allow_standalone=True`).
+Authenticated callers can create standalone Files.
 Public creation is not allowed (`allow_public_create=False`): anonymous REST
 uploads and anonymous Socket.IO metadata submissions are rejected. Public read
 access through access policies remains available. Revisit anonymous uploads only

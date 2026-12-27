@@ -154,17 +154,17 @@ class DataCRUD(BaseCRUD):
 
 class TextCRUD(DataCRUD):
     def __init__(self):
-        super().__init__(Text, allow_standalone=True, allow_public_create=True)
+        super().__init__(Text, allow_public_create=True)
 
 
 class LinkCRUD(DataCRUD):
     def __init__(self):
-        super().__init__(Link, allow_standalone=True, allow_public_create=True)
+        super().__init__(Link, allow_public_create=True)
 
 
 class NumberCRUD(DataCRUD):
     def __init__(self):
-        super().__init__(Number, allow_standalone=True, allow_public_create=True)
+        super().__init__(Number, allow_public_create=True)
 
 
 class FileCRUD(DataCRUD):
@@ -172,7 +172,7 @@ class FileCRUD(DataCRUD):
     atomic_create = False
 
     def __init__(self):
-        super().__init__(File, allow_standalone=True, allow_public_create=False)
+        super().__init__(File, allow_public_create=False)
 
     async def create(
         self,
