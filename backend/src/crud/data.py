@@ -168,6 +168,9 @@ class NumberCRUD(DataCRUD):
 
 
 class FileCRUD(DataCRUD):
+    # create_upload commits the metadata before streaming the bytes.
+    atomic_create = False
+
     def __init__(self):
         super().__init__(File, allow_standalone=True, allow_public_create=False)
 

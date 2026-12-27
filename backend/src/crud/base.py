@@ -85,6 +85,10 @@ class BaseCRUD(
 ):
     """Base class for CRUD operations."""
 
+    # Whether callers may wrap create in an outer hierarchy transaction together with
+    # follow-up writes such as access policies and links.
+    atomic_create: bool = True
+
     def __init__(
         self,
         base_model: Type[BaseModelType],

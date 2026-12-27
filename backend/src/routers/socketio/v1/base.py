@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import logging
 import time
+from contextlib import nullcontext
 from typing import (
     Any,
     Dict,
@@ -50,6 +51,7 @@ from crud.access import (
     ResourceHierarchyCRUD,
     get_types_by_id,
 )
+from crud.transactions import hierarchy_transaction
 from models.access import (
     AccessPolicyCreate,
     AccessPolicyDelete,
@@ -1552,49 +1554,56 @@ class BaseNamespace(
                             else None
                         )
                         async with self.crud() as crud:
-                            database_object = await crud.create(
-                                object_create,
-                                current_user,
-                                parent_id,
-                                inherit,
-                                public,
-                                public_action,
-                                label=data.get("label"),
-                            )
-                            submitted_id = payload.get("id", None)
-                            for idx, policy in enumerate(access_policies):
-                                policy_resource_id = policy.get("resource_id")
-                                if policy_resource_id is None or str(
-                                    policy_resource_id
-                                ).startswith("new_"):
-                                    policy["resource_id"] = str(database_object.id)
-                                access_policies[idx] = AccessPolicyCreate(**policy)
-                                await crud.policy_crud.create(
-                                    access_policies[idx], current_user
-                                )
-                            parent_link = (
-                                await self._describe_created_parent_link(
-                                    crud,
+                            # All or nothing: the entity, its access policies and its
+                            # links commit together; statuses go out only afterwards.
+                            async with (
+                                hierarchy_transaction(crud.session, crud.hierarchy)
+                                if crud.atomic_create
+                                else nullcontext()
+                            ):
+                                database_object = await crud.create(
+                                    object_create,
                                     current_user,
                                     parent_id,
-                                    database_object.id,
                                     inherit,
-                                    data.get("label"),
+                                    public,
+                                    public_action,
+                                    label=data.get("label"),
                                 )
-                                if parent_id is not None
-                                else None
-                            )
-                            submitted_links = (
-                                await self._create_submitted_links(
-                                    crud,
-                                    current_user,
-                                    database_object.id,
-                                    submitted_hierarchies,
-                                    parent_id,
+                                submitted_id = payload.get("id", None)
+                                for idx, policy in enumerate(access_policies):
+                                    policy_resource_id = policy.get("resource_id")
+                                    if policy_resource_id is None or str(
+                                        policy_resource_id
+                                    ).startswith("new_"):
+                                        policy["resource_id"] = str(database_object.id)
+                                    access_policies[idx] = AccessPolicyCreate(**policy)
+                                    await crud.policy_crud.create(
+                                        access_policies[idx], current_user
+                                    )
+                                parent_link = (
+                                    await self._describe_created_parent_link(
+                                        crud,
+                                        current_user,
+                                        parent_id,
+                                        database_object.id,
+                                        inherit,
+                                        data.get("label"),
+                                    )
+                                    if parent_id is not None
+                                    else None
                                 )
-                                if current_user is not None
-                                else []
-                            )
+                                submitted_links = (
+                                    await self._create_submitted_links(
+                                        crud,
+                                        current_user,
+                                        database_object.id,
+                                        submitted_hierarchies,
+                                        parent_id,
+                                    )
+                                    if current_user is not None
+                                    else []
+                                )
                             await self.server.enter_room(
                                 sid,
                                 f"resource:{str(database_object.id)}",

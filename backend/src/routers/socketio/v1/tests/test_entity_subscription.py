@@ -5,9 +5,11 @@ from unittest.mock import AsyncMock, Mock, call
 from uuid import UUID, uuid4
 
 import pytest
+from sqlmodel import func, select
 
 from core.types import Action, IdentityType, ResourceType
 from models.access import (
+    AccessPolicy,
     AccessPolicyCreate,
     IdentityHierarchy,
     ResourceHierarchy,
@@ -338,6 +340,66 @@ async def test_submit_create_links_submitted_hierarchies(register_current_user):
     )
     assert [s for s in statuses() if "error" in s]
     assert not [s for s in statuses() if s.get("success") in ("created", "linked")]
+
+
+@pytest.mark.anyio
+async def test_submit_create_is_all_or_nothing(register_current_user):
+    admin = await register_current_user()
+    user = await register_current_user(current_user_data_user1)
+    async with TextCRUD() as crud:
+        child = await crud.create(Text.Create(content="child"), user)
+        foreign = await crud.create(Text.Create(content="foreign"), admin)
+    server = SimpleNamespace(
+        emit=AsyncMock(),
+        rooms=Mock(return_value=[]),
+        enter_room=AsyncMock(),
+    )
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    async def row_counts():
+        async with TextCRUD() as crud:
+            return [
+                (await crud.session.exec(select(func.count()).select_from(model))).one()
+                for model in (Text, AccessPolicy, ResourceHierarchy)
+            ]
+
+    before = await row_counts()
+    child_link = {"parent_id": "new_draft", "child_id": str(child.id)}
+    for submission in (
+        # The link to the child succeeds before the link to the parent is denied:
+        {
+            "hierarchies": [
+                child_link,
+                {"parent_id": str(foreign.id), "child_id": "new_draft"},
+            ]
+        },
+        # The entity is created before an access policy on a foreign resource is denied:
+        {
+            "hierarchies": [child_link],
+            "access_policies": [
+                {
+                    "resource_id": str(foreign.id),
+                    "identity_id": str(user.user_id),
+                    "action": "read",
+                }
+            ],
+        },
+    ):
+        server.emit.reset_mock()
+        await namespace.on_submit(
+            "sid",
+            {"payload": {"id": "new_draft", "content": "new"}, **submission},
+        )
+        statuses = [
+            call.args[1]
+            for call in server.emit.await_args_list
+            if call.args[0] == "status"
+        ]
+        assert [s for s in statuses if "error" in s], statuses
+        assert not [s for s in statuses if "success" in s], statuses
+        server.enter_room.assert_not_awaited()
+        assert await row_counts() == before
 
 
 @pytest.mark.anyio
