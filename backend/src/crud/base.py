@@ -508,7 +508,10 @@ class BaseCRUD(
                     logger.error(
                         f"Error in BaseCRUD.create of an object of type {self.model}, action: {Action.own}, current_user: {current_user}, status_code: {404} results in  {log_error}"
                     )
-            logger.error(f"Error in BaseCRUD.create: {e}")
+            logger.error(
+                f"Error in BaseCRUD.create of {self.model.__name__} by user "
+                f"{current_user.user_id if current_user else None}: {e}"
+            )
             if isinstance(e, HTTPException) and e.status_code in (409, 422):
                 raise
             raise HTTPException(
