@@ -67,6 +67,7 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
         emit=AsyncMock(),
         rooms=Mock(return_value=[]),
         enter_room=AsyncMock(),
+        manager=SimpleNamespace(get_participants=Mock(return_value=[])),
         close_room=AsyncMock(),
         get_session=AsyncMock(return_value={}),
         save_session=AsyncMock(),
@@ -275,6 +276,7 @@ async def test_submit_create_links_submitted_hierarchies(register_current_user):
         emit=AsyncMock(),
         rooms=Mock(return_value=[]),
         enter_room=AsyncMock(),
+        manager=SimpleNamespace(get_participants=Mock(return_value=[])),
     )
     namespace = TextNamespace(server=server)
     namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
@@ -353,6 +355,7 @@ async def test_submit_create_is_all_or_nothing(register_current_user):
         emit=AsyncMock(),
         rooms=Mock(return_value=[]),
         enter_room=AsyncMock(),
+        manager=SimpleNamespace(get_participants=Mock(return_value=[])),
     )
     namespace = TextNamespace(server=server)
     namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
@@ -723,7 +726,11 @@ async def test_anonymous_data_socket_requires_public_policy(namespace_type):
 async def test_anonymous_data_socket_defaults_public_action_to_read(
     namespace_type, content
 ):
-    server = SimpleNamespace(emit=AsyncMock(), enter_room=AsyncMock())
+    server = SimpleNamespace(
+        emit=AsyncMock(),
+        enter_room=AsyncMock(),
+        manager=SimpleNamespace(get_participants=Mock(return_value=[])),
+    )
     namespace = namespace_type(server=server)
     namespace._get_current_user_and_check_guard = AsyncMock(return_value=None)
     namespace._get_session_query_string = AsyncMock(return_value=None)

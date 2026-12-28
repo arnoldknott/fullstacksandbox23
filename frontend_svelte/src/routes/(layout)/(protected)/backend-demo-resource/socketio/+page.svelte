@@ -57,9 +57,23 @@
 	// 	...(socketio?.pendingEntities || []),
 	// 	...(socketio?.getSelectedEntities('owner') ?? [])
 	// ]);
-	let ownedDemoResources: DemoResourceExtended[] = $derived(
-		socketio?.getSelectedEntities('owner') || []
+	// Drafts show at the top of the owned list once "Add" was clicked for them, newest first,
+	// also while their create is in flight:
+	let addedDraftIds = $state<string[]>([]);
+	let addedDrafts: DemoResourceExtended[] = $derived(
+		[...addedDraftIds]
+			.reverse()
+			.map((draftId) =>
+				[...(socketio?.pendingEntities ?? []), ...(socketio?.submittedEntities ?? [])].find(
+					(draft) => draft.id === draftId
+				)
+			)
+			.filter((draft) => draft !== undefined)
 	);
+	let ownedDemoResources: DemoResourceExtended[] = $derived([
+		...addedDrafts,
+		...(socketio?.getSelectedEntities('owner') ?? [])
+	]);
 	let writeDemoResources: DemoResourceExtended[] = $derived(
 		socketio?.getSelectedEntities('write') || []
 	);
@@ -212,11 +226,11 @@
 				class="btn-neutral-container btn btn-gradient shadow-outline rounded-full shadow-sm"
 				aria-label="Add Button"
 				onclick={() => {
-					if (socketio?.pendingEntities.length === 0) socketio?.createPending();
-					if (!ownedDemoResources.includes(socketio.pendingEntities[0])) {
-						// ownedDemoResources.unshift(socketio.pendingEntities[0]);
-						ownedDemoResources = [socketio.pendingEntities[0], ...ownedDemoResources];
-					}
+					// Show a hidden draft first, for example the one SocketIO created on start:
+					const draft =
+						socketio.pendingEntities.find((pending) => !addedDraftIds.includes(pending.id)) ??
+						socketio.createPending();
+					addedDraftIds = [...addedDraftIds, draft.id];
 				}}
 			>
 				<span class="icon-[fa6-solid--plus]"></span> Add
@@ -311,7 +325,7 @@
 					}
 				}
 				identities={data.payload.identities}
-				demoResource={() => ownedDemoResources[idx]}
+				demoResource={() => demoResource}
 				{socketio}
 			/>
 			<!-- bind:demoResource={ownedDemoResources[idx]} -->
@@ -386,7 +400,7 @@
 			Demo Resources with write access: {writeDemoResources.length}
 		</h3>
 		{#each writeDemoResources as demoResource, idx (demoResource.id)}
-			<DemoResourceContainer demoResource={() => writeDemoResources[idx]} {socketio} />
+			<DemoResourceContainer demoResource={() => demoResource} {socketio} />
 			<div class="px-2 {debug ? 'block' : 'hidden'}">
 				<p class="title">🚧 Debug Information 🚧</p>
 				<JsonData data={demoResource} />
@@ -404,7 +418,7 @@
 			Demo Resources with read access: {readDemoResources.length}
 		</h3>
 		{#each readDemoResources as demoResource, idx (demoResource.id)}
-			<DemoResourceContainer demoResource={() => readDemoResources[idx]} />
+			<DemoResourceContainer demoResource={() => demoResource} />
 			<div class="px-2 {debug ? 'block' : 'hidden'}">
 				<p class="title">🚧 Debug Information 🚧</p>
 				<JsonData data={demoResource} />

@@ -657,6 +657,62 @@ async def test_user_submits_resource_without_id_for_creation_missing_name(
         "1 validation error for DemoResourceCreate\nname\n  Field required [type=missing, input_value={'description': 'Description of test resource'}, input_type=dict]"
         in statuses_data[0]["detail"]
     )
+    assert "submitted_id" not in statuses_data[0]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "session_ids",
+    [[session_id_admin_read_write_socketio], [session_id_user1_read_write_socketio]],
+    indirect=True,
+)
+async def test_failed_create_names_submitted_draft_in_error_status(
+    socketio_test_client_demo_resource_namespace,
+):
+    """A failed create returns the submitted draft id, so the client can release that draft."""
+    connection = await socketio_test_client_demo_resource_namespace()
+    await connection.connect()
+    await connection.client.emit(
+        "submit",
+        {"payload": {"id": "new_draft1", "description": "Missing name"}},
+        namespace="/demo-resource",
+    )
+
+    await connection.client.sleep(0.3)
+    statuses_data = connection.responses("status")
+
+    assert len(statuses_data) == 1
+    assert statuses_data[0]["error"] == "other"
+    assert statuses_data[0]["submitted_id"] == "new_draft1"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "session_ids",
+    [[session_id_admin_read_socketio], [session_id_user1_read_socketio]],
+    indirect=True,
+)
+async def test_unauthorized_create_names_submitted_draft_in_error_status(
+    socketio_test_client_demo_resource_namespace,
+):
+    """A create rejected by the guard also returns the submitted draft id."""
+    connection = await socketio_test_client_demo_resource_namespace()
+    await connection.connect()
+    await connection.client.emit(
+        "submit",
+        {"payload": {**many_test_demo_resources[1], "id": "new_draft1"}},
+        namespace="/demo-resource",
+    )
+
+    await connection.client.sleep(0.3)
+
+    assert connection.responses("status") == [
+        {
+            "error": "access",
+            "code": "authorization-failed",
+            "submitted_id": "new_draft1",
+        }
+    ]
 
 
 @pytest.mark.anyio
@@ -1091,8 +1147,12 @@ async def test_user_shares_owned_resource_with_groups_in_azure_token(
 
     assert status_data1 == [{"success": "shared", "id": str(resources[0].id)}]
     assert status_data2 == [{"success": "shared", "id": str(resources[0].id)}]
-    # Grants are announced namespace-wide; each receiver's read decides access.
-    assert status_data3 == [{"success": "shared", "id": str(resources[0].id)}]
+    # Only connections that may read the resource (or admins) hear of the grant:
+    assert status_data3 == (
+        [{"success": "shared", "id": str(resources[0].id)}]
+        if token_user3["roles"][0] == "Admin"
+        else []
+    )
 
     transfer_data1 = connection1.responses("transferred")
     transfer_data2 = connection2.responses("transferred")
@@ -1309,8 +1369,12 @@ async def test_user_updates_access_to_owned_resource_for_a_group_identity(
     status_data3 = connection3.responses("status")
     assert status_data1 == [{"success": "shared", "id": str(resources[1].id)}]
     assert status_data2 == [{"success": "shared", "id": str(resources[1].id)}]
-    # Grants are announced namespace-wide; each receiver's read decides access.
-    assert status_data3 == [{"success": "shared", "id": str(resources[1].id)}]
+    # Only connections that may read the resource (or admins) hear of the grant:
+    assert status_data3 == (
+        [{"success": "shared", "id": str(resources[1].id)}]
+        if connection3.token_payload()["roles"][0] == "Admin"
+        else []
+    )
 
     transfer_data1 = connection1.responses("transferred")
     transfer_data2 = connection2.responses("transferred")

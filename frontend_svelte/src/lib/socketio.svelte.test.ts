@@ -1092,17 +1092,97 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
-	test('handleStatus for "success:created" replaces submitted_id with id and removes pending entity', async () => {
-		testSocketio.pendingEntities = [{ id: 'pending-1', name: 'pending' } as DemoResource];
+	test('handleStatus for "success:created" moves a submitted draft to the entities with its real id', async () => {
+		testSocketio.pendingEntities = [{ id: 'new_pending', name: 'pending' } as DemoResource];
+		const draft = testSocketio.pendingEntities[0];
 
-		serverSocket.emit('status', { success: 'created', id: 'srv-1', submitted_id: 'pending-1' });
+		testSocketio.submitEntity(draft);
+		expect(testSocketio.pendingEntities).toEqual([]);
+		expect(testSocketio.submittedEntities).toEqual([draft]);
+		serverSocket.emit('status', { success: 'created', id: 'srv-1', submitted_id: 'new_pending' });
 
 		await vi.waitFor(() => {
-			expect(testSocketio.entities.length).toBe(1);
 			expect(testSocketio.entities).toEqual([{ id: 'srv-1', name: 'pending' }]);
-			expect(testSocketio.entities.map((e) => e.id)).not.toContain('submitted-1');
-			expect(testSocketio.pendingEntities.map((e) => e.id)).not.toContain('pending-1');
+			expect(testSocketio.entities[0]).toBe(draft);
+			expect(testSocketio.submittedEntities).toEqual([]);
+			expect(testSocketio.pendingEntities).toEqual([]);
 		});
+	});
+
+	test('a draft submitted again before its "created" status is created once, then updated with its latest content', async () => {
+		testSocketio.pendingEntities = [{ id: 'new_twice', name: 'first' } as DemoResource];
+		const draft = testSocketio.pendingEntities[0];
+
+		testSocketio.submitEntity(draft);
+		draft.name = 'second';
+		testSocketio.submitEntity(draft);
+		expect(testSocketio.submittedEntities).toEqual([draft]);
+		serverSocket.emit('status', { success: 'created', id: 'srv-1', submitted_id: 'new_twice' });
+
+		await vi.waitFor(() => expect(serverMessages.length).toBe(2));
+		expect(
+			serverMessages.map((message) => (message.data[0] as { payload: object }).payload)
+		).toEqual([
+			{ id: 'new_twice', name: 'first' },
+			{ id: 'srv-1', name: 'second' }
+		]);
+	});
+
+	test('a draft deleted before its "created" status is deleted once it has its id', async () => {
+		testSocketio.pendingEntities = [{ id: 'new_gone', name: 'gone' } as DemoResource];
+
+		testSocketio.submitEntity(testSocketio.pendingEntities[0]);
+		testSocketio.deleteEntity('new_gone');
+		expect(testSocketio.pendingEntities).toEqual([]);
+		expect(testSocketio.submittedEntities).toEqual([]);
+		serverSocket.emit('status', { success: 'created', id: 'srv-1', submitted_id: 'new_gone' });
+
+		await vi.waitFor(() => expect(serverMessages.length).toBe(2));
+		expect(serverMessages[1]).toEqual({ event: 'delete', data: ['srv-1'] });
+		expect(testSocketio.entities).toEqual([]);
+	});
+
+	test('a draft submitted again and then deleted before its "created" status is only deleted', async () => {
+		testSocketio.pendingEntities = [{ id: 'new_both', name: 'both' } as DemoResource];
+		const draft = testSocketio.pendingEntities[0];
+
+		testSocketio.submitEntity(draft);
+		testSocketio.submitEntity(draft);
+		testSocketio.deleteEntity('new_both');
+		serverSocket.emit('status', { success: 'created', id: 'srv-1', submitted_id: 'new_both' });
+
+		await vi.waitFor(() => expect(serverMessages.length).toBe(2));
+		expect(serverMessages[1]).toEqual({ event: 'delete', data: ['srv-1'] });
+		expect(testSocketio.submittedEntities).toEqual([]);
+	});
+
+	test('an error status naming a failed create releases only that draft', async () => {
+		testSocketio.pendingEntities = [
+			{ id: 'new_retry', name: 'retry' } as DemoResource,
+			{ id: 'new_other', name: 'other' } as DemoResource
+		];
+		const [draft, otherDraft] = testSocketio.pendingEntities;
+		testSocketio.submitEntity(draft);
+		testSocketio.submitEntity(otherDraft);
+		// Registered after the SocketIO listener, so they resolve once the status was handled:
+		let statusHandled = new Promise((resolve) => testSocketio.client.once('status', resolve));
+		serverSocket.emit('status', { error: 'other', detail: 'failed' });
+		await statusHandled;
+		expect(testSocketio.submittedEntities.map((entity) => entity.id)).toEqual([
+			'new_retry',
+			'new_other'
+		]);
+		statusHandled = new Promise((resolve) => testSocketio.client.once('status', resolve));
+		serverSocket.emit('status', { error: 'other', detail: 'failed', submitted_id: 'new_retry' });
+		await statusHandled;
+		expect(testSocketio.pendingEntities).toEqual([draft]);
+		expect(testSocketio.submittedEntities).toEqual([otherDraft]);
+
+		testSocketio.submitEntity(draft);
+		testSocketio.submitEntity(otherDraft);
+
+		await vi.waitFor(() => expect(serverMessages.length).toBe(3));
+		expect(serverMessages[2]).toEqual(serverMessages[0]);
 	});
 
 	test('handleStatus for "success:created" moves pending access policies and hierarchies to the real id', async () => {

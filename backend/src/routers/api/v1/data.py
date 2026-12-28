@@ -84,10 +84,17 @@ async def _collection(view, response, token_payload, guards, parent_id, label):
 async def _emit_file_transfer(file_row, created: bool = False) -> None:
     try:
         from core.socketio import socketio_server
+        from routers.socketio.v1.base import BaseNamespace
 
         payload = FileRead.model_validate(file_row).model_dump(mode="json")
+        namespace = socketio_server.namespace_handlers.get("/file")
         async with file_view.crud() as crud:
             metadata = await crud.logging_crud.read_entity_metadata([file_row.id])
+            readers = (
+                await namespace.unscoped_readers(file_row.id, crud.session)
+                if created and isinstance(namespace, BaseNamespace)
+                else []
+            )
         dates = metadata.get(file_row.id)
         if dates is not None:
             for field in ("creation_date", "last_modified_date"):
@@ -99,12 +106,12 @@ async def _emit_file_transfer(file_row, created: bool = False) -> None:
             namespace="/file",
             to=f"resource:{file_row.id}",
         )
-        if created:
+        if readers:
             await socketio_server.emit(
                 "status",
                 {"success": "shared", "id": str(file_row.id)},
                 namespace="/file",
-                to="unscoped",
+                to=readers,
             )
     except Exception:
         logger.exception("File bytes were saved, but Socket.IO notification failed.")

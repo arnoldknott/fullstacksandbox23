@@ -11,7 +11,7 @@ Also follow the parent guidance in ../../AGENTS.md.
 
 EntityContainer is a reactive state container for:
 
-- entities and pendingEntities
+- entities, pendingEntities, and submittedEntities (drafts whose create is in flight)
 - identities
 - metadata: accessPolicies, accessRights, hierarchies
 - selections as slim id-only subsets

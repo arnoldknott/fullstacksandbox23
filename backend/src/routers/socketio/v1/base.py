@@ -493,6 +493,37 @@ class BaseNamespace(
             to=receivers,
         )
 
+    async def unscoped_readers(
+        self, resource_id: UUID, session: AsyncSession
+    ) -> list[str]:
+        """Unscoped connections whose user may read the resource.
+
+        Room membership is local to this process; it holds every connection
+        while the backend runs as a single replica.
+        """
+        participants = list(
+            self.server.manager.get_participants(self.namespace or "/", UNSCOPED_ROOM)
+        )
+        readers: list[str] = []
+        async with AccessPolicyCRUD(session=session) as policy_crud:
+            for member_sid, _ in participants:
+                try:
+                    # Same guards as the `read` event:
+                    current_user = await self._get_current_user_and_check_guard(
+                        member_sid, "connect"
+                    )
+                except Exception:
+                    continue
+                if await policy_crud.allows(
+                    AccessRequest(
+                        resource_id=resource_id,
+                        action=Action.read,
+                        current_user=current_user,
+                    )
+                ):
+                    readers.append(member_sid)
+        return readers
+
     async def _handle_event_error(
         self,
         sid: str,
@@ -500,15 +531,20 @@ class BaseNamespace(
         *,
         context: str,
         generic_detail: Optional[str] = None,
+        submitted_id: Optional[str] = None,
     ) -> None:
-        """Log and emit an event error exactly once where it is finally handled."""
+        """Log and emit an event error exactly once where it is finally handled.
+
+        A failed create names its draft through `submitted_id`, so the client can release it.
+        """
         logger.exception("🧦 %s for client %s.", context, sid)
         if isinstance(error, SocketAuthenticationExpiredError):
             await self._end_expired_socket(sid)
             return
+        draft = {"submitted_id": submitted_id} if submitted_id is not None else {}
         if isinstance(error, SocketAuthorizationFailedError):
             await self._emit_status(
-                sid, {"error": "access", "code": "authorization-failed"}
+                sid, {"error": "access", "code": "authorization-failed", **draft}
             )
             return
         await self._emit_status(
@@ -516,6 +552,7 @@ class BaseNamespace(
             {
                 "error": "other",
                 "detail": generic_detail if generic_detail is not None else str(error),
+                **draft,
             },
         )
 
@@ -1309,6 +1346,7 @@ class BaseNamespace(
     async def on_submit(self, sid, data):  # noqa: C901
         """Gets data from client and issues a create or update based on id is present or not."""
         logger.info(f"🧦 Data submitted from client {sid}")
+        submitted_id = None
         try:
             if self.crud is not None:
                 payload = data.get("payload", None)
@@ -1318,6 +1356,7 @@ class BaseNamespace(
                     event_name = "submit:update"
                 else:
                     event_name = "submit:create"
+                    submitted_id = payload.get("id", None)
 
                 current_user = await self._get_current_user_and_check_guard(
                     sid, event_name
@@ -1442,7 +1481,6 @@ class BaseNamespace(
                         # (There are tests for public in QuizNamespace already.)
                         # public = data.get("public", False)
                         # public_action = data.get("public_action", Action.read)
-                        submitted_id = payload.get("id", None)
                         submitted_hierarchies = data.get("hierarchies") or []
                         # Rejected before the entity gets created - links need a user:
                         if submitted_hierarchies and current_user is None:
@@ -1496,15 +1534,16 @@ class BaseNamespace(
                             # so they get notified through a "linked" event.
                             for link in links:
                                 await self._announce_link(sid, link)
-                            # Every create is announced to unscoped connections; each
-                            # receiver's authorized read decides visibility.
+                            # Only unscoped connections that may read the new entity hear of it:
                             await self._emit_status(
                                 sid,
                                 {
                                     "success": "shared",
                                     "id": str(database_object.id),
                                 },
-                                rooms=[UNSCOPED_ROOM],
+                                rooms=await self.unscoped_readers(
+                                    database_object.id, crud.session
+                                ),
                             )
                             # This previous implementation prevented the status to be sent to the clinet, which called [sid].
                             # await self.server.emit(
@@ -1525,7 +1564,10 @@ class BaseNamespace(
                     #     )
                 except Exception as error:
                     await self._handle_event_error(
-                        sid, error, context="Failed to write data"
+                        sid,
+                        error,
+                        context="Failed to write data",
+                        submitted_id=submitted_id,
                     )
             else:
                 # Distributes incoming data to all clients in the namespace
@@ -1536,7 +1578,9 @@ class BaseNamespace(
                     namespace=self.namespace,
                 )
         except Exception as error:
-            await self._handle_event_error(sid, error, context="Failed to write data")
+            await self._handle_event_error(
+                sid, error, context="Failed to write data", submitted_id=submitted_id
+            )
 
     async def on_delete(self, sid, entity_ids: str | List[str] | UUID | List[UUID]):
         """Delete event for socket.io namespaces."""
@@ -1639,12 +1683,16 @@ class BaseNamespace(
                         "success": "shared",
                         "id": str(resource_id_value),
                     }
-                    # Routed like `unshared`; each receiver's authorized read
-                    # decides visibility.
+                    # Current holders and the unscoped connections that may read now:
                     await self._emit_status(
                         sid,
                         status,
-                        rooms=[UNSCOPED_ROOM, f"resource:{str(resource_id_value)}"],
+                        rooms=[
+                            *await self.unscoped_readers(
+                                UUID(str(resource_id_value)), postgres_session
+                            ),
+                            f"resource:{str(resource_id_value)}",
+                        ],
                     )
                     await self._emit_access_change_to_ancestors(
                         status,
