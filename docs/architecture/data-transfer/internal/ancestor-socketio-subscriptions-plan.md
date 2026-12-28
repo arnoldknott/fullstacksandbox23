@@ -36,10 +36,12 @@ keeps one identifier; each view tracks only its own hierarchy paths.
   resource is removed from every view. No new event family, recursive frontend
   model, or per-parent connection manager is introduced.
 - A connection without `parent-id` covers the whole namespace and joins the
-  `unscoped` room. Every create announces `shared` to that room; every granted,
-  changed or removed access policy announces `shared` or `unshared` to that room
-  and the resource's `resource:` room. Each receiver's authorized read decides
-  visibility. Parent-scoped connections are not in the `unscoped` room: tree
+  `unscoped` room. Creates and granted or changed access policies announce
+  `shared` only to the members of that room whose user may read the resource,
+  plus the resource's `resource:` room for policy changes. Removed access
+  policies announce `unshared` to the whole `unscoped` room and the `resource:`
+  room; each receiver's authorized read decides visibility. Parent-scoped
+  connections are not in the `unscoped` room: tree
   newcomers arrive through `linked`, and tree access changes through ancestor
   copies.
 

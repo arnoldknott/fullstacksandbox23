@@ -24,6 +24,7 @@ export type EntityContainerConfiguration<T extends AnyEntityExtended = AnyEntity
 export interface EntityContainerInterface<T extends AnyEntityExtended = AnyEntityExtended> {
 	entities: T[];
 	pendingEntities: T[];
+	readonly submittedEntities: readonly T[];
 	identities: Identity[];
 	// TBD: when payload separated from metadta, these should track the metadata:
 	accessPolicies: Record<string, AccessPolicy[]>;
@@ -41,6 +42,8 @@ export interface EntityContainerInterface<T extends AnyEntityExtended = AnyEntit
 	// Pending handling:
 	createPending(overrides?: Partial<T>): T;
 	removePending(entityId: string): void;
+	markSubmitted(entity: T): boolean;
+	releaseSubmitted(submittedId: string): void;
 	// Selection handling:
 	addSelection(name: string, entityIds?: string[]): string[];
 	removeSelection(name: string): void;
@@ -101,6 +104,8 @@ export class EntityContainer<
 	#hierarchies = $state<Record<string, Hierarchy[]>>({}); // array of all parent and child hierarchies
 	// Collection of generic selections to manage subsests of data potentially based on specific metadata criteria:
 	#selections = $state<Record<string, string[]>>({}); // selectionName: entityIds[]
+	// Pending entities whose create is in flight, until the backend assigns their id:
+	#submittedEntities = $state<T[]>([]); // AnyEntityExtended[];
 	parentId?: string | null;
 	pendingTemplate?: Partial<Omit<T, 'id'>>; // AnyEntityExtended without id;
 	pendingSubmitOptions?: {
@@ -133,6 +138,11 @@ export class EntityContainer<
 	}
 	set entities(value: T[]) {
 		this.#entities = value;
+	}
+
+	/** Entities whose create is in flight: moved here from `pendingEntities` until the backend assigns their id. */
+	get submittedEntities(): readonly T[] {
+		return this.#submittedEntities;
 	}
 
 	/** Reactive collection of entities that are being prepared but not yet submitted. */
@@ -197,12 +207,16 @@ export class EntityContainer<
 		return pendingEntity;
 	}
 
-	/** Discard a pending entity together with its pending access policies and hierarchies. */
+	/** Discard a pending or submitted entity together with its pending access policies and hierarchies. */
 	removePending(entityId: string) {
 		const pendingIndex = this.#pendingEntities.findIndex(
 			(pendingEntity) => pendingEntity.id === entityId
 		);
 		if (pendingIndex > -1) this.#pendingEntities.splice(pendingIndex, 1);
+		const submittedIndex = this.#submittedEntities.findIndex(
+			(submitted) => submitted.id === entityId
+		);
+		if (submittedIndex > -1) this.#submittedEntities.splice(submittedIndex, 1);
 		delete this.#accessPolicies[entityId];
 		delete this.#hierarchies[entityId];
 	}
@@ -248,18 +262,46 @@ export class EntityContainer<
 	}
 
 	/**
-	 * Move a pending entity and its pending metadata to the id assigned by the backend.
+	 * Move a pending entity to the submitted entities while its create is in flight.
+	 * Returns `false` if its create is already in flight: a second create would duplicate it.
+	 */
+	markSubmitted(entity: T): boolean {
+		if (this.#submittedEntities.some((submitted) => submitted.id === entity.id)) return false;
+		const pendingIndex = this.#pendingEntities.findIndex(
+			(pendingEntity) => pendingEntity.id === entity.id
+		);
+		if (pendingIndex > -1) this.#pendingEntities.splice(pendingIndex, 1);
+		this.#submittedEntities.push(entity);
+		return true;
+	}
+
+	/**
+	 * Return the entity of a failed create to the pending entities, so it can be submitted again.
+	 * Appended, so a fresh pending entity at the front stays bound to its form.
+	 */
+	releaseSubmitted(submittedId: string): void {
+		const submittedIndex = this.#submittedEntities.findIndex(
+			(submitted) => submitted.id === submittedId
+		);
+		if (submittedIndex > -1) {
+			const [entity] = this.#submittedEntities.splice(submittedIndex, 1);
+			this.#pendingEntities.push(entity);
+		}
+	}
+
+	/**
+	 * Move a submitted entity and its pending metadata to the id assigned by the backend.
 	 * Object identity is preserved (id mutated in place) so any held references
 	 * (e.g. editIds, form bindings) keep pointing at the same object.
 	 * Pending access policies and hierarchies were created together with the entity, so they
 	 * stay valid until a transferred event with the complete lists replaces them.
 	 */
 	protected replacePendingId(submittedId: string, id: string): void {
-		const pendingIndex = this.#pendingEntities.findIndex(
-			(pendingEntity) => pendingEntity.id === submittedId
+		const submittedIndex = this.#submittedEntities.findIndex(
+			(submitted) => submitted.id === submittedId
 		);
-		if (pendingIndex > -1) {
-			const [entity] = this.#pendingEntities.splice(pendingIndex, 1);
+		if (submittedIndex > -1) {
+			const [entity] = this.#submittedEntities.splice(submittedIndex, 1);
 			entity.id = id;
 			this.#entities.unshift(entity);
 		}

@@ -233,7 +233,9 @@
 	const current: Item | undefined = $derived.by(() => {
 		if (!ownType) return;
 		if (!pending) return entityOf(resourceId, [ownType]);
-		const entity = socketio.pendingEntities.find((candidate) => candidate.id === resourceId);
+		const entity = [...socketio.pendingEntities, ...socketio.submittedEntities].find(
+			(candidate) => candidate.id === resourceId
+		);
 		return entity && { id: resourceId, type: ownType, entity };
 	});
 

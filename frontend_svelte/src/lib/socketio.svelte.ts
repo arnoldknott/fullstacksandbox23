@@ -61,9 +61,13 @@ export type SocketioStatus =
 	  }
 	| { success: 'moved'; id: string }
 	| { success: 'unlinked'; id: string; parent_id: string; ancestor_id?: string }
-	| { error: 'access'; code: 'authentication-expired' | 'authorization-failed' }
+	| {
+			error: 'access';
+			code: 'authentication-expired' | 'authorization-failed';
+			submitted_id?: string;
+	  }
 	| { error: 'connection'; code: 'connection-failed' }
-	| { error: 'other'; detail: string };
+	| { error: 'other'; detail: string; submitted_id?: string };
 
 /**
  * Either disable via boolean or override via callback
@@ -392,6 +396,14 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 			throw new Error('A relationship label requires a parent.');
 		}
 		const newId = target.id.startsWith('new_') ? target.id : undefined;
+		// Create in flight: send this submit as an update once the real id arrived.
+		if (newId && !this.markSubmitted(target)) {
+			// Deleted meanwhile, the entity keeps its `new_*` id and is not sent again.
+			this.afterCreated(newId, () => {
+				if (!target.id.startsWith('new_')) this.submitEntity(target);
+			});
+			return;
+		}
 		const access_policies = newId ? this.accessPolicies[target.id] : [];
 		const hierarchies = newId ? this.hierarchies[target.id] : [];
 		const excludedFields = [
@@ -439,16 +451,15 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 
 	/**
 	 * Deletes an entity by id. If the id is a preliminary `new_*` id,
-	 * it is removed from the local `pendingEntities` array.
+	 * it is removed from the local `pendingEntities` array;
+	 * if its create is in flight, the delete is emitted once the real id arrived.
 	 * Otherwise, a delete event is emitted to the backend,
 	 * which then emits `deleted` to all clients (including this one)
 	 * to trigger removal from the main `entities` array.
 	 */
 	deleteEntity(entityId: string): void {
 		if (entityId.slice(0, 4) === 'new_') {
-			// If the resource is new and has no id, we can just remove it from the local array
-			const index = this.pendingEntities.findIndex((entity) => entity.id === entityId);
-			if (index > -1) this.pendingEntities.splice(index, 1);
+			this.discardPending(entityId);
 		} else {
 			this.client.emit('delete', entityId);
 		}
@@ -456,12 +467,31 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 
 	bulkDelete(entityIds: string[]): void {
 		const unsubmittedEntityIds = entityIds.filter((entityId) => entityId.slice(0, 4) === 'new_');
-		unsubmittedEntityIds.forEach((entityId) => {
-			const index = this.pendingEntities.findIndex((entity) => entity.id === entityId);
-			if (index > -1) this.pendingEntities.splice(index, 1);
-		});
+		unsubmittedEntityIds.forEach((entityId) => this.discardPending(entityId));
 		const existingEntityIds = entityIds.filter((entityId) => entityId.slice(0, 4) !== 'new_');
 		if (existingEntityIds.length > 0) this.client.emit('delete', existingEntityIds);
+	}
+
+	/** Remove a pending entity; if its create is in flight, delete it once it has its real id. */
+	private discardPending(entityId: string): void {
+		if (this.submittedEntities.some((submitted) => submitted.id === entityId)) {
+			this.afterCreated(entityId, (id) => this.client.emit('delete', id));
+		}
+		this.removePending(entityId);
+	}
+
+	/**
+	 * Run `action` with the real id once the create in flight for `submittedId` succeeded.
+	 * Registered after the status listener of this class, so `replacePendingId` already ran.
+	 * A failed create drops the action: its pending entity is submitted again as a new create.
+	 */
+	private afterCreated(submittedId: string, action: (id: string) => void): void {
+		const onStatus = (status: SocketioStatus) => {
+			if (!('submitted_id' in status) || status.submitted_id !== submittedId) return;
+			this.client.off('status', onStatus);
+			if ('success' in status) action(status.id);
+		};
+		this.client.on('status', onStatus);
 	}
 
 	/**
@@ -662,6 +692,9 @@ export class SocketIO<T extends AnyEntityExtended = AnyEntityExtended>
 					}
 				}
 			}
+		} else if ('error' in status && 'submitted_id' in status && status.submitted_id) {
+			// A failed create: its pending entity can be submitted again.
+			this.releaseSubmitted(status.submitted_id);
 		}
 		// TBD: consider handling status.error,
 		// depending on the backend implementation and emitted data on error.

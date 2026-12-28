@@ -373,13 +373,9 @@ async def test_updates_user_where_being_owner(
         "submit", {"payload": updated_test_user}, namespace="/user"
     )
     await connection_user.client.sleep(0.3)
-    # The admin's create was announced namespace-wide before the update:
-    assert connection_user.responses("status")[0] == {
-        "success": "shared",
-        "id": created_user_id,
-    }
-    assert connection_user.responses("status")[1]["success"] == "updated"
-    assert connection_user.responses("status")[1]["id"] == updated_test_user["id"]
+    # The user had no access when the admin created the user, so no "shared":
+    assert connection_user.responses("status")[0]["success"] == "updated"
+    assert connection_user.responses("status")[0]["id"] == updated_test_user["id"]
     assert len(connection_user.responses("transferred")) == 1
     assert connection_user.responses("transferred")[0]["id"] == updated_test_user["id"]
     assert connection_user.responses("transferred")[0]["is_active"] is False
@@ -420,12 +416,10 @@ async def test_updates_user_fails_due_to_missing_ownership(
         "submit", {"payload": updated_test_user}, namespace="/user"
     )
     await connection_user.client.sleep(0.3)
-    # The admin's create was announced namespace-wide before the update:
-    assert connection_user.responses("status")[0] == {
-        "success": "shared",
-        "id": created_user_id,
-    }
-    assert connection_user.responses("status")[1]["detail"] == "404: User not updated."
+    # The user cannot read the created user, so it never heard of the create:
+    assert connection_user.responses("status") == [
+        {"error": "other", "detail": "404: User not updated."}
+    ]
     assert connection_user.responses("transferred") == []
 
 
@@ -1346,9 +1340,8 @@ async def test_connect_create_read_update_delete_sub_group(
         namespace="/group",
     )
     await connection_user1.client.sleep(0.3)
-    # Both shares are announced namespace-wide: user 2's create, then this one.
+    # User 1 cannot read user 2's new sub-group, so only hears of its own grant:
     assert connection_user1.responses("status") == [
-        {"success": "shared", "id": created_sub_group_id},
         {"success": "shared", "id": shared_sub_group_id},
     ]
     assert connection_user2.responses("status")[4] == {
