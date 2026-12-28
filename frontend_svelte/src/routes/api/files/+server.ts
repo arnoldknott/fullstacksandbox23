@@ -2,7 +2,17 @@ import { backendAPI } from '$lib/server/apis/backendApi';
 
 import type { RequestHandler } from './$types';
 
-const createQueryParameters = ['name', 'parent-id', 'label', 'inherit', 'category', 'language'];
+const createQueryParameters = [
+	'name',
+	'parent-id',
+	'label',
+	'inherit',
+	'category',
+	'language',
+	'submitted-id',
+	'access-policies',
+	'hierarchies'
+];
 
 export const POST: RequestHandler = async ({ url, request, locals }) => {
 	const query = new URLSearchParams();

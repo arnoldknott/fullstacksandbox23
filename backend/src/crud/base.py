@@ -1,5 +1,6 @@
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from os import makedirs, path, remove, rename
 from typing import (
@@ -11,11 +12,13 @@ from typing import (
     Self,
     Type,
     TypeVar,
+    TypedDict,
     cast,
 )
 
 from fastapi import HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased, class_mapper, selectinload, with_loader_criteria
@@ -67,6 +70,25 @@ BaseSchemaTypeRead = TypeVar("BaseSchemaTypeRead", bound=SQLModel)
 BaseSchemaTypeUpdate = TypeVar("BaseSchemaTypeUpdate", bound=SQLModel)
 
 
+class SubmittedHierarchy(TypedDict):
+    # None marks the end held by the entity being created.
+    parent_id: Optional[uuid.UUID]
+    child_id: Optional[uuid.UUID]
+    inherit: bool
+    label: Optional[str]
+    order: Optional[int]
+
+
+@dataclass(frozen=True)
+class SubmittedRelations:
+    """Access policies and relationships submitted with a new entity."""
+
+    access_policies: list[dict[str, Any]]
+    hierarchies: list[SubmittedHierarchy]
+    public: bool
+    public_action: Optional[Action]
+
+
 @dataclass(frozen=True)
 class EntityCollectionSnapshot:
     items: list[BaseExtendedSQLModel]
@@ -82,10 +104,6 @@ class BaseCRUD(
     ],
 ):
     """Base class for CRUD operations."""
-
-    # Whether callers may wrap create in an outer hierarchy transaction together with
-    # follow-up writes such as access policies and links.
-    atomic_create: bool = True
 
     def __init__(
         self,
@@ -281,27 +299,127 @@ class BaseCRUD(
         except Exception as e:
             raise Exception(f"Path not found: {e}")
 
+    @staticmethod
+    def parent_hierarchies(
+        parent_id: Optional[uuid.UUID] = None,
+        inherit: Optional[bool] = False,
+        label: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """Turn the parent of a new entity into its submitted `hierarchies`."""
+        if parent_id is None:
+            if label is not None:
+                raise HTTPException(
+                    status_code=422, detail="A relationship label requires a parent."
+                )
+            if inherit:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cannot inherit permissions without a parent.",
+                )
+            return []
+        return [
+            {
+                "parent_id": parent_id,
+                "child_id": None,
+                "inherit": bool(inherit),
+                "label": label,
+            }
+        ]
+
+    @staticmethod
+    def _parse_relations(
+        access_policies: Sequence[dict[str, Any]] = (),
+        hierarchies: Sequence[dict[str, Any]] = (),
+        submitted_id: Optional[str] = None,
+        public: Optional[bool] = False,
+        public_action: Optional[Action] = None,
+    ) -> SubmittedRelations:
+        """Validate the access policies and relationships submitted with a new entity.
+
+        In `hierarchies`, the new entity is the end that is `None` or the client's
+        `new_*` id in `submitted_id`. Raised before anything gets created.
+        """
+        public_policies = [
+            policy for policy in access_policies if policy.get("public", False)
+        ]
+        if len(public_policies) + bool(public) > 1:
+            raise HTTPException(
+                status_code=409, detail="Only one public access policy is allowed."
+            )
+        if public_policies:
+            # Creating the entity writes its public access policy:
+            public, public_action = True, public_policies[0].get("action", Action.read)
+        if public_action is not None:
+            try:
+                public_action = Action(public_action)
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=422, detail="Invalid public action."
+                ) from error
+        new_id = submitted_id if str(submitted_id).startswith("new_") else None
+        parsed: list[SubmittedHierarchy] = []
+        for hierarchy in hierarchies:
+            ends = [hierarchy.get("parent_id"), hierarchy.get("child_id")]
+            is_entity = [end is None or (new_id and end == new_id) for end in ends]
+            if is_entity.count(True) != 1:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Submitted hierarchies must connect the new entity.",
+                )
+            try:
+                parent_id, child_id = (
+                    None if entity else uuid.UUID(str(end))
+                    for end, entity in zip(ends, is_entity)
+                )
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=422, detail="Invalid hierarchy id."
+                ) from error
+            if any(
+                (link["parent_id"], link["child_id"]) == (parent_id, child_id)
+                for link in parsed
+            ):
+                continue
+            parsed.append(
+                {
+                    "parent_id": parent_id,
+                    "child_id": child_id,
+                    "inherit": bool(hierarchy.get("inherit", False)),
+                    "label": hierarchy.get("label"),
+                    "order": hierarchy.get("order"),
+                }
+            )
+        return SubmittedRelations(
+            access_policies=[
+                policy for policy in access_policies if not policy.get("public", False)
+            ],
+            hierarchies=parsed,
+            public=bool(public),
+            public_action=public_action,
+        )
+
     @hierarchy_write
     async def create(  # noqa: C901
         self,
         object: BaseSchemaTypeCreate | dict[str, Any],
         current_user: Optional["CurrentUserData"] = None,
-        parent_id: Optional[uuid.UUID] = None,
-        inherit: Optional[bool] = False,
-        # TBD: add tests in protected resource to check public and public_action creation:
-        # TBD: separate concerns and remove creation of additional polices from the create method,
-        # as it is not the responsibility of the CRUD to create additional policies,
-        # but only to create the resource, access log the creation and give the permission to the creator.
-        # Caller should call AccessPolicyCRUD.create to create additional policies, if needed.
+        *,
         public: Optional[bool] = False,
         public_action: Optional[Action] = None,
-        label: Optional[str] = None,
+        access_policies: Sequence[dict[str, Any]] = (),
+        hierarchies: Sequence[dict[str, Any]] = (),
+        submitted_id: Optional[str] = None,
     ) -> BaseModelType:
-        """Creates a new object.
+        """Creates a new object with its access policies and relationships.
 
-        Supports both authenticated and public resource creation:
-        - Authenticated: Creates access log + owner policy + optional public policy
-        - Public: Only creates public access policy (no owner, no log)
+        Everything commits together or not at all:
+        - the object, its access log and the owner access policy,
+        - the public access policy from `public` or a public entry of `access_policies`,
+        - the other `access_policies`; a `resource_id` that is missing or a `new_*` id
+          becomes the object's id,
+        - the `hierarchies`, where the object is the end that is `None` or equals
+          `submitted_id`: links to children in their submitted `order`, then links
+          to parents. Each goes through its CRUD with the usual authorization checks.
 
         Public creation requires:
         - self.allow_public_create = True
@@ -310,30 +428,21 @@ class BaseCRUD(
         """
         logger.info("BaseCRUD.create")
 
-        is_public_creation = False
         database_object: Optional[BaseModelType] = None
         try:
             # Early validation
-            if label is not None and parent_id is None:
-                raise HTTPException(
-                    status_code=422, detail="A relationship label requires a parent."
-                )
-            if public_action is not None:
-                try:
-                    public_action = Action(public_action)
-                except ValueError as error:
-                    raise HTTPException(
-                        status_code=422, detail="Invalid public action."
-                    ) from error
-            if inherit and not parent_id:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Cannot inherit permissions without a parent.",
-                )
+            relations = self._parse_relations(
+                access_policies, hierarchies, submitted_id, public, public_action
+            )
+            parent_ids = [
+                link["parent_id"]
+                for link in relations.hierarchies
+                if link["parent_id"] is not None
+            ]
 
             # Determine if this is a public (unauthenticated) creation
             is_public_creation = (
-                self.allow_public_create and public and not current_user
+                self.allow_public_create and relations.public and not current_user
             )
 
             # Validate that current_user is present when required
@@ -344,7 +453,7 @@ class BaseCRUD(
                 )
             elif not current_user:
                 if self.entity_type in (ResourceType.text, ResourceType.number):
-                    if parent_id is not None:
+                    for parent_id in parent_ids:
                         if not await self.policy_crud.allows(
                             AccessRequest(
                                 resource_id=parent_id,
@@ -359,7 +468,7 @@ class BaseCRUD(
                 )
                 current_user = CurrentUserData(user_id=public_user_id)
 
-            if parent_id:
+            for parent_id in parent_ids:
                 parent_access_request = AccessRequest(
                     resource_id=parent_id,
                     action=Action.connect,
@@ -409,7 +518,6 @@ class BaseCRUD(
             self.session.add(database_object)
 
             # Create access log
-            # if not is_public_creation:
             access_log = AccessLogCreate(
                 resource_id=database_object.id,
                 action=Action.own,
@@ -418,16 +526,7 @@ class BaseCRUD(
             )
             await self.logging_crud.create(access_log)
 
-            # TBD: merge the sessions for creating the policy and the log
-            # maybe together with creating the object
-            # but we need the id of the object for the policy and the log
-            # The id is already available after model_validate!
-            # TBD: add creating the ResourceTypeLink entry with object_id and self.entity_type
-            # this should be doable in the same database call as the access policy and the access log creation.
-            # self._add_identifier_type_link_to_session(database_object.id)
-
             # Create owner access policy
-            # if not is_public_creation:
             access_policy = AccessPolicyCreate(
                 resource_id=database_object.id,
                 action=Action.own,
@@ -437,38 +536,23 @@ class BaseCRUD(
             await self.policy_crud.create(
                 access_policy, current_user, allow_override=True
             )
-            if parent_id:
-                hierarchy_CRUD = self.hierarchy_CRUD(session=self.session)
-
-                await hierarchy_CRUD.create(
-                    current_user=current_user,
-                    parent_id=parent_id,
-                    child_id=database_object.id,
-                    inherit=inherit,
-                    label=label,
-                )
 
             # Commit the object to the database
             await finish_write(self.session)
             await self.session.refresh(database_object)
 
-            # Create public access policy
-            # TBD: move this responsibility to the caller -
-            # see comments above in the method signature.
-            if public:
-                if not public_action:
-                    public_action = Action.read
+            if relations.public:
                 public_access_policy = AccessPolicyCreate(
                     resource_id=database_object.id,
-                    action=public_action,
+                    action=relations.public_action or Action.read,
                     public=True,
                 )
-                # async with self.policy_CRUD as policy_CRUD:
                 await self.policy_crud.create(
                     public_access_policy,
-                    current_user=current_user,  # Will be None for public creation
+                    current_user=current_user,
                     allow_override=True,  # Always True - public policies don't need authorization
                 )
+            await self._create_relations(database_object.id, current_user, relations)
 
             # Return plaintext to the caller; the envelope stays only in the database.
             self._decrypt_in_place(database_object)
@@ -476,25 +560,8 @@ class BaseCRUD(
 
         except Exception as e:
             await self.session.rollback()
-            # Only log errors for authenticated users
-            if not is_public_creation:
-                try:
-                    database_object_id: Optional[uuid.UUID] = getattr(
-                        database_object, "id", None
-                    )
-                    if database_object_id and current_user:
-                        access_log = AccessLogCreate(
-                            resource_id=database_object_id,
-                            action=Action.own,
-                            identity_id=current_user.user_id,
-                            status_code=404,
-                        )
-                        await self.logging_crud.create(access_log)
-                    # await self._write_log(database_object.id, own, current_user, 404)
-                except Exception as log_error:
-                    logger.error(
-                        f"Error in BaseCRUD.create of an object of type {self.model}, action: {Action.own}, current_user: {current_user}, status_code: {404} results in  {log_error}"
-                    )
+            # The rollback discards anything written for the object, including an access
+            # log of the failure, so the failure is recorded in the application log only:
             logger.error(
                 f"Error in BaseCRUD.create of {self.model.__name__} by user "
                 f"{current_user.user_id if current_user else None}: {e}"
@@ -504,6 +571,37 @@ class BaseCRUD(
             raise HTTPException(
                 status_code=403,
                 detail=f"{self.model.__name__} - Forbidden.",
+            )
+
+    async def _create_relations(
+        self,
+        entity_id: uuid.UUID,
+        current_user: "CurrentUserData",
+        relations: SubmittedRelations,
+    ) -> None:
+        """Write the submitted access policies and relationships of a new entity."""
+        for policy in relations.access_policies:
+            resource_id = policy.get("resource_id")
+            if resource_id is None or str(resource_id).startswith("new_"):
+                policy = {**policy, "resource_id": entity_id}
+            try:
+                access_policy = AccessPolicyCreate(**policy)
+            except ValidationError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+            await self.policy_crud.create(access_policy, current_user)
+        children = sorted(
+            (link for link in relations.hierarchies if link["parent_id"] is None),
+            key=lambda link: (link["order"] is None, link["order"] or 0),
+        )
+        parents = [link for link in relations.hierarchies if link["child_id"] is None]
+        hierarchy_crud = self.hierarchy_CRUD(session=self.session)
+        for link in [*children, *parents]:
+            await hierarchy_crud.create(
+                current_user=current_user,
+                parent_id=link["parent_id"] or entity_id,
+                child_id=link["child_id"] or entity_id,
+                inherit=link["inherit"],
+                label=link["label"],
             )
 
     async def create_file(
@@ -517,8 +615,7 @@ class BaseCRUD(
         file_object = await self.create(
             object={"name": file.filename or "unnamed"},
             current_user=current_user,
-            parent_id=parent_id,
-            inherit=inherit,
+            hierarchies=self.parent_hierarchies(parent_id, inherit),
         )
         try:
             self._provide_data_directory()

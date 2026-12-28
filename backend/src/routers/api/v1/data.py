@@ -1,9 +1,10 @@
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import logging
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
+from pydantic import TypeAdapter
 from pydantic_extra_types.language_code import LanguageAlpha2
 
 from core.security import (
@@ -22,7 +23,6 @@ from core.types import (
     KebabCase,
     SortDirection,
 )
-from crud.access import ResourceHierarchyCRUD
 from crud.data import FileCRUD, LinkCRUD, NumberCRUD, TextCRUD
 from models.data import (
     FileCreate,
@@ -69,6 +69,10 @@ Includes = Annotated[list[CollectionInclude] | None, Query()]
 Name = Annotated[str, Query(min_length=1)]
 Category = Annotated[KebabCase | None, Query()]
 Language = Annotated[LanguageAlpha2 | None, Query()]
+AccessPolicies = Annotated[str | None, Query(alias="access-policies")]
+Hierarchies = Annotated[str | None, Query()]
+SubmittedId = Annotated[str | None, Query(alias="submitted-id")]
+SubmittedList = TypeAdapter(list[dict[str, Any]])
 
 
 async def _collection(view, response, token_payload, guards, parent_id, label):
@@ -77,15 +81,7 @@ async def _collection(view, response, token_payload, guards, parent_id, label):
         return await crud.read_labeled(current_user, parent_id, label)
 
 
-async def _emit_file_transfer(
-    file_row,
-    created: bool = False,
-    parent_id: UUID | None = None,
-    inherit: bool = False,
-    order: int | None = None,
-    parent_namespace: str | None = None,
-    ancestor_ids: set[UUID] | None = None,
-) -> None:
+async def _emit_file_transfer(file_row, created: bool = False) -> None:
     try:
         from core.socketio import socketio_server
 
@@ -110,38 +106,6 @@ async def _emit_file_transfer(
                 namespace="/file",
                 to="unscoped",
             )
-        if created and parent_id is not None:
-            status = {
-                "success": "linked",
-                "id": str(file_row.id),
-                "parent_id": str(parent_id),
-                "inherit": inherit,
-            }
-            if order is not None:
-                status["order"] = order
-            await socketio_server.emit(
-                "status",
-                status,
-                namespace="/file",
-                to=[f"resource:{file_row.id}", f"parent:{parent_id}"],
-            )
-            parent_namespace = parent_namespace or "/file"
-            if parent_namespace != "/file":
-                await socketio_server.emit(
-                    "status",
-                    status,
-                    namespace=parent_namespace,
-                    to=f"resource:{parent_id}",
-                )
-            for ancestor_id in ancestor_ids or set():
-                ancestor_status = {**status, "ancestor_id": str(ancestor_id)}
-                for namespace in {"/file", parent_namespace}:
-                    await socketio_server.emit(
-                        "status",
-                        ancestor_status,
-                        namespace=namespace,
-                        to=f"parent:{ancestor_id}",
-                    )
     except Exception:
         logger.exception("File bytes were saved, but Socket.IO notification failed.")
 
@@ -392,55 +356,59 @@ async def post_file(
     inherit: bool = False,
     category: Category = None,
     language: Language = None,
+    access_policies: AccessPolicies = None,
+    hierarchies: Hierarchies = None,
+    submitted_id: SubmittedId = None,
     token_payload: Token = None,
     guards: GuardTypes = Depends(write_guards),
 ):
+    """Uploads a new File together with its access policies and links.
+
+    `access-policies` and `hierarchies` are JavaScript Object Notation (JSON) lists in
+    the format of the Socket.IO `submit` event; `submitted-id` is the client's `new_*`
+    id marking the new File in them. Bytes, metadata, access policies and links are
+    stored all or nothing.
+    """
+    from core.socketio import socketio_server
+
     current_user = await check_token_against_guards(token_payload, guards)
     content = FileCreate(name=name, category=category, language=language)
-    parent_namespace = None
-    ancestor_ids = None
-    hierarchy_order = None
+    try:
+        submitted_policies = (
+            SubmittedList.validate_json(access_policies) if access_policies else []
+        )
+        submitted_hierarchies = (
+            SubmittedList.validate_json(hierarchies) if hierarchies else []
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    namespace = socketio_server.namespace_handlers["/file"]
     async with file_view.crud() as crud:
+        all_hierarchies = [
+            *crud.parent_hierarchies(parent_id, inherit, label),
+            *submitted_hierarchies,
+        ]
         file_row = await crud.create_upload(
             content,
             current_user,
             request.stream(),
-            parent_id=parent_id,
-            inherit=inherit,
-            label=label,
+            access_policies=submitted_policies,
+            hierarchies=all_hierarchies,
+            submitted_id=submitted_id,
         )
-        if parent_id is not None:
-            try:
-                from crud.access import get_types_by_id
-                from routers.socketio.v1 import registry_namespaces
-
-                parent_type = (await get_types_by_id(crud.session, {parent_id})).get(
-                    parent_id
-                )
-                if parent_type is not None:
-                    parent_type_name = getattr(parent_type, "value", parent_type)
-                    parent_namespace = registry_namespaces.get(parent_type_name)
-                hierarchy_crud = ResourceHierarchyCRUD(session=crud.session)
-                relationships = await hierarchy_crud.read(
-                    current_user=current_user,
-                    parent_id=parent_id,
-                    child_id=file_row.id,
-                )
-                hierarchy_order = relationships[0].order if relationships else None
-                ancestor_ids = await hierarchy_crud.read_ancestor_ids(parent_id)
-            except Exception:
-                logger.exception(
-                    "File bytes were saved, but parent notification could not be prepared."
-                )
-    await _emit_file_transfer(
-        file_row,
-        created=True,
-        parent_id=parent_id,
-        inherit=inherit,
-        order=hierarchy_order,
-        parent_namespace=parent_namespace,
-        ancestor_ids=ancestor_ids,
-    )
+        try:
+            links = await namespace._describe_created_links(
+                crud, current_user, file_row.id, all_hierarchies, submitted_id
+            )
+        except Exception:
+            logger.exception("File was saved, but describing its links failed.")
+            links = []
+    await _emit_file_transfer(file_row, created=True)
+    for link in links:
+        try:
+            await namespace._announce_link(None, link)
+        except Exception:
+            logger.exception("File was saved, but announcing its link failed.")
     return file_row
 
 

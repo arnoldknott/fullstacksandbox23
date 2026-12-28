@@ -1,6 +1,6 @@
 import type { Action } from '$lib/accessHandler';
 import { EntityContainer } from '$lib/entityContainer.svelte';
-import type { AccessPolicy, FileExtended, FileResource } from '$lib/types';
+import type { AccessPolicy, FileExtended, FileResource, Hierarchy } from '$lib/types';
 
 export type StagedFileStatus = 'staged' | 'uploading' | 'processing' | 'error';
 
@@ -14,6 +14,9 @@ export type FileUploadOptions = {
 	parentId?: string;
 	inherit?: boolean;
 	label?: string;
+	// Stored together with the File, all or nothing; the staged file's `new_` id marks the File:
+	accessPolicies?: AccessPolicy[];
+	hierarchies?: Hierarchy[];
 };
 
 /**
@@ -233,13 +236,17 @@ export class StagedFiles {
 	async create(item: StagedFile, options: FileUploadOptions = {}) {
 		const file = item.file;
 		if (!file) return undefined;
+		const asJson = (list?: unknown[]) => (list?.length ? JSON.stringify(list) : undefined);
 		const parameters = {
 			name: item.name.trim(),
 			category: item.category ?? options.category,
 			language: options.language,
 			'parent-id': options.parentId,
 			inherit: options.parentId && options.inherit ? 'true' : undefined,
-			label: options.label
+			label: options.label,
+			'submitted-id': item.id,
+			'access-policies': asJson(options.accessPolicies),
+			hierarchies: asJson(options.hierarchies)
 		};
 		const query = Object.entries(parameters)
 			.filter((entry): entry is [string, string] => Boolean(entry[1]))

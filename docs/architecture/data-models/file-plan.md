@@ -78,7 +78,11 @@ metadata. Byte transfer uses REST only:
 
 - Upload (create): stream the raw request body, not multipart. The client sends
   the display name as the `name` query parameter, plus the optional parent and
-  relationship label.
+  relationship label. The optional `access-policies` and `hierarchies` query
+  parameters carry JSON lists in the Socket.IO `submit` format; the client's
+  `new_*` identifier, sent as `submitted-id`, marks the new File in them. The
+  File, its policies, and its links are stored all or nothing, together with the
+  bytes.
 - Replace bytes: stream the raw request body to the identifier's content
   endpoint.
 - Download: stream the bytes from the identifier's content endpoint after the
@@ -201,18 +205,21 @@ database row, not with filesystem locks, which are unreliable on network shares.
 Keep the lock short; never hold it or a database transaction while streaming an
 upload.
 
-1. Stream the body to the partial file without a lock or open transaction.
+1. Stream the body to the partial file without a lock or open transaction. An
+   upload generates the File identifier before streaming.
 2. `fsync` the partial file, then detect its media type.
-3. In a short transaction holding the lock: update `media_type` and `size`,
-   write the `write` access-log entry, `os.replace` the partial file onto
-   `<uuid>`, then commit.
+3. In a short transaction holding the lock: create the File row with
+   `media_type` and `size` (upload) or update them (replacement), create the
+   submitted access policies and links (upload), write the `write` access-log
+   entry, `os.replace` the partial file onto `<uuid>`, then commit.
 
 Implement the finalise step as one reusable function for uploads, replacements,
 and future derived files.
 
 Failure ordering:
 
-- Create: if the commit fails, remove the final file.
+- Create: if any step or the commit fails, remove the final file. No File row,
+  policy, or link remains.
 - Replace: move the current bytes to `<uuid>.<attempt-uuid>.old`, move the new
   bytes into place, then commit. Delete the `.old` file after success; restore it
   if the commit fails.

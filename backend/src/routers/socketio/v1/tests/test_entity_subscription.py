@@ -27,9 +27,9 @@ from routers.socketio.v1.data import (
     TextNamespace,
 )
 from crud.access import ResourceHierarchyCRUD
-from crud.data import FileCRUD, LinkCRUD, NumberCRUD, TextCRUD
+from crud.data import FILE_DIRECTORY, FileCRUD, LinkCRUD, NumberCRUD, TextCRUD
 from crud.identity import GroupCRUD
-from models.data import Link, Number, Text
+from models.data import File, Link, Number, Text
 from routers.socketio.v1.identities import GroupNamespace
 from routers.socketio.v1.presentation_namespace import PresentationNamespace
 from routers.socketio.v1.quiz_namespace import MessageNamespace, QuestionNamespace
@@ -433,6 +433,41 @@ async def test_file_socket_creates_metadata_only_and_rejects_server_controlled_m
         await namespace.on_submit("sid", {"payload": payload})
         assert server.emit.await_count == 1
         assert server.emit.await_args.args[1]["error"]
+
+
+@pytest.mark.anyio
+async def test_file_socket_submit_is_all_or_nothing(register_current_user):
+    admin = await register_current_user()
+    user = await register_current_user(current_user_data_user1)
+    async with TextCRUD() as crud:
+        foreign = await crud.create(Text.Create(content="foreign"), admin)
+    server = SimpleNamespace(emit=AsyncMock(), enter_room=AsyncMock())
+    namespace = FileNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    async def stored_state():
+        async with FileCRUD() as crud:
+            rows = (
+                await crud.session.exec(select(func.count()).select_from(File))
+            ).one()
+        files = set(FILE_DIRECTORY.iterdir()) if FILE_DIRECTORY.exists() else set()
+        return rows, files
+
+    before = await stored_state()
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_file", "name": "denied.txt"},
+            "hierarchies": [{"parent_id": str(foreign.id), "child_id": "new_file"}],
+        },
+    )
+    statuses = [
+        call.args[1] for call in server.emit.await_args_list if call.args[0] == "status"
+    ]
+    assert [s for s in statuses if "error" in s], statuses
+    assert not [s for s in statuses if "success" in s], statuses
+    server.enter_room.assert_not_awaited()
+    assert await stored_state() == before
 
 
 @pytest.mark.anyio

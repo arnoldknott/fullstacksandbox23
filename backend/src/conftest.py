@@ -868,7 +868,11 @@ async def add_test_sub_group(
     if not current_user:
         current_user = await current_user_from_azure_token()
     async with GroupCRUD() as crud:
-        added_sub_group = await crud.create(sub_group, current_user, parent_id, inherit)
+        added_sub_group = await crud.create(
+            sub_group,
+            current_user,
+            hierarchies=crud.parent_hierarchies(parent_id, inherit),
+        )
 
     return added_sub_group
 
@@ -910,7 +914,9 @@ async def add_many_test_sub_groups(
             current_user = await current_user_from_azure_token(token_payload)
             async with GroupCRUD() as crud:
                 added_sub_group = await crud.create(
-                    sub_group, current_user, parent_identity_id
+                    sub_group,
+                    current_user,
+                    hierarchies=crud.parent_hierarchies(parent_identity_id),
                 )
             sub_groups.append(added_sub_group)
 
@@ -980,7 +986,9 @@ async def add_many_test_sub_sub_groups(
             current_user = await current_user_from_azure_token(token_payload)
             async with GroupCRUD() as crud:
                 added_sub_sub_group = await crud.create(
-                    sub_sub_group, current_user, parent_identity_id
+                    sub_sub_group,
+                    current_user,
+                    hierarchies=crud.parent_hierarchies(parent_identity_id),
                 )
             sub_sub_groups.append(added_sub_sub_group)
 
@@ -1011,7 +1019,11 @@ async def add_one_test_resource(
             current_user = await current_user_from_azure_token()
 
         async with crud_class() as crud:
-            added_resource = await crud.create(resource_data, current_user, parent_id)
+            added_resource = await crud.create(
+                resource_data,
+                current_user,
+                hierarchies=crud.parent_hierarchies(parent_id),
+            )
 
         return added_resource
 
@@ -1037,7 +1049,9 @@ async def add_many_test_resources(
             current_user = await current_user_from_azure_token(token_payload)
             async with crud() as crud_instance:
                 added_resource = await crud_instance.create(
-                    resource_data, current_user, parent_id
+                    resource_data,
+                    current_user,
+                    hierarchies=crud_instance.parent_hierarchies(parent_id),
                 )
             resources.append(added_resource)
 

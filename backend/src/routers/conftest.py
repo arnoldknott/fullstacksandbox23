@@ -298,7 +298,9 @@ async def add_test_protected_child(
     await add_one_test_access_policy(access_policy, current_user_data_admin)
     async with ProtectedChildCRUD() as crud:
         added_protected_child = await crud.create(
-            protected_child, current_user, parent_id, inherit
+            protected_child,
+            current_user,
+            hierarchies=crud.parent_hierarchies(parent_id, inherit),
         )
 
     return added_protected_child
@@ -341,7 +343,9 @@ async def add_many_test_protected_children(
         for protected_child in many_test_protected_child_resources:
             async with ProtectedChildCRUD() as crud:
                 added_protected_child = await crud.create(
-                    protected_child, current_user, parent_resource_id
+                    protected_child,
+                    current_user,
+                    hierarchies=crud.parent_hierarchies(parent_resource_id),
                 )
             protected_children.append(added_protected_child)
 
@@ -365,7 +369,9 @@ async def add_test_protected_grandchild(
         current_user = await current_user_from_azure_token()
     async with ProtectedChildCRUD() as crud:
         added_protected_grandchild = await crud.create(
-            protected_grandchild, current_user, parent_id, inherit
+            protected_grandchild,
+            current_user,
+            hierarchies=crud.parent_hierarchies(parent_id, inherit),
         )
 
     return added_protected_grandchild
@@ -410,7 +416,9 @@ async def add_many_test_protected_grandchildren(
         for protected_grandchild in many_test_protected_grandchild_resources:
             async with ProtectedGrandChildCRUD() as crud:
                 added_protected_grandchild = await crud.create(
-                    protected_grandchild, current_user, parent_resource_id
+                    protected_grandchild,
+                    current_user,
+                    hierarchies=crud.parent_hierarchies(parent_resource_id),
                 )
             protected_grandchildren.append(added_protected_grandchild)
 

@@ -1,19 +1,26 @@
 import asyncio
+import json
 from typing import cast
+from unittest.mock import AsyncMock
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import delete, func, update
 from sqlmodel import SQLModel, select
 
 from core.encryption import is_encryption_envelope
 from core.security import provide_http_token_payload
 from core.types import Action
-from crud.data import FileCRUD
-from models.access import ResourceHierarchy
-from models.data import Number, Text
+from crud.data import FILE_DIRECTORY, FileCRUD
+from models.access import AccessPolicy, ResourceHierarchy
+from models.data import File, Number, Text
 from models.presentation import Presentation
-from tests.utils import token_admin_read_write, token_user1_read_write
+from tests.utils import (
+    identity_id_user2,
+    token_admin_read_write,
+    token_user1_read_write,
+)
 
 access_policy_table = SQLModel.metadata.tables["accesspolicy"]
 
@@ -977,6 +984,189 @@ async def test_file_partial_upload_is_removed_when_stream_fails():
     with pytest.raises(RuntimeError, match="request stream failed"):
         await FileCRUD._write_partial(partial_path, failing_body())
     assert not partial_path.exists()
+
+
+PENDING_FILE_ID = "new_upload"
+
+
+def _submitted_query(**lists) -> str:
+    return "&".join(
+        [f"submitted-id={PENDING_FILE_ID}"]
+        + [f"{name}={quote(json.dumps(value))}" for name, value in lists.items()]
+    )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_user1_read_write], indirect=True
+)
+async def test_file_upload_creates_access_policies_and_links(
+    async_client, app_override_provide_http_token_payload, monkeypatch
+):
+    from core.socketio import socketio_server
+
+    first = await async_client.post("/api/v1/text", json={"content": "first"})
+    second = await async_client.post("/api/v1/text", json={"content": "second"})
+    first_id, second_id = first.json()["id"], second.json()["id"]
+    emit = AsyncMock()
+    monkeypatch.setattr(socketio_server, "emit", emit)
+
+    query = _submitted_query(
+        hierarchies=[
+            {"parent_id": second_id, "child_id": PENDING_FILE_ID, "label": "attachment"}
+        ],
+        **{
+            "access-policies": [
+                {"resource_id": PENDING_FILE_ID, "public": True, "action": "read"}
+            ]
+        },
+    )
+    created = await async_client.post(
+        f"/api/v1/file?name=shared.txt&parent-id={first_id}&{query}",
+        content=b"shared bytes",
+    )
+    assert created.status_code == 201, created.text
+    file_id = created.json()["id"]
+    try:
+        for parent_id in (first_id, second_id):
+            parent = await async_client.get(f"/api/v1/text/{parent_id}")
+            assert [item["id"] for item in parent.json()["file_children"]] == [file_id]
+        linked = {
+            (call.args[1]["parent_id"], call.kwargs["namespace"]): call
+            for call in emit.await_args_list
+            if call.args[0] == "status"
+            and call.args[1].get("success") == "linked"
+            and "ancestor_id" not in call.args[1]
+        }
+        second_link = linked[(second_id, "/file")]
+        assert second_link.args[1]["id"] == file_id
+        assert second_link.args[1]["label"] == "attachment"
+        assert f"parent:{second_id}" in second_link.kwargs["to"]
+        assert (first_id, "/text") in linked
+
+        app_override_provide_http_token_payload.dependency_overrides[
+            provide_http_token_payload
+        ] = lambda: None
+        anonymous_download = await async_client.get(f"/api/v1/file/{file_id}/content")
+        assert anonymous_download.status_code == 200
+        assert anonymous_download.content == b"shared bytes"
+    finally:
+        app_override_provide_http_token_payload.dependency_overrides[
+            provide_http_token_payload
+        ] = lambda: token_user1_read_write
+        deleted = await async_client.delete(f"/api/v1/file/{file_id}")
+        assert deleted.status_code == 200, deleted.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_user1_read_write], indirect=True
+)
+async def test_file_upload_is_all_or_nothing(
+    async_client, app_override_provide_http_token_payload
+):
+    own = await async_client.post("/api/v1/text", json={"content": "own"})
+    own_id = own.json()["id"]
+    app_override_provide_http_token_payload.dependency_overrides[
+        provide_http_token_payload
+    ] = lambda: token_admin_read_write
+    foreign = await async_client.post("/api/v1/text", json={"content": "foreign"})
+    foreign_id = foreign.json()["id"]
+    app_override_provide_http_token_payload.dependency_overrides[
+        provide_http_token_payload
+    ] = lambda: token_user1_read_write
+
+    async def stored_state():
+        async with FileCRUD() as crud:
+            rows = [
+                (await crud.session.exec(select(func.count()).select_from(model))).one()
+                for model in (File, AccessPolicy, ResourceHierarchy)
+            ]
+        files = set(FILE_DIRECTORY.iterdir()) if FILE_DIRECTORY.exists() else set()
+        return rows, files
+
+    before = await stored_state()
+    for query, status_code in (
+        # The link to the own parent succeeds before the link to the foreign one fails:
+        (
+            _submitted_query(
+                hierarchies=[
+                    {"parent_id": own_id, "child_id": PENDING_FILE_ID},
+                    {"parent_id": foreign_id, "child_id": PENDING_FILE_ID},
+                ]
+            ),
+            403,
+        ),
+        # An access policy on a foreign resource is denied after the File exists:
+        (
+            _submitted_query(
+                **{
+                    "access-policies": [
+                        {
+                            "resource_id": foreign_id,
+                            "identity_id": str(identity_id_user2),
+                            "action": "read",
+                        }
+                    ]
+                }
+            ),
+            403,
+        ),
+        (
+            _submitted_query(hierarchies=[{"parent_id": own_id, "child_id": own_id}]),
+            422,
+        ),
+        # Without `submitted-id`, no end of a hierarchy marks the new File:
+        (
+            "hierarchies="
+            + quote(json.dumps([{"parent_id": own_id, "child_id": PENDING_FILE_ID}])),
+            422,
+        ),
+        (
+            _submitted_query(
+                **{"access-policies": [{"public": True}, {"public": True}]}
+            ),
+            409,
+        ),
+        ("hierarchies=not-json", 422),
+    ):
+        response = await async_client.post(
+            f"/api/v1/file?name=denied.txt&{query}", content=b"denied bytes"
+        )
+        assert response.status_code == status_code, response.text
+        assert await stored_state() == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "mocked_provide_http_token_payload", [token_user1_read_write], indirect=True
+)
+async def test_text_create_without_parent_is_all_or_nothing(
+    async_client, app_override_provide_http_token_payload, monkeypatch
+):
+    from crud.access import AccessPolicyCRUD
+
+    create_policy = AccessPolicyCRUD.create
+
+    async def fail_public_policy(self, policy, *args, **kwargs):
+        if policy.public:
+            raise RuntimeError("Public access policy could not be stored.")
+        return await create_policy(self, policy, *args, **kwargs)
+
+    monkeypatch.setattr(AccessPolicyCRUD, "create", fail_public_policy)
+
+    async def stored_texts():
+        async with FileCRUD() as crud:
+            return (
+                await crud.session.exec(select(func.count()).select_from(Text))
+            ).one()
+
+    before = await stored_texts()
+    response = await async_client.post(
+        "/api/v1/text?public=true", json={"content": "half public"}
+    )
+    assert response.status_code == 403, response.text
+    assert await stored_texts() == before
 
 
 @pytest.mark.anyio

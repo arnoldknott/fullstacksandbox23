@@ -127,6 +127,9 @@ then identity. Authorization, cycle checks, label uniqueness, ordering, and the
 dependent mutation run after acquiring the lock and commit together; nested
 helpers flush rather than commit. Deletion cleanup, provider membership
 synchronization, and account merging participate in the same protocol.
+Creating an entity without hierarchies uses the same transaction without a lock, so
+the entity, its access log, and its owner and submitted access policies commit
+together.
 
 Lock waits are bounded to five seconds, statements to thirty seconds, and idle
 transactions to thirty seconds. Failed or cancelled operations explicitly roll
