@@ -5,9 +5,9 @@ export const connectDialogResourceId = 'text-intro';
 
 export const connectDialogEntities: Partial<Record<ConnectableType, AnyEntityExtended[]>> = {
 	presentation: [
-		{ id: 'presentation-kickoff', source: 'Kick-off presentation' },
-		{ id: 'presentation-review', source: 'Quarterly review' },
-		{ id: 'presentation-workshop', source: 'Design workshop' }
+		{ id: 'presentation-kickoff', source: 'Kick-off presentation', path: '/kick-off' },
+		{ id: 'presentation-review', source: 'Quarterly review', path: '/quarterly-review' },
+		{ id: 'presentation-workshop', source: 'Design workshop', path: '/design-workshop' }
 	],
 	text: [
 		{ id: 'text-intro', content: 'Introduction' },

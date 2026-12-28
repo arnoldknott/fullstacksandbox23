@@ -1385,6 +1385,25 @@ class BaseHierarchyCRUD(
                 status_code=409, detail="Relationship label already exists."
             )
 
+    def _readable_relationships_statement(
+        self, current_user: Optional[CurrentUserData]
+    ) -> Any:
+        """Select edges whose parent and child the current user can read."""
+        model = cast(Any, self.model)
+        parent_identifier = aliased(IdentifierTypeLink)
+        child_identifier = aliased(IdentifierTypeLink)
+        statement = (
+            select(self.model)
+            .join(parent_identifier, parent_identifier.id == model.parent_id)
+            .join(child_identifier, child_identifier.id == model.child_id)
+        )
+        statement = self.policy_crud.filters_allowed(
+            statement, Action.read, parent_identifier, current_user
+        )
+        return self.policy_crud.filters_allowed(
+            statement, Action.read, child_identifier, current_user
+        )
+
     # TBD: consider exposing as endpoint and/or sock.io event?
     # Currently not absolutely necesary,
     # as all children get transferred in the read event of a parent resource
@@ -1403,26 +1422,8 @@ class BaseHierarchyCRUD(
                     status_code=400, detail="Bad request: no id provided."
                 )
 
-            identifier_type_link_parent = aliased(IdentifierTypeLink)
-            identifier_type_link_child = aliased(IdentifierTypeLink)
             # TBD: is a condition required if only parent_id or child_id is provided?
-            statement = (
-                select(self.model)
-                .join(
-                    identifier_type_link_parent,
-                    identifier_type_link_parent.id == model.parent_id,
-                )
-                .join(
-                    identifier_type_link_child,
-                    identifier_type_link_child.id == model.child_id,
-                )
-            )
-            statement = self.policy_crud.filters_allowed(
-                statement, Action.read, identifier_type_link_parent, current_user
-            )
-            statement = self.policy_crud.filters_allowed(
-                statement, Action.read, identifier_type_link_child, current_user
-            )
+            statement = self._readable_relationships_statement(current_user)
             if parent_id:
                 statement = statement.where(model.parent_id == parent_id)
             if child_id:
@@ -1497,25 +1498,38 @@ class BaseHierarchyCRUD(
         if not descendant_ids:
             return []
         model = cast(Any, self.model)
-        parent_identifier = aliased(IdentifierTypeLink)
-        child_identifier = aliased(IdentifierTypeLink)
-        statement = (
-            select(self.model)
-            .join(parent_identifier, parent_identifier.id == model.parent_id)
-            .join(child_identifier, child_identifier.id == model.child_id)
-            .where(
-                model.parent_id.in_({root_id, *descendant_ids}),
-                model.child_id.in_(descendant_ids),
-            )
-        )
-        statement = self.policy_crud.filters_allowed(
-            statement, Action.read, parent_identifier, current_user
-        )
-        statement = self.policy_crud.filters_allowed(
-            statement, Action.read, child_identifier, current_user
+        statement = self._readable_relationships_statement(current_user).where(
+            model.parent_id.in_({root_id, *descendant_ids}),
+            model.child_id.in_(descendant_ids),
         )
         response = await self._session().exec(statement)
         return [self.read_model.model_validate(relation) for relation in response.all()]
+
+    async def read_adjacent_relationships(
+        self,
+        current_user: Optional[CurrentUserData],
+        entity_ids: set[UUID],
+    ) -> dict[UUID, list[BaseHierarchyModelRead]]:
+        """Read accessible edges to parents and children, grouped by each given entity."""
+        relationships_by_entity: dict[UUID, list[BaseHierarchyModelRead]] = {
+            entity_id: [] for entity_id in entity_ids
+        }
+        if not entity_ids:
+            return relationships_by_entity
+        model = cast(Any, self.model)
+        statement = self._readable_relationships_statement(current_user).where(
+            or_(
+                col(model.parent_id).in_(entity_ids),
+                col(model.child_id).in_(entity_ids),
+            )
+        )
+        response = await self._session().exec(statement)
+        for result in response.all():
+            edge = cast(Any, result)
+            relation = self.read_model.model_validate(result)
+            for entity_id in {edge.parent_id, edge.child_id} & entity_ids:
+                relationships_by_entity[entity_id].append(relation)
+        return relationships_by_entity
 
     @hierarchy_write
     async def update(

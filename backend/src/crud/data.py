@@ -2,7 +2,7 @@ import asyncio
 import errno
 import logging
 import os
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterable, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -17,6 +17,7 @@ from sqlmodel import SQLModel, col, select
 from core.types import Action, CurrentUserData
 from crud.access import ResourceHierarchyCRUD
 from crud.base import BaseCRUD
+from crud.transactions import hierarchy_transaction
 from models.access import AccessLog
 from models.data import File, FileCreate, FileUpdate, Link, Number, Text
 
@@ -154,60 +155,57 @@ class DataCRUD(BaseCRUD):
 
 class TextCRUD(DataCRUD):
     def __init__(self):
-        super().__init__(Text, allow_standalone=True, allow_public_create=True)
+        super().__init__(Text, allow_public_create=True)
 
 
 class LinkCRUD(DataCRUD):
     def __init__(self):
-        super().__init__(Link, allow_standalone=True, allow_public_create=True)
+        super().__init__(Link, allow_public_create=True)
 
 
 class NumberCRUD(DataCRUD):
     def __init__(self):
-        super().__init__(Number, allow_standalone=True, allow_public_create=True)
+        super().__init__(Number, allow_public_create=True)
 
 
 class FileCRUD(DataCRUD):
     def __init__(self):
-        super().__init__(File, allow_standalone=True, allow_public_create=False)
+        super().__init__(File, allow_public_create=False)
 
     async def create(
         self,
         object: SQLModel | dict[str, Any],
         current_user: CurrentUserData | None = None,
-        parent_id: UUID | None = None,
-        inherit: bool | None = False,
+        *,
         public: bool | None = False,
         public_action: Action | None = None,
-        label: str | None = None,
+        access_policies: Sequence[dict[str, Any]] = (),
+        hierarchies: Sequence[dict[str, Any]] = (),
+        submitted_id: str | None = None,
     ):
-        if current_user is None:
-            raise HTTPException(status_code=403, detail="File writes require login.")
-        if public and public_action in (Action.write, Action.own):
-            raise HTTPException(
-                status_code=403,
-                detail="Public write access is not allowed for Files.",
-            )
-
-        async def empty_body() -> AsyncIterable[bytes]:
-            yield b""
-
+        """Creates a File without content, with its access policies and links."""
         return await self.create_upload(
-            (
-                object
-                if isinstance(object, FileCreate)
-                else FileCreate.model_validate(
-                    object.model_dump() if isinstance(object, SQLModel) else object
-                )
-            ),
+            self._file_create(object),
             current_user,
-            empty_body(),
-            parent_id=parent_id,
-            inherit=bool(inherit),
-            label=label,
+            self._empty_body(),
             public=bool(public),
             public_action=public_action,
+            access_policies=access_policies,
+            hierarchies=hierarchies,
+            submitted_id=submitted_id,
         )
+
+    @staticmethod
+    def _file_create(object: SQLModel | dict[str, Any]) -> FileCreate:
+        if isinstance(object, FileCreate):
+            return object
+        return FileCreate.model_validate(
+            object.model_dump() if isinstance(object, SQLModel) else object
+        )
+
+    @staticmethod
+    async def _empty_body() -> AsyncIterable[bytes]:
+        yield b""
 
     @staticmethod
     def file_path(file_id: UUID) -> Path:
@@ -227,61 +225,74 @@ class FileCRUD(DataCRUD):
         content: FileCreate,
         current_user: CurrentUserData | None,
         body: AsyncIterable[bytes],
-        parent_id: UUID | None = None,
-        inherit: bool = False,
-        label: str | None = None,
         public: bool = False,
         public_action: Action | None = None,
+        access_policies: Sequence[dict[str, Any]] = (),
+        hierarchies: Sequence[dict[str, Any]] = (),
+        submitted_id: str | None = None,
     ):
+        """Streams the bytes first, then stores the File in one hierarchy transaction.
+
+        The transaction creates the row with its size and media type, its submitted
+        access policies and links, and installs the bytes before committing. Nothing
+        remains after a failure.
+        """
         if current_user is None:
             raise HTTPException(status_code=403, detail="File writes require login.")
-        created = await super().create(
-            content,
-            current_user,
-            parent_id=parent_id,
-            inherit=inherit,
-            public=public,
-            public_action=public_action,
-            label=label,
+        relations = self._parse_relations(
+            access_policies, hierarchies, submitted_id, public, public_action
         )
-        if created.id is None:
-            raise RuntimeError("The created File has no identifier.")
-
-        file_id = created.id
-        await self.session.rollback()
-        attempt_id = uuid4()
-        partial_path = self._partial_path(file_id, attempt_id)
+        if relations.public and relations.public_action in (Action.write, Action.own):
+            raise HTTPException(
+                status_code=403,
+                detail="Public write access is not allowed for Files.",
+            )
+        file_id = uuid4()
+        partial_path = self._partial_path(file_id, uuid4())
+        final_path = self.file_path(file_id)
+        installed = False
         try:
             size, sample = await self._write_partial(partial_path, body)
             media_type = await self._detect_media_type(sample)
-            await self._finalise_upload(
-                file_id,
-                current_user,
-                partial_path,
-                attempt_id,
-                size,
-                media_type,
-            )
-            await self.session.refresh(created)
-            return created
-        except BaseException:
-            with anyio.CancelScope(shield=True):
-                metadata_deleted = False
-                try:
-                    await self.session.rollback()
-                    await super().delete(current_user, file_id)
-                    metadata_deleted = True
-                except Exception:
-                    logger.exception(
-                        "Unable to remove File metadata after upload failure."
+            async with hierarchy_transaction(self.session, self.hierarchy):
+                created = await super().create(
+                    {
+                        **content.model_dump(),
+                        "id": file_id,
+                        "media_type": media_type,
+                        "size": size,
+                    },
+                    current_user,
+                    public=public,
+                    public_action=public_action,
+                    access_policies=access_policies,
+                    hierarchies=hierarchies,
+                    submitted_id=submitted_id,
+                )
+                self.session.add(
+                    AccessLog(
+                        resource_id=file_id,
+                        identity_id=current_user.user_id,
+                        action=Action.write,
+                        status_code=200,
                     )
-                if metadata_deleted:
-                    try:
-                        await self._remove_file(self.file_path(file_id))
-                    except OSError:
-                        logger.exception(
-                            "Unable to remove File bytes after upload failure."
-                        )
+                )
+                await self._replace_path(partial_path, final_path)
+                installed = True
+            return created
+        except BaseException as error:
+            if installed:
+                try:
+                    await self._remove_file(final_path)
+                except OSError:
+                    logger.exception(
+                        "Unable to remove File bytes after upload failure."
+                    )
+            if isinstance(error, OSError):
+                logger.exception("Unable to store File bytes.")
+                raise HTTPException(
+                    status_code=500, detail="File bytes could not be stored."
+                ) from error
             raise
         finally:
             await self._remove_file(partial_path)

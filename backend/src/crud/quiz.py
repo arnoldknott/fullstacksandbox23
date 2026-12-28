@@ -24,7 +24,7 @@ from .base import BaseCRUD
 #     ]
 # ):
 #     def __init__(self):
-#         super().__init__(Quiz, allow_standalone=True)
+#         super().__init__(Quiz)
 
 
 class QuestionCRUD(
@@ -36,7 +36,7 @@ class QuestionCRUD(
     ]
 ):
     def __init__(self):
-        super().__init__(Question, allow_standalone=True, allow_public_create=True)
+        super().__init__(Question, allow_public_create=True)
 
 
 class MessageCRUD(
@@ -48,7 +48,7 @@ class MessageCRUD(
     ]
 ):
     def __init__(self):
-        super().__init__(Message, allow_standalone=True, allow_public_create=True)
+        super().__init__(Message, allow_public_create=True)
 
 
 class NumericalCRUD(

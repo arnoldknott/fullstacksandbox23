@@ -116,21 +116,20 @@ describe('parent-context entity tables', () => {
 		socket.handlers.get('status')?.({
 			success: 'link-updated',
 			id: 'text-1',
-			parent_id: 'presentation-1'
-		});
-		expect(socket.emit).toHaveBeenCalledWith('read', 'text-1');
-		socket.handlers.get('transferred')?.({
-			id: 'text-1',
-			content: 'Heading',
-			hierarchies: [{ parent_id: 'presentation-1', child_id: 'text-1', label: 'updated-label' }]
+			parent_id: 'presentation-1',
+			child_id: 'text-1',
+			label: 'updated-label'
 		});
 		await waitFor(() => expect(within(rowFor('Heading')).getByText('updated-label')).toBeVisible());
-		socket.handlers.get('transferred')?.({
+		socket.handlers.get('status')?.({
+			success: 'link-updated',
 			id: 'text-1',
-			content: 'Heading',
-			hierarchies: [{ parent_id: 'presentation-1', child_id: 'text-1', label: null }]
+			parent_id: 'presentation-1',
+			child_id: 'text-1',
+			label: null
 		});
 		await waitFor(() => expect(within(rowFor('Heading')).getByText('—')).toBeVisible());
+		expect(socket.emit).not.toHaveBeenCalledWith('read', 'text-1');
 	});
 
 	test('shows a new text label after the linked child is read', async () => {
@@ -143,7 +142,8 @@ describe('parent-context entity tables', () => {
 			success: 'linked',
 			id: 'text-new',
 			parent_id: 'number-parent',
-			inherit: true
+			inherit: true,
+			label: 'new-label'
 		});
 		expect(socket.emit).toHaveBeenCalledWith('read', 'text-new');
 		socket.handlers.get('transferred')?.({
@@ -190,14 +190,11 @@ describe('parent-context entity tables', () => {
 		socket.handlers.get('status')?.({
 			success: 'link-updated',
 			id: 'number-1',
-			parent_id: 'text-parent'
-		});
-		expect(socket.emit).toHaveBeenCalledWith('read', 'number-1');
-		socket.handlers.get('transferred')?.({
-			id: 'number-1',
-			value: 42,
-			hierarchies: [{ parent_id: 'text-parent', child_id: 'number-1', label: 'updated-count' }]
+			parent_id: 'text-parent',
+			child_id: 'number-1',
+			label: 'updated-count'
 		});
 		await waitFor(() => expect(within(rowFor('42')).getByText('updated-count')).toBeVisible());
+		expect(socket.emit).not.toHaveBeenCalledWith('read', 'number-1');
 	});
 });

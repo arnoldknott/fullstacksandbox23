@@ -1105,7 +1105,7 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
-	test('handleStatus for "success:created" moves pending access policies to the real id and drops pending hierarchies', async () => {
+	test('handleStatus for "success:created" moves pending access policies and hierarchies to the real id', async () => {
 		testSocketio.pendingEntities = [{ id: 'new_1', name: 'pending' } as DemoResource];
 		testSocketio.addPendingAccessPolicy('new_1', {
 			identity_id: 'user-2',
@@ -1113,6 +1113,7 @@ describe('SocketIO for DemoResources', () => {
 			public: false
 		});
 		testSocketio.addPendingHierarchy('new_1', { parent_id: 'parent-1', inherit: false });
+		testSocketio.addPendingHierarchy('new_1', { parent_id: 'new_1', child_id: 'child-1' });
 
 		serverSocket.emit('status', { success: 'created', id: 'srv-1', submitted_id: 'new_1' });
 
@@ -1122,7 +1123,12 @@ describe('SocketIO for DemoResources', () => {
 					{ resource_id: 'srv-1', identity_id: 'user-2', action: Action.READ, public: false }
 				]
 			});
-			expect(testSocketio.hierarchies).toEqual({});
+			expect(testSocketio.hierarchies).toEqual({
+				'srv-1': [
+					{ parent_id: 'parent-1', child_id: 'srv-1', inherit: false },
+					{ parent_id: 'srv-1', child_id: 'child-1' }
+				]
+			});
 		});
 	});
 
@@ -1153,7 +1159,7 @@ describe('SocketIO for DemoResources', () => {
 		clientHandler.disconnect();
 	});
 
-	test('preserves an existing label on linked status without an extra read by default', async () => {
+	test('updates an existing relationship and its label from a linked status without an extra read', async () => {
 		testSocketio.hierarchies = {
 			'child-1': [
 				{
@@ -1171,6 +1177,7 @@ describe('SocketIO for DemoResources', () => {
 			id: 'child-1',
 			parent_id: 'parent-from-describe',
 			inherit: true,
+			label: 'new-label',
 			order: 0
 		});
 
@@ -1183,7 +1190,7 @@ describe('SocketIO for DemoResources', () => {
 					parent_id: 'parent-from-describe',
 					inherit: true,
 					order: 0,
-					label: 'existing-label'
+					label: 'new-label'
 				}
 			]);
 			expect(emitSpy).not.toHaveBeenCalledWith('read', 'child-1');
@@ -1195,12 +1202,13 @@ describe('SocketIO for DemoResources', () => {
 			success: 'linked',
 			id: 'child-1',
 			parent_id: 'parent-from-describe',
-			inherit: true
+			inherit: true,
+			label: 'answer'
 		});
 
 		await vi.waitFor(() => {
 			expect(testSocketio.hierarchies['child-1']).toEqual([
-				{ child_id: 'child-1', parent_id: 'parent-from-describe', inherit: true, order: undefined }
+				{ child_id: 'child-1', parent_id: 'parent-from-describe', inherit: true, label: 'answer' }
 			]);
 			expect(serverMessages.length).toBe(1);
 			expect(serverMessages[0]).toEqual({ event: 'read', data: ['child-1'] });
@@ -1214,6 +1222,7 @@ describe('SocketIO for DemoResources', () => {
 			parent_id: 'child-1',
 			ancestor_id: parentId,
 			inherit: true,
+			label: null,
 			order: 2
 		});
 
@@ -1223,6 +1232,7 @@ describe('SocketIO for DemoResources', () => {
 					child_id: 'grandchild-1',
 					parent_id: 'child-1',
 					inherit: true,
+					label: null,
 					order: 2
 				}
 			]);
@@ -1250,7 +1260,7 @@ describe('SocketIO for DemoResources', () => {
 		});
 	});
 
-	test('re-reads a child when a relationship label is updated for the current parent', async () => {
+	test('updates a relationship label from the status for the current parent without a read', async () => {
 		const handler = await SocketioClientHandler.create<DemoResource>({
 			namespace: '/demo-resource',
 			parentId
@@ -1261,20 +1271,18 @@ describe('SocketIO for DemoResources', () => {
 			client.hierarchies = {
 				'child-1': [{ child_id: 'child-1', parent_id: parentId, inherit: true, label: 'old-label' }]
 			};
-			serverSocket.once('read', (id: string) => {
-				serverSocket.emit('transferred', {
-					id,
-					hierarchies: [{ child_id: id, parent_id: parentId, inherit: true, label: 'new-label' }]
-				});
-			});
+			const emitSpy = vi.spyOn(client.client, 'emit');
 			serverSocket.emit('status', {
 				success: 'link-updated',
 				id: 'child-1',
 				child_id: 'child-1',
-				parent_id: parentId
+				parent_id: parentId,
+				inherit: true,
+				label: 'new-label'
 			});
 
 			await vi.waitFor(() => expect(client.hierarchies['child-1'][0].label).toBe('new-label'));
+			expect(emitSpy).not.toHaveBeenCalledWith('read', 'child-1');
 		} finally {
 			handler.disconnect();
 		}
@@ -1340,6 +1348,71 @@ describe('SocketIO for DemoResources', () => {
 			expect(serverMessages).toContainEqual({ event: 'read', data: ['child-1'] });
 			expect(emitSpy).toHaveBeenCalledWith('read', 'child-1');
 		});
+	});
+
+	test('unscoped connection patches held ends of linked, link-updated and unlinked relationships', async () => {
+		const handler = await SocketioClientHandler.create<DemoResource>({
+			namespace: '/demo-resource'
+		});
+		try {
+			const client = handler.socketioClient;
+			client.entities = [
+				{ id: 'child-1', name: 'Child' } as DemoResource,
+				{ id: 'parent-1', name: 'Parent' } as DemoResource
+			];
+			client.hierarchies = {
+				'child-1': [{ child_id: 'child-1', parent_id: 'parent-1', inherit: false, label: 'kept' }]
+			};
+			const emitSpy = vi.spyOn(client.client, 'emit').mockImplementation(() => client.client);
+
+			client.handleStatus({
+				success: 'link-updated',
+				id: 'child-1',
+				parent_id: 'parent-1',
+				inherit: true,
+				label: 'renamed',
+				order: 3
+			});
+			const updated = {
+				child_id: 'child-1',
+				parent_id: 'parent-1',
+				inherit: true,
+				label: 'renamed',
+				order: 3
+			};
+			expect(client.hierarchies['child-1']).toEqual([updated]);
+			expect(client.hierarchies['parent-1']).toEqual([updated]);
+
+			client.handleStatus({ success: 'unlinked', id: 'child-1', parent_id: 'parent-1' });
+			expect(client.hierarchies['child-1']).toEqual([]);
+			expect(client.hierarchies['parent-1']).toEqual([]);
+			expect(client.entities.map((entity) => entity.id)).toEqual(['child-1', 'parent-1']);
+
+			emitSpy.mockClear();
+			client.handleStatus({
+				success: 'linked',
+				id: 'child-1',
+				parent_id: 'other-parent',
+				inherit: true,
+				label: null
+			});
+			expect(client.hierarchies['child-1']).toEqual([
+				{ child_id: 'child-1', parent_id: 'other-parent', inherit: true, label: null }
+			]);
+			expect(client.hierarchies['other-parent']).toBeUndefined();
+
+			client.handleStatus({
+				success: 'linked',
+				id: 'unknown-child',
+				parent_id: 'unknown-parent',
+				inherit: true,
+				label: null
+			});
+			expect(client.hierarchies['unknown-child']).toBeUndefined();
+			expect(emitSpy).not.toHaveBeenCalled();
+		} finally {
+			handler.disconnect();
+		}
 	});
 
 	test('removes a descendant from this view when its last ancestor path is unlinked', async () => {

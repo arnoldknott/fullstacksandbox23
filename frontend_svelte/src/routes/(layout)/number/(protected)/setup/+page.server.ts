@@ -15,7 +15,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const [snapshot, policiesResponse] = await Promise.all([
 		backendAPI.getSnapshot<NumberExtended>(
 			sessionId,
-			'/number/snapshot?include=creation-date&include=last-modified-date&include=access-right&sort=creation-date&direction=desc'
+			'/number/snapshot?include=creation-date&include=last-modified-date&include=access-right&include=hierarchies&sort=creation-date&direction=desc'
 		),
 		backendAPI.get(sessionId, '/access/policy/resource/type/Number')
 	]);

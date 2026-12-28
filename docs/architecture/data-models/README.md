@@ -168,8 +168,9 @@ The `/api/v1/text`, `/api/v1/number`, `/api/v1/link`, and `/api/v1/file` collect
 support lookup by `parent-id` and `label`. Default entity responses omit
 relationship labels. Text, Number, Link, and File identifier reads can request outgoing edge metadata
 with `hierarchies=true`. A parent-scoped snapshot can include its incoming
-edges. Extended Socket.IO reads requested with `request-access-data=true`
-return accessible labels alongside `order` in `hierarchies`. See
+edges; `include=hierarchies` adds the edges to parents and children. Extended
+Socket.IO reads requested with `request-access-data=true` return accessible
+labels alongside `order` in `hierarchies`. See
 [REST snapshots and incremental Socket.IO](../data-transfer/internal/rest-snapshot-incremental-socketio.md)
 for the transfer and replay contract.
 
@@ -201,9 +202,9 @@ beside the payload. To attach an existing Link, use the `link` event.
 
 Categories and parent-specific labels must be kebab-case. A label belongs to
 the parent–child relationship and is sent separately from the resource payload;
-it does not become a Text or Number attribute. Socket.IO notifications for a new
-link or a link update under a parent trigger an authorized re-read of the child
-to refresh its label. REST relationship updates do not emit a Socket.IO status;
+it does not become a Text or Number attribute. Labels are public by design and
+must not contain secrets. Socket.IO `linked` and `link-updated` statuses carry
+the label, so clients update held relationships without a re-read. REST relationship updates do not emit a Socket.IO status;
 a reload or subsequent read refreshes the display. How forms, badges and tables
 present categories and labels is described in the
 [data user interface](../../frontend_svelte/user-interface/data-user-interface.md).
@@ -224,10 +225,8 @@ Both namespaces support incremental reads,
 subscriptions, submissions, linking, unlinking, relationship changes, sharing,
 and deletion without a connect-time full collection transfer.
 
-Authenticated callers can create standalone resources. In the long term,
-standalone creation becomes the default for all resources and the
-`allow_standalone` option of [BaseCRUD](../../../backend/src/crud/base.py) is
-phased out; new resources enable it. File bytes are uploaded through REST only;
+Every resource can be created standalone, without a parent. Deleting a resource
+removes its relationships and access policies, never its children. File bytes are uploaded through REST only;
 Socket.IO carries File metadata and hierarchy notifications, never file bytes.
 The frontend creates one File per staged file through the SvelteKit
 `/api/files` proxy and replaces stored content through

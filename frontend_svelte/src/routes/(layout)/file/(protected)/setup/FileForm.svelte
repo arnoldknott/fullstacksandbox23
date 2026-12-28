@@ -1,6 +1,6 @@
 <script lang="ts">
 	import CategoryBadge from '$components/CategoryBadge.svelte';
-	import ConnectDialog from '$components/ConnectDialog.svelte';
+	import ConnectDialog, { canConnect, ownConnectionsFor } from '$components/ConnectDialog.svelte';
 	import FileDropZone from '$components/FileDropZone.svelte';
 	import FileList from '$components/FileList.svelte';
 	import FormElement from '$components/FormElement.svelte';
@@ -23,6 +23,8 @@
 		socketio: SocketIO<FileExtended>;
 		staged: StagedFiles;
 	} = $props();
+
+	const connectRelated = ownConnectionsFor('file');
 
 	// Matches the frontend server's BODY_SIZE_LIMIT of 2G:
 	const maxSizeMegaBytes = 2048;
@@ -57,12 +59,7 @@
 	let canShare = $derived(
 		file.id.startsWith('new_') || socketio.accessRights[file.id] === Action.OWN
 	);
-	let canLink = $derived(
-		file.id.startsWith('new_') ||
-			socketio.accessRights[file.id] === Action.OWN ||
-			socketio.accessRights[file.id] === Action.WRITE ||
-			socketio.accessRights[file.id] === Action.CONNECT
-	);
+	let canLink = $derived(canConnect(socketio, file.id));
 </script>
 
 {#snippet uploadBody()}
@@ -80,6 +77,8 @@
 				editable
 				sharedCategory={file.category}
 				connectable={canLink}
+				{socketio}
+				related={connectRelated}
 				identities={canShare ? socketio.identities : undefined}
 				sharedAccess={socketio.accessPolicies[file.id] ?? []}
 			/>
@@ -112,11 +111,7 @@
 		</FormElement>
 		{#if canLink}
 			<FormElement title={staged.single ? 'Connections' : 'Common Connections'}>
-				<ConnectDialog
-					{socketio}
-					resourceId={file.id}
-					related={{ text: true, number: true, link: true, presentation: true }}
-				/>
+				<ConnectDialog {socketio} resourceId={file.id} related={connectRelated} />
 			</FormElement>
 		{/if}
 		{#if canShare}

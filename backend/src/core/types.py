@@ -120,6 +120,7 @@ class CollectionInclude(str, Enum):
     creation_date = "creation-date"
     last_modified_date = "last-modified-date"
     access_right = "access-right"
+    hierarchies = "hierarchies"
 
 
 class CollectionSort(str, Enum):

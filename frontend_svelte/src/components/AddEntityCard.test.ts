@@ -26,6 +26,7 @@ vi.mock('$lib/socketio.svelte', async () => {
 			createPending = vi.fn();
 			deleteEntity = vi.fn();
 			shareEntity = vi.fn();
+			link = vi.fn();
 			constructor() {
 				super();
 				this.pendingEntities = [{ id: 'new_text', content: 'Text', category: '' }];
@@ -106,7 +107,7 @@ describe('AddEntityCard File uploads', () => {
 		expect(socketio.submitEntity).not.toHaveBeenCalled();
 	});
 
-	test('uploads each staged file over REST, applies its shares and resets the draft', async () => {
+	test('uploads each staged file over REST together with its shares and links and resets the draft', async () => {
 		const requests = stubXMLHttpRequest();
 		const socketio = fileSocketio();
 		const draft = socketio.pendingEntities[0] as FileExtended;
@@ -120,25 +121,43 @@ describe('AddEntityCard File uploads', () => {
 		// b.txt gets pending access of its own instead of the common access:
 		second.share(commonAccess, { identity_id: 'team-1' });
 		second.share(commonAccess, { identity_id: 'user-2', public: false }, Action.WRITE);
+		// Every file gets the common connections, b.txt one more of its own:
+		socketio.addPendingHierarchy(draft.id, { parent_id: 'text-1', inherit: true, label: 'cover' });
+		socketio.addPendingHierarchy(second.id, { parent_id: 'presentation-1' });
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Save file' }));
 		expect(screen.getByRole('button', { name: 'Save file' })).toBeDisabled();
-		expect(requests.map(({ url }) => url)).toEqual([
-			'/api/files?name=a.txt&category=shared',
-			'/api/files?name=b.txt&category=shared'
+		const queries = requests.map(({ url }) => new URL(url, 'http://localhost').searchParams);
+		expect(
+			queries.map((query) => [query.get('name'), query.get('category'), query.get('submitted-id')])
+		).toEqual([
+			['a.txt', 'shared', first.id],
+			['b.txt', 'shared', second.id]
+		]);
+		// Each file's `new_` id marks the File in its access policies and links:
+		expect(queries.map((query) => JSON.parse(query.get('access-policies')!))).toEqual([
+			[{ resource_id: first.id, identity_id: 'team-1', action: Action.READ }],
+			[{ resource_id: second.id, identity_id: 'user-2', action: Action.WRITE, public: false }]
+		]);
+		const cover = { parent_id: 'text-1', inherit: true, label: 'cover' };
+		expect(queries.map((query) => JSON.parse(query.get('hierarchies')!))).toEqual([
+			[{ ...cover, child_id: first.id }],
+			[
+				{ ...cover, child_id: second.id },
+				{ parent_id: 'presentation-1', child_id: second.id }
+			]
 		]);
 		requests[0].respond(201, { id: 'file-a' });
 		requests[1].respond(201, { id: 'file-b' });
 
 		await vi.waitFor(() => expect(socketio.createPending).toHaveBeenLastCalledWith());
 		expect(socketio.submitEntity).not.toHaveBeenCalled();
-		expect(vi.mocked(socketio.shareEntity).mock.calls).toEqual([
-			[{ resource_id: 'file-a', identity_id: 'team-1', action: Action.READ, public: undefined }],
-			[{ resource_id: 'file-b', identity_id: 'user-2', action: Action.WRITE, public: false }]
-		]);
+		expect(socketio.shareEntity).not.toHaveBeenCalled();
+		expect(socketio.link).not.toHaveBeenCalled();
 		expect(socketio.deleteEntity).toHaveBeenCalledWith(draft.id);
 		expect(staged!.items).toEqual([]);
 		expect(socketio.accessPolicies).not.toHaveProperty(second.id);
+		expect(socketio.hierarchies).toEqual({});
 	});
 
 	test('keeps the draft open when an upload fails', async () => {

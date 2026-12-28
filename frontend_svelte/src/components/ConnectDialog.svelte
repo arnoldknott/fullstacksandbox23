@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { Action } from '$lib/accessHandler';
 	import type { SocketIO } from '$lib/socketio.svelte';
 	import type { AnyEntityExtended, Hierarchy } from '$lib/types';
 
@@ -46,6 +47,21 @@
 	export const parentTypesOf = (type: ConnectableType): ConnectableType[] =>
 		connectableTypes.filter((parentType) => resourceRelations[parentType].includes(type));
 
+	/** New entities connect through pending hierarchies, existing ones need own, write or connect access. */
+	export const canConnect = (socketio: SocketIO, id: string) =>
+		id.startsWith('new_') ||
+		socketio.accessRights[id] === Action.OWN ||
+		socketio.accessRights[id] === Action.WRITE ||
+		socketio.accessRights[id] === Action.CONNECT;
+
+	/** Own connections (`true`) for every type that can be a parent or a child of `type`. */
+	export const ownConnectionsFor = (type?: ConnectableType): RelatedConnections =>
+		type
+			? Object.fromEntries(
+					[...parentTypesOf(type), ...resourceRelations[type]].map((related) => [related, true])
+				)
+			: {};
+
 	type Row = 'parents' | 'middle' | 'children';
 
 	type Item = {
@@ -67,7 +83,7 @@
 	import { page } from '$app/state';
 	import ActionButton from '$components/ActionButton.svelte';
 	import CategoryBadge from '$components/CategoryBadge.svelte';
-	import { SocketIO as SocketIOClass, type SocketioStatus } from '$lib/socketio.svelte';
+	import { SocketIO as SocketIOClass } from '$lib/socketio.svelte';
 	import { initTooltip } from '$lib/userInterface';
 
 	let {
@@ -87,48 +103,42 @@
 		const ownType = typeOfNamespace(socketio.namespace);
 		const sockets: Partial<Record<ConnectableType, SocketIO>> = {};
 		const ownedSockets: SocketIO[] = [];
+		// Connections scoped to a parent only hold that parent's tree - candidates need all entities of the type:
+		const connect = (type: ConnectableType, connection: SocketIO | true) => {
+			if (connection !== true && !connection.parentId) {
+				sockets[type] = connection;
+				return;
+			}
+			const socket = new SocketIOClass({
+				namespace: `/${type}`,
+				sessionId: page.data.session?.sessionId,
+				queryParams: { 'request-access-data': true }
+			});
+			// Namespaces transfer no collection on connect - the read without an id requests it (again after reconnects):
+			socket.client.on('connect', () => socket.client.emit('read'));
+			sockets[type] = socket;
+			ownedSockets.push(socket);
+		};
 		if (ownType) {
-			sockets[ownType] = socketio;
+			connect(ownType, socketio);
 			const relatedTypes = new Set([...parentTypesOf(ownType), ...resourceRelations[ownType]]);
 			for (const [type, connection] of Object.entries(related) as [
 				ConnectableType,
 				SocketIO | true
 			][]) {
-				if (!relatedTypes.has(type) || type === ownType) continue;
-				if (connection === true) {
-					const socket = new SocketIOClass({
-						namespace: `/${type}`,
-						sessionId: page.data.session?.sessionId,
-						queryParams: { 'request-access-data': true }
-					});
-					sockets[type] = socket;
-					ownedSockets.push(socket);
-				} else {
-					sockets[type] = connection;
-				}
+				if (relatedTypes.has(type) && type !== ownType) connect(type, connection);
 			}
 		}
 		return { ownType, sockets, ownedSockets };
 	});
 	const allSockets = Object.values(sockets).filter((socket) => socket !== undefined);
+	// A pending entity and its pending links live only in the passed connection until it is submitted:
+	const pending = $derived(resourceId.startsWith('new_'));
+	const linkSockets = untrack(() =>
+		allSockets.includes(socketio) ? allSockets : [...allSockets, socketio]
+	);
 
-	// Unscoped connections ignore link statuses - re-read both ends to receive the changed hierarchies:
-	const refreshLinks = (status: SocketioStatus) => {
-		if (!('success' in status)) return;
-		if (!['linked', 'unlinked', 'link-updated'].includes(status.success)) return;
-		const ids = [status.id, 'parent_id' in status ? status.parent_id : undefined];
-		for (const socket of allSockets)
-			for (const id of ids)
-				if (id && socket.entities.some((entity) => entity.id === id))
-					socket.client.emit('read', id);
-	};
-	for (const socket of allSockets) socket.client?.on('status', refreshLinks);
-	// Snapshot-seeded entities carry no hierarchies - reading the current entity delivers its links to children:
-	$effect(() => {
-		socketio.client?.emit('read', resourceId);
-	});
 	onDestroy(() => {
-		for (const socket of allSockets) socket.client?.off('status', refreshLinks);
 		for (const socket of ownedSockets) socket.client.disconnect();
 	});
 
@@ -188,7 +198,7 @@
 
 	const links = $derived.by(() => {
 		const unique = new Map<string, Hierarchy>();
-		for (const socket of allSockets)
+		for (const socket of linkSockets)
 			for (const hierarchies of Object.values(socket.hierarchies))
 				for (const link of hierarchies ?? [])
 					if (!unique.has(linkKey(link))) unique.set(linkKey(link), link);
@@ -205,21 +215,36 @@
 	const byOrder = (first: Hierarchy, second: Hierarchy) =>
 		(first.order ?? Infinity) - (second.order ?? Infinity);
 
-	// Parent links have no order - new connections to parents are appended in arrival order:
+	// Parent links have no order - parents sort by their creation (or last modification) date,
+	// parents without dates follow in arrival order:
 	const arrivalRanks = new Map<string, number>();
 	const arrivalRank = (link: Hierarchy) => {
 		if (!arrivalRanks.has(linkKey(link))) arrivalRanks.set(linkKey(link), arrivalRanks.size);
 		return arrivalRanks.get(linkKey(link))!;
 	};
+	const dateOf = ({ entity }: Item) => {
+		const date = entity.creation_date ?? entity.last_modified_date;
+		const time = date ? new Date(date).getTime() : NaN;
+		return Number.isNaN(time) ? Infinity : time;
+	};
+	const byParentDate = (first: Item & { link: Hierarchy }, second: Item & { link: Hierarchy }) =>
+		dateOf(first) - dateOf(second) || arrivalRank(first.link) - arrivalRank(second.link);
 
-	const current = $derived(entityOf(resourceId, ownType ? [ownType] : []));
+	const current: Item | undefined = $derived.by(() => {
+		if (!ownType) return;
+		if (!pending) return entityOf(resourceId, [ownType]);
+		const entity = socketio.pendingEntities.find((candidate) => candidate.id === resourceId);
+		return entity && { id: resourceId, type: ownType, entity };
+	});
 
 	const childrenOf = (parentId: string, types: ConnectableType[]): Item[] =>
 		links
 			.filter((link) => link.parent_id === parentId)
 			.sort(byOrder)
 			.map((link) => {
-				const item = entityOf(link.child_id, types);
+				// A pending current entity is not among the loaded entities:
+				const item =
+					link.child_id === resourceId && current ? current : entityOf(link.child_id, types);
 				return item && { ...item, link };
 			})
 			.filter((item) => item !== undefined);
@@ -229,12 +254,12 @@
 	const connectedParents = $derived(
 		links
 			.filter((link) => link.child_id === resourceId)
-			.sort((first, second) => arrivalRank(first) - arrivalRank(second))
 			.map((link) => {
 				const item = entityOf(link.parent_id, parentTypes);
 				return item && { ...item, link };
 			})
 			.filter((item) => item !== undefined)
+			.sort(byParentDate)
 	);
 
 	const potentialOf = (row: OuterRow, types: ConnectableType[], excluded: Set<string>): Item[] =>
@@ -668,7 +693,7 @@
 
 	const tileName = (entity: AnyEntityExtended): string => {
 		const record = entity as unknown as Record<string, unknown>;
-		for (const field of ['name', 'question', 'content', 'url', 'source', 'value']) {
+		for (const field of ['name', 'question', 'content', 'url', 'path', 'value']) {
 			const value = record[field];
 			if (value !== undefined && value !== null && String(value).trim() !== '')
 				return String(value)
@@ -683,7 +708,7 @@
 
 	// Updates all local copies of a link, as every socket holding one of both ends stores it:
 	const updateLink = (link: Hierarchy, changes: Partial<Hierarchy>) => {
-		for (const socket of allSockets)
+		for (const socket of linkSockets)
 			for (const hierarchies of Object.values(socket.hierarchies))
 				for (const candidate of hierarchies ?? [])
 					if (linkKey(candidate) === linkKey(link)) Object.assign(candidate, changes);
@@ -698,17 +723,30 @@
 				? [resourceId, item.id, socketOf(ownType)]
 				: [item.id, resourceId, socketOf(item.type)];
 		if (item.link) {
-			socket.unlink(childId, parentId);
+			if (pending) socketio.removePendingHierarchy(resourceId, parentId, childId);
+			else socket.unlink(childId, parentId);
 			if (openLinkKey === linkKey(item.link)) openLinkKey = undefined;
 		} else {
-			socket.link(childId, parentId, false);
+			if (pending) {
+				// New children go to the end, like the backend appends them:
+				const order =
+					row === 'children'
+						? Math.max(0, ...connectedChildren.map((child) => child.link?.order ?? 0)) + 1
+						: undefined;
+				socketio.addPendingHierarchy(resourceId, {
+					parent_id: parentId,
+					child_id: childId,
+					inherit: false,
+					...(order !== undefined ? { order } : {})
+				});
+			} else socket.link(childId, parentId, false);
 			pendingFocus = { row, id: item.id };
 		}
 	};
 
 	const changeLink = (line: Line, changes: Pick<Hierarchy, 'inherit' | 'label'>) => {
 		updateLink(line.link, changes);
-		line.socket.changeLink(line.link.child_id, line.link.parent_id, changes);
+		if (!pending) line.socket.changeLink(line.link.child_id, line.link.parent_id, changes);
 	};
 
 	// A lifted tile is re-ordered among the connected tiles of its row:
@@ -729,25 +767,39 @@
 		return (place(gap - 1, center).left + place(gap, center).left) / 2;
 	};
 
-	// TBD: persist the dialog's child reordering via SocketIO.move().
 	const drop = () => {
 		if (lifted && landingGap !== undefined) reorder(lifted.row, lifted.from, landingGap);
+	};
+	// Optimistic: the order changes locally, the `moved` status re-reads the affected entities.
+	const persistMove = (moved: Hierarchy, position: 'before' | 'after', anchor: Hierarchy) => {
+		const { parent_id: parentId, child_id: childId } = moved;
+		// Pending links are created with the entity and carry their order already:
+		if ([parentId, childId, anchor.child_id].some((id) => id.startsWith('new_'))) return;
+		const socket = socketOf(entityOf(childId, connectableTypes)?.type ?? ownType!);
+		socket.move(childId, position, parentId, anchor.child_id);
 	};
 	const reorder = (row: Row, from: number, gap: number) => {
 		const shownLinks = rowItems[row].filter((item) => item.link).map((item) => item.link!);
 		if (gap < 0 || gap > shownLinks.length || gap === from || gap === from + 1) return false;
-		const [moved] = shownLinks.splice(from, 1);
-		shownLinks.splice(gap > from ? gap - 1 : gap, 0, moved);
-		// Children hidden by the type selector keep their place in the full order:
-		const parentId = moved.parent_id;
-		const shownKeys = new Set(shownLinks.map(linkKey));
-		const all = links.filter((link) => link.parent_id === parentId).sort(byOrder);
-		let next = 0;
-		const ordered = all.map((link) => (shownKeys.has(linkKey(link)) ? shownLinks[next++] : link));
+		const moved = shownLinks[from];
+		// Placed next to a shown neighbour, so children hidden by a selector or filter keep their
+		// place relative to the shown ones - and the backend's `move` gives the same full order:
+		const [position, anchor] =
+			gap < shownLinks.length
+				? (['before', shownLinks[gap]] as const)
+				: (['after', shownLinks[shownLinks.length - 1]] as const);
+		const ordered = links
+			.filter((link) => link.parent_id === moved.parent_id && linkKey(link) !== linkKey(moved))
+			.sort(byOrder);
+		const anchorIndex = ordered.findIndex((link) => linkKey(link) === linkKey(anchor));
+		ordered.splice(position === 'before' ? anchorIndex : anchorIndex + 1, 0, moved);
 		ordered.forEach((link, index) => updateLink(link, { order: index + 1 }));
+		persistMove(moved, position, anchor);
 		return true;
 	};
-	const draggable = (row: Row, item?: Item) => row !== 'parents' && item?.link !== undefined;
+	// The backend appends a pending entity's parent links on save, so its siblings stay unsorted until then:
+	const draggable = (row: Row, item?: Item) =>
+		row !== 'parents' && item?.link !== undefined && !(row === 'middle' && pending);
 
 	// Only one options pill is open at a time, so single element references suffice:
 	let optionsPill = $state<HTMLElement>();

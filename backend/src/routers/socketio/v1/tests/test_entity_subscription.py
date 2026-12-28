@@ -5,12 +5,20 @@ from unittest.mock import AsyncMock, Mock, call
 from uuid import UUID, uuid4
 
 import pytest
+from sqlmodel import func, select
 
 from core.types import Action, IdentityType, ResourceType
-from models.access import AccessPolicyCreate, IdentityHierarchy, ResourceHierarchy
+from models.access import (
+    AccessPolicy,
+    AccessPolicyCreate,
+    IdentityHierarchy,
+    ResourceHierarchy,
+    ResourceHierarchyRead,
+)
 from models.demo_resource import DemoResource, DemoResourceExtended, DemoResourceRead
 from models.identity import Group
 from routers.socketio.v1.base import BaseNamespace, SocketAuthorizationFailedError
+from tests.utils import current_user_data_user1
 from routers.socketio.v1.demo_resource import DemoResourceNamespace
 from routers.socketio.v1.data import (
     FileNamespace,
@@ -19,9 +27,9 @@ from routers.socketio.v1.data import (
     TextNamespace,
 )
 from crud.access import ResourceHierarchyCRUD
-from crud.data import FileCRUD, LinkCRUD, NumberCRUD, TextCRUD
+from crud.data import FILE_DIRECTORY, FileCRUD, LinkCRUD, NumberCRUD, TextCRUD
 from crud.identity import GroupCRUD
-from models.data import Link, Number, Text
+from models.data import File, Link, Number, Text
 from routers.socketio.v1.identities import GroupNamespace
 from routers.socketio.v1.presentation_namespace import PresentationNamespace
 from routers.socketio.v1.quiz_namespace import MessageNamespace, QuestionNamespace
@@ -84,7 +92,7 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
     assert created["submitted_id"] == "new_draft"
     child_id = created["id"]
     linked = [status for status in statuses if status.get("success") == "linked"]
-    assert linked and all("label" not in status for status in linked)
+    assert linked and all(status["label"] == "answer" for status in linked)
     server.emit.reset_mock()
     await namespace.on_submit(
         "sid",
@@ -103,14 +111,26 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
         "sid",
         {"parent_id": str(other_parent.id), "child_id": child_id, "label": "other"},
     )
-    assert all("label" not in call.args[1] for call in server.emit.await_args_list)
+    linked = [
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[1].get("success") == "linked"
+    ]
+    assert linked and all(status["label"] == "other" for status in linked)
     server.emit.reset_mock()
     async with TextCRUD() as crud:
         cursor = await crud.logging_crud.read_cursor()
     await namespace.on_changelink(
         "sid", {"parent_id": str(parent.id), "child_id": child_id, "label": "renamed"}
     )
-    assert all("label" not in call.args[1] for call in server.emit.await_args_list)
+    updated_links = [
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[1].get("success") == "link-updated"
+    ]
+    assert updated_links and all(
+        status["label"] == "renamed" for status in updated_links
+    )
     await namespace.on_submit("sid", {"payload": {"id": child_id, **updated}})
     async with crud_type() as crud:
         child = await crud.read_by_id(child_id, user)
@@ -152,6 +172,21 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
     assert children[0]["id"] == child_id
     if model is Text:
         assert children[0]["confidential"] == "secret"
+    # Unscoped reads with access data carry the edges to the parents as well:
+    namespace._get_session_query_string = AsyncMock(
+        side_effect=lambda sid, name: True if name == "request_access_data" else None
+    )
+    server.emit.reset_mock()
+    await namespace.on_read("sid", child_id)
+    child_transferred = next(
+        call.args[1]
+        for call in server.emit.await_args_list
+        if call.args[0] == "transferred"
+    )
+    assert {
+        (edge["parent_id"], edge["label"]) for edge in child_transferred["hierarchies"]
+    } == {(str(parent.id), "renamed"), (str(other_parent.id), "other")}
+    namespace._get_session_query_string = AsyncMock(return_value=None)
     server.emit.reset_mock()
     parent_namespace._get_session_query_string = AsyncMock(return_value=None)
     subscribed = await parent_namespace.on_subscribe(
@@ -164,7 +199,9 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
         if call.args[0] == "transferred" and call.args[1]["id"] == str(parent.id)
     ]
     assert len(replay) == 1
-    assert not replay[0]["hierarchies"]
+    assert [
+        (edge["parent_id"], edge["child_id"]) for edge in replay[0]["hierarchies"]
+    ] == [(str(parent.id), child_id)]
     await namespace.on_changelink(
         "sid",
         {"parent_id": str(parent.id), "child_id": child_id, "inherit": False},
@@ -227,6 +264,145 @@ async def test_data_socket_mutations_and_parent_scoped_transfers(
 
 
 @pytest.mark.anyio
+async def test_submit_create_links_submitted_hierarchies(register_current_user):
+    admin = await register_current_user()
+    user = await register_current_user(current_user_data_user1)
+    async with TextCRUD() as crud:
+        parent = await crud.create(Text.Create(content="parent"), user)
+        child = await crud.create(Text.Create(content="child"), user)
+        foreign = await crud.create(Text.Create(content="foreign"), admin)
+    server = SimpleNamespace(
+        emit=AsyncMock(),
+        rooms=Mock(return_value=[]),
+        enter_room=AsyncMock(),
+    )
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    def statuses():
+        return [
+            call.args[1]
+            for call in server.emit.await_args_list
+            if call.args[0] == "status"
+        ]
+
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_draft", "content": "new"},
+            "hierarchies": [
+                {
+                    "parent_id": str(parent.id),
+                    "child_id": "new_draft",
+                    "inherit": True,
+                    "label": "up",
+                },
+                {"parent_id": "new_draft", "child_id": str(child.id), "label": "down"},
+            ],
+        },
+    )
+    assert not [status for status in statuses() if "error" in status], statuses()
+    created = next(s for s in statuses() if s.get("success") == "created")
+    new_id = created["id"]
+    linked = {
+        (s["parent_id"], s["id"]): s for s in statuses() if s.get("success") == "linked"
+    }
+    assert linked[(str(parent.id), new_id)]["label"] == "up"
+    assert linked[(str(parent.id), new_id)]["inherit"] is True
+    assert linked[(new_id, str(child.id))]["label"] == "down"
+    assert linked[(new_id, str(child.id))]["order"] == 1
+    async with ResourceHierarchyCRUD() as hierarchy_crud:
+        assert await hierarchy_crud.read(
+            current_user=user, parent_id=parent.id, child_id=UUID(new_id)
+        )
+        assert await hierarchy_crud.read(
+            current_user=user, parent_id=UUID(new_id), child_id=child.id
+        )
+
+    server.emit.reset_mock()
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_unrelated", "content": "new"},
+            "hierarchies": [{"parent_id": str(parent.id), "child_id": str(child.id)}],
+        },
+    )
+    assert [s for s in statuses() if "error" in s]
+    assert not [s for s in statuses() if s.get("success") == "created"]
+
+    server.emit.reset_mock()
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_denied", "content": "new"},
+            "hierarchies": [{"parent_id": str(foreign.id), "child_id": "new_denied"}],
+        },
+    )
+    assert [s for s in statuses() if "error" in s]
+    assert not [s for s in statuses() if s.get("success") in ("created", "linked")]
+
+
+@pytest.mark.anyio
+async def test_submit_create_is_all_or_nothing(register_current_user):
+    admin = await register_current_user()
+    user = await register_current_user(current_user_data_user1)
+    async with TextCRUD() as crud:
+        child = await crud.create(Text.Create(content="child"), user)
+        foreign = await crud.create(Text.Create(content="foreign"), admin)
+    server = SimpleNamespace(
+        emit=AsyncMock(),
+        rooms=Mock(return_value=[]),
+        enter_room=AsyncMock(),
+    )
+    namespace = TextNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    async def row_counts():
+        async with TextCRUD() as crud:
+            return [
+                (await crud.session.exec(select(func.count()).select_from(model))).one()
+                for model in (Text, AccessPolicy, ResourceHierarchy)
+            ]
+
+    before = await row_counts()
+    child_link = {"parent_id": "new_draft", "child_id": str(child.id)}
+    for submission in (
+        # The link to the child succeeds before the link to the parent is denied:
+        {
+            "hierarchies": [
+                child_link,
+                {"parent_id": str(foreign.id), "child_id": "new_draft"},
+            ]
+        },
+        # The entity is created before an access policy on a foreign resource is denied:
+        {
+            "hierarchies": [child_link],
+            "access_policies": [
+                {
+                    "resource_id": str(foreign.id),
+                    "identity_id": str(user.user_id),
+                    "action": "read",
+                }
+            ],
+        },
+    ):
+        server.emit.reset_mock()
+        await namespace.on_submit(
+            "sid",
+            {"payload": {"id": "new_draft", "content": "new"}, **submission},
+        )
+        statuses = [
+            call.args[1]
+            for call in server.emit.await_args_list
+            if call.args[0] == "status"
+        ]
+        assert [s for s in statuses if "error" in s], statuses
+        assert not [s for s in statuses if "success" in s], statuses
+        server.enter_room.assert_not_awaited()
+        assert await row_counts() == before
+
+
+@pytest.mark.anyio
 async def test_file_socket_creates_metadata_only_and_rejects_server_controlled_metadata(
     register_current_user,
 ):
@@ -257,6 +433,41 @@ async def test_file_socket_creates_metadata_only_and_rejects_server_controlled_m
         await namespace.on_submit("sid", {"payload": payload})
         assert server.emit.await_count == 1
         assert server.emit.await_args.args[1]["error"]
+
+
+@pytest.mark.anyio
+async def test_file_socket_submit_is_all_or_nothing(register_current_user):
+    admin = await register_current_user()
+    user = await register_current_user(current_user_data_user1)
+    async with TextCRUD() as crud:
+        foreign = await crud.create(Text.Create(content="foreign"), admin)
+    server = SimpleNamespace(emit=AsyncMock(), enter_room=AsyncMock())
+    namespace = FileNamespace(server=server)
+    namespace._get_current_user_and_check_guard = AsyncMock(return_value=user)
+
+    async def stored_state():
+        async with FileCRUD() as crud:
+            rows = (
+                await crud.session.exec(select(func.count()).select_from(File))
+            ).one()
+        files = set(FILE_DIRECTORY.iterdir()) if FILE_DIRECTORY.exists() else set()
+        return rows, files
+
+    before = await stored_state()
+    await namespace.on_submit(
+        "sid",
+        {
+            "payload": {"id": "new_file", "name": "denied.txt"},
+            "hierarchies": [{"parent_id": str(foreign.id), "child_id": "new_file"}],
+        },
+    )
+    statuses = [
+        call.args[1] for call in server.emit.await_args_list if call.args[0] == "status"
+    ]
+    assert [s for s in statuses if "error" in s], statuses
+    assert not [s for s in statuses if "success" in s], statuses
+    server.enter_room.assert_not_awaited()
+    assert await stored_state() == before
 
 
 @pytest.mark.anyio
@@ -753,6 +964,9 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
     unrelated_id = uuid4()
     parent_id = uuid4()
     created_at = datetime(2026, 9, 5, 12, 0)
+    incoming_relationship = ResourceHierarchyRead(
+        parent_id=uuid4(), child_id=updated_id, inherit=False, order=0
+    )
     logging_crud = SimpleNamespace(
         read_entity_mutations_after=AsyncMock(
             return_value=[
@@ -776,6 +990,12 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
     hierarchy_crud = SimpleNamespace(
         read_descendant_ids=AsyncMock(return_value={updated_id}),
         read_tree_relationships=AsyncMock(return_value=[]),
+        read_adjacent_relationships=AsyncMock(
+            return_value={
+                updated_id: [incoming_relationship],
+                unrelated_id: [],
+            }
+        ),
     )
 
     async def read_entities(*, current_user, filters):
@@ -837,8 +1057,12 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
             root_id=parent_id,
             descendant_ids={updated_id},
         )
+        hierarchy_crud.read_adjacent_relationships.assert_not_awaited()
     else:
         hierarchy_crud.read_descendant_ids.assert_not_awaited()
+        hierarchy_crud.read_adjacent_relationships.assert_awaited_once_with(
+            current_user=None, entity_ids={updated_id, unrelated_id}
+        )
         expected_rooms.append(
             call("sid", f"resource:{unrelated_id}", namespace="/test")
         )
@@ -851,8 +1075,12 @@ async def test_replay_emits_extended_upserts_and_snapshot_deletes(parent_scoped)
     assert transferred_call.kwargs == {"namespace": "/test", "to": "sid"}
     assert deleted_call == call("deleted", str(deleted_id), namespace="/test", to="sid")
     if parent_scoped:
+        assert transferred_call.args[1]["hierarchies"] == []
         assert remaining_calls == []
     else:
+        assert transferred_call.args[1]["hierarchies"] == [
+            incoming_relationship.model_dump(mode="json")
+        ]
         assert remaining_calls[0].args[0] == "transferred"
         assert remaining_calls[0].args[1]["id"] == str(unrelated_id)
 

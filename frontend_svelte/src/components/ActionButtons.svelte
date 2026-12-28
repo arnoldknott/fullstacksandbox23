@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
 	import type { Attachment } from 'svelte/attachments';
+	import { on } from 'svelte/events';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -10,9 +11,8 @@
 
 	import ActionButton, { type ActionKind, positionOf } from './ActionButton.svelte';
 	import ConnectDialog, {
-		parentTypesOf,
+		ownConnectionsFor,
 		type RelatedConnections,
-		resourceRelations,
 		typeOfNamespace
 	} from './ConnectDialog.svelte';
 	import ShareItem from './ShareItem.svelte';
@@ -34,14 +34,9 @@
 		related?: RelatedConnections;
 	} = $props();
 
-	let connectRelated: RelatedConnections = $derived.by(() => {
-		if (related) return related;
-		const type = typeOfNamespace(socketio.namespace);
-		if (!type) return {};
-		return Object.fromEntries(
-			[...parentTypesOf(type), ...resourceRelations[type]].map((relatedType) => [relatedType, true])
-		);
-	});
+	let connectRelated: RelatedConnections = $derived(
+		related ?? ownConnectionsFor(typeOfNamespace(socketio.namespace))
+	);
 
 	// Order of this array is the rendering order of the buttons
 	let kinds: ActionKind[] = $derived([
@@ -62,13 +57,11 @@
 	// The dialog is mounted only while the modal is open, so its own connections close with the modal:
 	let connectOpen = $state(false);
 	const trackConnectModal: Attachment<HTMLElement> = (modal) => {
-		const open = () => (connectOpen = true);
-		const close = () => (connectOpen = false);
-		modal.addEventListener('open.overlay', open);
-		modal.addEventListener('close.overlay', close);
+		const offOpen = on(modal, 'open.overlay', () => (connectOpen = true));
+		const offClose = on(modal, 'close.overlay', () => (connectOpen = false));
 		return () => {
-			modal.removeEventListener('open.overlay', open);
-			modal.removeEventListener('close.overlay', close);
+			offOpen();
+			offClose();
 		};
 	};
 </script>

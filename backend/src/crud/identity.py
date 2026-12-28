@@ -79,7 +79,7 @@ class AzureGroupCRUD(
 
 class UserCRUD(BaseCRUD[User, UserCreate, UserRead, UserUpdate]):
     def __init__(self):
-        super().__init__(User, allow_standalone=True)
+        super().__init__(User)
 
     async def read_by_azure_user_id(
         self, azure_user_id: UUID, current_user: CurrentUserData
@@ -530,4 +530,4 @@ class UserCRUD(BaseCRUD[User, UserCreate, UserRead, UserUpdate]):
 
 class GroupCRUD(BaseCRUD[Group, GroupCreate, GroupRead, GroupUpdate]):
     def __init__(self):
-        super().__init__(Group, allow_standalone=True)
+        super().__init__(Group)

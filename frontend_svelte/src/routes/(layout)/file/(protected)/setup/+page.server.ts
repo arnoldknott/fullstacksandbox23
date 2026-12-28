@@ -12,7 +12,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const [snapshot, policyResponse, teams, allIdentities] = await Promise.all([
 		backendAPI.getSnapshot<FileExtended>(
 			sessionId,
-			'/file/snapshot?include=creation-date&include=last-modified-date&include=access-right&sort=creation-date&direction=desc'
+			'/file/snapshot?include=creation-date&include=last-modified-date&include=access-right&include=hierarchies&sort=creation-date&direction=desc'
 		),
 		backendAPI.get(sessionId, '/access/policy/resource/type/File'),
 		microsoftGraph.getAttachedTeamsAsIdentities(sessionId, currentUser?.azure_token_groups),

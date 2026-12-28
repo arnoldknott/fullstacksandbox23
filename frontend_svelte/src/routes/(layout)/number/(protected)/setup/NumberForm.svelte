@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConnectDialog, { canConnect, ownConnectionsFor } from '$components/ConnectDialog.svelte';
 	import FormElement from '$components/FormElement.svelte';
 	import FormMultipleSuffix from '$components/FormMultipleSuffix.svelte';
 	import ShareItem from '$components/ShareItem.svelte';
@@ -25,6 +26,7 @@
 
 	const formId = $props.id();
 	let suffix = $state('');
+	const connectRelated = ownConnectionsFor('number');
 </script>
 
 <div class="grid grid-cols-1 gap-x-6 lg:grid-cols-2">
@@ -79,6 +81,12 @@
 		{/if}
 	</div>
 	<div class="min-w-0">
+		{#if canConnect(socketio, number.id)}
+			<FormElement title="Connections">
+				<ConnectDialog {socketio} resourceId={number.id} related={connectRelated} />
+			</FormElement>
+		{/if}
+
 		<FormElement title="Access" extraClasses="max-w-130">
 			{#snippet description()}
 				Who has which access to this number? Default is public

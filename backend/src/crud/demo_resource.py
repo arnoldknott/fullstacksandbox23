@@ -24,7 +24,6 @@ class DemoResourceCRUD(
     def __init__(self):
         super().__init__(
             DemoResource,
-            allow_standalone=True,
             extended_model=DemoResourceExtended,
         )
 

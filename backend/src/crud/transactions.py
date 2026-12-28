@@ -14,8 +14,8 @@ HIERARCHY_LOCKS = {"ResourceHierarchy": 70101, "IdentityHierarchy": 70102}
 
 
 async def finish_write(session):
-    """Nested writes flush; the hierarchy operation owns the commit."""
-    if session.info.get("hierarchy_locks"):
+    """Nested writes flush; the enclosing transaction owns the commit."""
+    if "hierarchy_locks" in session.info:
         await session.flush()
     else:
         await session.commit()
@@ -23,14 +23,16 @@ async def finish_write(session):
 
 @asynccontextmanager
 async def hierarchy_transaction(session, *hierarchies):
+    """One commit for all nested writes; locks the given hierarchies, if any."""
+    outermost = "hierarchy_locks" not in session.info
     held = session.info.setdefault("hierarchy_locks", set())
-    outermost = not held
     try:
-        await session.exec(text("SET LOCAL lock_timeout = '5s'"))
-        await session.exec(text("SET LOCAL statement_timeout = '30s'"))
-        await session.exec(
-            text("SET LOCAL idle_in_transaction_session_timeout = '30s'")
-        )
+        if hierarchies:
+            await session.exec(text("SET LOCAL lock_timeout = '5s'"))
+            await session.exec(text("SET LOCAL statement_timeout = '30s'"))
+            await session.exec(
+                text("SET LOCAL idle_in_transaction_session_timeout = '30s'")
+            )
         for key in sorted(HIERARCHY_LOCKS[model.__name__] for model in hierarchies):
             if key not in held:
                 if held and key < max(held):
@@ -71,10 +73,12 @@ def hierarchy_write(function):
         except TypeError as error:
             raise TypeError(f"{function.__qualname__}() {error}") from error
         bound.apply_defaults()
-        if function.__name__ == "create" and hasattr(self, "allow_standalone"):
-            if bound.arguments.get("parent_id") is None:
-                return await function(self, *args, **kwargs)
-        async with hierarchy_transaction(self.session, self.hierarchy):
+        # Creating an entity without relationships touches no hierarchy, so it needs no lock:
+        locks = (self.hierarchy,)
+        if function.__name__ == "create" and hasattr(self, "entity_type"):
+            if not bound.arguments.get("hierarchies"):
+                locks = ()
+        async with hierarchy_transaction(self.session, *locks):
             return await function(self, *args, **kwargs)
 
     return wrapped

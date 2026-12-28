@@ -251,12 +251,10 @@ export class EntityContainer<
 	 * Move a pending entity and its pending metadata to the id assigned by the backend.
 	 * Object identity is preserved (id mutated in place) so any held references
 	 * (e.g. editIds, form bindings) keep pointing at the same object.
-	 * Pending access policies were created together with the entity, so they stay valid
-	 * until a transferred event with the complete list replaces them.
-	 * TBD: move pending hierarchies as well, once the backend creates submitted hierarchies.
-	 * Until then only parent_id creates a link, so pending hierarchies are discarded.
+	 * Pending access policies and hierarchies were created together with the entity, so they
+	 * stay valid until a transferred event with the complete lists replaces them.
 	 */
-	protected replacePendingId(submittedId: string, id: string) {
+	protected replacePendingId(submittedId: string, id: string): void {
 		const pendingIndex = this.#pendingEntities.findIndex(
 			(pendingEntity) => pendingEntity.id === submittedId
 		);
@@ -273,7 +271,15 @@ export class EntityContainer<
 			}));
 			delete this.#accessPolicies[submittedId];
 		}
-		delete this.#hierarchies[submittedId];
+		const pendingHierarchies = this.#hierarchies[submittedId];
+		if (pendingHierarchies) {
+			this.#hierarchies[id] = pendingHierarchies.map((hierarchy) => ({
+				...hierarchy,
+				parent_id: hierarchy.parent_id === submittedId ? id : hierarchy.parent_id,
+				child_id: hierarchy.child_id === submittedId ? id : hierarchy.child_id
+			}));
+			delete this.#hierarchies[submittedId];
+		}
 		for (const selectionName in this.#selections) {
 			this.#selections[selectionName] = this.#selections[selectionName].map((selectedId) =>
 				selectedId === submittedId ? id : selectedId
@@ -282,19 +288,16 @@ export class EntityContainer<
 	}
 
 	/**
-	 * Add an access policy for a pending entity to the accessPolicies collection.
-	 * The accessPolicies collection stores all access policies for entities
-	 * After submission and creation of the entity in the backend,
-	 * the pending access policies - identified by the "new_" prefix in the id
-	 * can be sent to the backend via a share method for processing.
+	 * Add or update a relationship of a pending entity in the hierarchies collection.
+	 * The pending entity is either end: omit `child_id` to link it below `parent_id`,
+	 * or pass its `new_*` id as `parent_id` to link a child below it.
+	 * The relationships are submitted together with the entity and created by the backend.
 	 */
 	addPendingHierarchy(entityId: string, hierarchy: Hierarchy | Omit<Hierarchy, 'child_id'>) {
 		if (entityId.startsWith('new_')) {
 			if (!this.#hierarchies[entityId]) {
 				this.#hierarchies[entityId] = [];
 			}
-			// replace existing pending or create new pending access policy for the entity
-			// TBD: check if this covers public, where identity_id is undefined, and if it should be handled differently!
 			const existingIndex = this.#hierarchies[entityId].findIndex(
 				(p) =>
 					p.parent_id == hierarchy.parent_id &&
@@ -305,6 +308,15 @@ export class EntityContainer<
 			} else {
 				this.#hierarchies[entityId].push({ child_id: entityId, ...hierarchy });
 			}
+		}
+	}
+
+	/** Remove a relationship from a pending entity. */
+	removePendingHierarchy(entityId: string, parentId: string, childId: string) {
+		if (entityId.startsWith('new_') && this.#hierarchies[entityId]) {
+			this.#hierarchies[entityId] = this.#hierarchies[entityId].filter(
+				(hierarchy) => hierarchy.parent_id !== parentId || hierarchy.child_id !== childId
+			);
 		}
 	}
 

@@ -159,6 +159,18 @@ describe('EntityContainer', () => {
 		expect(entityContainer.hierarchies[existingChildId]).toBeUndefined();
 	});
 
+	test('should remove pending hierarchies on either end of the pending entity', () => {
+		const entityId = 'new_' + Math.random().toString(36).substring(2, 9);
+		const parentId = v4();
+		const childId = v4();
+		entityContainer.addPendingHierarchy(entityId, { parent_id: parentId });
+		entityContainer.addPendingHierarchy(entityId, { parent_id: entityId, child_id: childId });
+		entityContainer.removePendingHierarchy(entityId, parentId, entityId);
+		expect(entityContainer.hierarchies[entityId]).toEqual([
+			{ parent_id: entityId, child_id: childId }
+		]);
+	});
+
 	test('should add entity_id as default child_id for pending hierarchies', () => {
 		const entityId = 'new_' + Math.random().toString(36).substring(2, 9);
 		const hierarchy = { parent_id: v4() };

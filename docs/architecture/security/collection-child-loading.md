@@ -38,9 +38,10 @@ children. Session-managed objects are not truncated or modified for this purpose
 Ordinary entity reads do not fetch hierarchy metadata. With
 `request-access-data=true`, the existing Socket.IO extended read includes
 access-filtered `hierarchies` with nullable `label`, alongside `order` for
-resource edges. Incoming metadata is scoped to the requested parent.
-Mutation acknowledgments and cursor replay do not carry labels; consumers can
-refresh bindings with an extended read.
+resource edges. On parent-scoped connections, incoming metadata is scoped to the
+requested parent; unscoped connections include every readable edge to parents.
+Labels are public by design and must not contain secrets, so `linked` and
+`link-updated` statuses and cursor replay carry them as well.
 
 The hierarchy relationships themselves are declared by `_build_hierarchy_relationship` in
 [`backend/src/models/base.py`](../../../backend/src/models/base.py) as `viewonly`, `lazy="noload"`

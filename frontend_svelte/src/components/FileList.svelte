@@ -1,13 +1,17 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
+	import type { Attachment } from 'svelte/attachments';
+	import { on } from 'svelte/events';
 
 	import { AccessHandler, Action } from '$lib/accessHandler';
+	import type { SocketIO } from '$lib/socketio.svelte';
 	import type { StagedFile, StagedFiles } from '$lib/stagedFiles.svelte';
-	import type { AccessPolicy, Identity } from '$lib/types';
+	import type { AccessPolicy, FileExtended, Identity } from '$lib/types';
 	import { initDropdown, initOverlay } from '$lib/userInterface';
 
 	import ActionButton, { type ActionKind, positionOf } from './ActionButton.svelte';
 	import CategoryBadge from './CategoryBadge.svelte';
+	import ConnectDialog, { type RelatedConnections } from './ConnectDialog.svelte';
 	import FilePreview, { canPreview } from './FilePreview.svelte';
 	import Modal from './Modal.svelte';
 	import ShareItem from './ShareItem.svelte';
@@ -17,6 +21,8 @@
 		editable = false,
 		sharedCategory = null,
 		connectable = false,
+		socketio,
+		related = {},
 		identities,
 		sharedAccess = []
 	}: {
@@ -25,6 +31,9 @@
 		sharedCategory?: string | null;
 		// Lets each new file get its own connections besides the common ones:
 		connectable?: boolean;
+		// Holds the pending files with their pending connections:
+		socketio?: SocketIO<FileExtended>;
+		related?: RelatedConnections;
 		// With identities, each new file can override the shared (common) access:
 		identities?: Identity[];
 		sharedAccess?: AccessPolicy[];
@@ -44,6 +53,9 @@
 	const connectModalId = `connect-${titleId}`;
 	let filePreview: FilePreview;
 	let connecting = $state<StagedFile>();
+	// Unmounts the dialog with the modal, so its own connections close as well:
+	const releaseOnClose: Attachment<HTMLElement> = (modal) =>
+		on(modal, 'close.overlay', () => (connecting = undefined));
 	let renaming = $state<StagedFile>();
 	let renameFrom = $state('');
 
@@ -280,7 +292,10 @@
 	title={`Connect ${connecting?.name ?? ''}`}
 	aria-labelledby={`${connectModalId}-header`}
 	{@attach initOverlay}
+	{@attach releaseOnClose}
 >
-	<!-- TBD: connections of this file that override the common connections -->
-	<p>Connecting a single file is not implemented yet.</p>
+	{#if connecting && socketio}
+		<!-- Connections of this file add to the common connections: -->
+		<ConnectDialog {socketio} resourceId={connecting.id} {related} />
+	{/if}
 </Modal>

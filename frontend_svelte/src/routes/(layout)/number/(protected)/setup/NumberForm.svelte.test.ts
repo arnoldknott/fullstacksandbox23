@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, test, vi } from 'vitest';
 
+import { EntityContainer } from '$lib/entityContainer.svelte';
 import type { SocketIO } from '$lib/socketio.svelte';
 import type { NumberExtended } from '$lib/types';
 
@@ -8,10 +9,13 @@ import NumberForm from './NumberForm.svelte';
 
 vi.mock('$lib/userInterface', () => ({ initTooltip: vi.fn() }));
 
+const container = () =>
+	new EntityContainer<NumberExtended>() as unknown as SocketIO<NumberExtended>;
+
 describe('NumberForm', () => {
 	test('labels the editable fields and preserves their bindings', async () => {
 		const number = $state<NumberExtended>({ id: 'number-1', value: 0 });
-		render(NumberForm, { number, shareOptions: [], socketio: {} as SocketIO<NumberExtended> });
+		render(NumberForm, { number, shareOptions: [], socketio: container() });
 
 		await fireEvent.input(screen.getByLabelText('Value'), { target: { value: '42' } });
 		await fireEvent.input(screen.getByLabelText('Category'), { target: { value: 'counts' } });
@@ -24,7 +28,7 @@ describe('NumberForm', () => {
 		render(NumberForm, {
 			number,
 			shareOptions: [],
-			socketio: {} as SocketIO<NumberExtended>,
+			socketio: container(),
 			parentId: 'parent-1'
 		});
 		const label = screen.getByLabelText('Label');

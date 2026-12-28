@@ -51,7 +51,8 @@ describe('StagedFiles uploads', () => {
 			category: 'shared',
 			'parent-id': 'parent-1',
 			inherit: 'true',
-			label: 'intro'
+			label: 'intro',
+			'submitted-id': item.id
 		});
 		expect(request.headers['Content-Type']).toBe('video/webm');
 		expect(request.body).toBe(video);

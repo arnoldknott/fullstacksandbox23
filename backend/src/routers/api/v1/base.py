@@ -56,16 +56,10 @@ class BaseView:
             created_object = await crud.create(
                 object,
                 current_user,
-                parent_id,
-                inherit,
-                public,
-                public_action,
-                label,
+                public=public,
+                public_action=public_action,
+                hierarchies=crud.parent_hierarchies(parent_id, inherit, label),
             )
-            # if parent_id is not None:
-            #     created_object = await crud.create(object, current_user, parent_id)
-            # else:
-            #     created_object = await crud.create(object, current_user)
         return created_object
 
     async def post_with_public_access(
@@ -80,7 +74,10 @@ class BaseView:
         current_user = await check_token_against_guards(token_payload, guards)
         async with self.crud() as crud:
             created_object = await crud.create(
-                object, current_user, parent_id, inherit, public=True
+                object,
+                current_user,
+                public=True,
+                hierarchies=crud.parent_hierarchies(parent_id, inherit),
             )
         return created_object
 
